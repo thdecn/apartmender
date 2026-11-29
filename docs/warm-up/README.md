@@ -23,3 +23,6 @@ Run `python3 -B tools/validate-warm-up-assets.py` from the repository root for
 the offline checksum/archive/runtime/map gate. The
 [design](../focused-practice-mvp.md) and [audit](../focused-practice-review.md)
 describe the remaining dependency-gated application work.
+
+The inactive [fixed library and chooser component](chooser.md) prepares the
+agreed choices for later entry hosts; existing Home routes do not mount it.
