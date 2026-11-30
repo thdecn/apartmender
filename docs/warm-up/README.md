@@ -26,3 +26,6 @@ describe the remaining dependency-gated application work.
 
 The inactive [fixed library and chooser component](chooser.md) prepares the
 agreed choices for later entry hosts; existing Home routes do not mount it.
+
+The inactive [Slow Practice and shared completion screens](slow-practice.md)
+connect the accepted library and countdown; entry integration remains separate.

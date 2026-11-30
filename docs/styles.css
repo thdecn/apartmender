@@ -89,6 +89,19 @@ button {
   letter-spacing: -0.03em;
 }
 
+.warm-up-instruction {
+  width: min(720px, 100%);
+  margin: 0;
+  font-size: clamp(1.5rem, 4vw, 2.5rem);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.warm-up-instruction [role="timer"] {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .login-form {
   display: grid;
   gap: 12px;
