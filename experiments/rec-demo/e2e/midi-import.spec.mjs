@@ -2,6 +2,33 @@ import { test, expect } from '@playwright/test';
 import { midiBytes, noteOn, noteOff, end, referenceXML } from '../fixtures/midi-import-samples.mjs';
 import { moduleURL } from './release.mjs';
 
+test('reference timing must be known at score zero rather than inferred from later declarations', async ({ page }) => {
+  await page.goto('/apartmender/rec-demo/');
+  const results = await page.evaluate(async ({ url, xml }) => {
+    const { readReferenceTiming } = await import(url);
+    const direction = xml.match(/<direction>[\s\S]*?<\/direction>/)[0];
+    const meter = '<time><beats>4</beats><beat-type>4</beat-type></time>';
+    const invalid = [
+      xml.replace('</direction-type>', '</direction-type><offset sound="yes">4</offset>'),
+      xml.replace('</direction-type>', '</direction-type><offset sound="yes">-4</offset>'),
+      xml.replace('<sound tempo="60"/>', '<sound tempo="60"><offset>4</offset></sound>'),
+      xml.replace(direction, '').replace('</measure>', `</measure><measure number="2">${direction}</measure>`),
+      xml.replace(direction, '').replace('</note>', `</note>${direction}`),
+      xml.replace(meter, '').replace('</note>', `</note><attributes>${meter}</attributes>`),
+    ];
+    const repeated = xml.replace('</measure>', `</measure><measure number="2"><attributes>${meter}</attributes>${direction}</measure>`);
+    const zeroOffset = xml.replace('</direction-type>', '</direction-type><offset sound="yes">0</offset>');
+    return { valid: readReferenceTiming(xml), repeated: readReferenceTiming(repeated),
+      zeroOffset: readReferenceTiming(zeroOffset), errors: invalid.map(input => {
+      try { readReferenceTiming(input); return null; } catch (error) { return error.message; }
+    }) };
+  }, { url: moduleURL('midi-import.mjs'), xml: referenceXML });
+  expect(results.valid).toEqual({ tempoBPM: 60, meter: { beats: 4, beatType: 4 } });
+  expect(results.repeated).toEqual(results.valid);
+  expect(results.zeroOffset).toEqual(results.valid);
+  expect(results.errors.every(message => message?.startsWith('MIDI laboratory:'))).toBe(true);
+});
+
 test('browser paired import preserves original files and exposes only event/timing reconstruction inputs', async ({ page }) => {
   const requests = [];
   page.on('request', request => requests.push(request.url()));

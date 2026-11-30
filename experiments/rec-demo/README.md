@@ -212,6 +212,12 @@ tempo metadata uses the explicitly supplied reference tempo, not an implicit
 changes from MIDI's default timing are unsupported. Declared MIDI meter must
 agree too.
 
+Initial MusicXML tempo and each part's meter must appear at score zero,
+before notes, forwards or backups in the first measure. Nonzero tempo
+offsets are unsupported, including offsets inside `sound`; later declarations
+cannot supply missing initial context. Identical later tempo/meter declarations
+remain allowed when the initial context is known.
+
 The importer supports Standard MIDI formats 0/1 with ticks per quarter note.
 `scoreOriginTick` is explicitly score zero (default MIDI tick zero). It never
 shifts the first detected note to zero: leading silence survives. The result
@@ -230,6 +236,12 @@ or pre-origin notes, malformed/truncated tracks, SMPTE timing/offsets, active
 sustain-type pedals and nonzero pitch bends fail instead of being silently
 discarded or reinterpreted. General expressive MIDI is outside this first
 constant-timing subset.
+
+Before decoding, each track's event bytes are checked for complete payloads,
+valid channel data and complete variable-length quantities of at most four
+bytes. Running status is supported for channel events and cleared by metadata
+and system-exclusive events. Malformed events fail even when their enclosing
+track chunk has the correct byte length.
 
 `decodeMidiEvents(bytes, { tempoBPM, meter }, { scoreOriginTick })` is the pure
 MIDI boundary; `readReferenceTiming(xml)` extracts the allowed context with

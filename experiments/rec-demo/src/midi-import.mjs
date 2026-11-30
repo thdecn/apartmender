@@ -10,6 +10,17 @@ function validateTiming({ tempoBPM, meter } = {}) {
   }
 }
 
+// This subset accepts initial context before any score-time movement, without
+// interpreting reference note durations, voices or backups as reconstruction hints.
+function isAtScoreOrigin(element) {
+  const measure = element.closest('measure');
+  if (measure?.parentElement?.localName !== 'part' || measure !== measure.parentElement.firstElementChild) return false;
+  let child = element;
+  while (child.parentElement !== measure) child = child.parentElement;
+  return ![...measure.children].slice(0, [...measure.children].indexOf(child))
+    .some(previous => ['note', 'backup', 'forward'].includes(previous.localName));
+}
+
 // The browser parser is deliberately used only for timing; the DOM never
 // becomes input to reconstruction. The original XML is returned separately.
 export function readReferenceTiming(xml) {
@@ -19,8 +30,8 @@ export function readReferenceTiming(xml) {
   }
   const parts = [...doc.querySelectorAll('score-partwise > part')];
   const times = [...doc.querySelectorAll('attributes > time')];
-  if (!parts.length || parts.some(part => !part.querySelector('measure:first-child attributes > time')) || !times.length) {
-    fail('MusicXML must declare meter in the first measure of every part.');
+  if (!parts.length || parts.some(part => !times.some(time => time.closest('part') === part && isAtScoreOrigin(time)))) {
+    fail('MusicXML must declare meter at score zero in every part.');
   }
   const meters = times.map(time => {
     if (time.querySelectorAll('beats').length !== 1 || time.querySelectorAll('beat-type').length !== 1) {
@@ -30,8 +41,19 @@ export function readReferenceTiming(xml) {
   });
   const meter = meters[0];
   if (meters.some(other => other.beats !== meter.beats || other.beatType !== meter.beatType)) fail('meter changes are unsupported.');
-  const tempos = [...doc.querySelectorAll('sound[tempo]')].map(sound => Number(sound.getAttribute('tempo')));
-  for (const metronome of doc.querySelectorAll('metronome')) {
+  const sounds = [...doc.querySelectorAll('sound[tempo]')];
+  const metronomes = [...doc.querySelectorAll('metronome')];
+  const tempoElements = [...sounds, ...metronomes];
+  for (const element of tempoElements) {
+    const offsets = [...(element.closest('direction')?.children ?? []),
+      ...(element.localName === 'sound' ? element.children : [])].filter(child => child.localName === 'offset');
+    if (offsets.some(offset => !Number.isFinite(Number(offset.textContent)) || Number(offset.textContent) !== 0)) {
+      fail('offset tempo declarations are unsupported; declare initial tempo at score zero.');
+    }
+  }
+  if (!tempoElements.some(isAtScoreOrigin)) fail('MusicXML must declare initial tempo at score zero.');
+  const tempos = sounds.map(sound => Number(sound.getAttribute('tempo')));
+  for (const metronome of metronomes) {
     if (metronome.querySelector('beat-unit')?.textContent.trim() !== 'quarter' || metronome.querySelector('beat-unit-dot')) {
       if (!metronome.closest('direction')?.querySelector('sound[tempo]')) fail('use a quarter-note metronome or explicit sound tempo.');
     } else tempos.push(Number(metronome.querySelector('per-minute')?.textContent));
@@ -42,8 +64,50 @@ export function readReferenceTiming(xml) {
   return { tempoBPM, meter: { ...meter } };
 }
 
-// midi-file handles events/running status. Check chunk boundaries first: its
-// parser intentionally accepts array-like inputs without strict EOF checks.
+// midi-file decodes event meaning; this preflight prevents its permissive byte
+// readers from inventing bytes at EOF or overflowing a four-byte SMF VLQ.
+function validateTrackEvents(bytes, start, end) {
+  let cursor = start, runningStatus = 0;
+  const byte = () => {
+    if (cursor >= end) fail('truncated MIDI event.');
+    return bytes[cursor++];
+  };
+  const variableLength = () => {
+    let value = 0;
+    for (let count = 0; count < 4; count++) {
+      const next = byte();
+      value = value * 128 + (next & 0x7f);
+      if (!(next & 0x80)) return value;
+    }
+    fail('MIDI variable-length quantities must fit in four bytes.');
+  };
+  while (cursor < end) {
+    variableLength(); // Delta time.
+    let status = byte();
+    if (status < 0x80) {
+      if (!runningStatus) fail('MIDI running status has no preceding channel status.');
+      cursor--; status = runningStatus;
+    }
+    if (status < 0xf0) {
+      runningStatus = status;
+      const count = [0xc0, 0xd0].includes(status & 0xf0) ? 1 : 2;
+      for (let index = 0; index < count; index++) if (byte() >= 0x80) fail('invalid MIDI channel data byte.');
+    } else {
+      runningStatus = 0;
+      let type;
+      if (status === 0xff) {
+        type = byte();
+        if (type >= 0x80) fail('invalid MIDI metadata type.');
+      } else if (![0xf0, 0xf7].includes(status)) fail('unsupported MIDI system event.');
+      const length = variableLength();
+      if (cursor + length > end) fail('truncated MIDI event payload.');
+      // Avoid the decoder's bit-shift wraparound for oversized meter exponents.
+      if (type === 0x58 && length >= 2 && bytes[cursor + 1] !== 2) fail('MIDI meter denominator must be four.');
+      cursor += length;
+    }
+  }
+}
+
 function parseChecked(bytes) {
   if (!(bytes instanceof Uint8Array) || bytes.length < 14) fail('invalid or truncated MIDI header.');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -58,6 +122,7 @@ function parseChecked(bytes) {
     const length = view.getUint32(cursor + 4);
     cursor += 8 + length;
     if (!length || cursor > bytes.length) fail('truncated MIDI track.');
+    validateTrackEvents(bytes, cursor - length, cursor);
   }
   if (cursor !== bytes.length) fail('unexpected bytes after MIDI tracks.');
   try { return parseMidi(bytes); }

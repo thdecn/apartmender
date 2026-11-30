@@ -4,6 +4,41 @@ import { decodeMidiEvents } from '../src/midi-import.mjs';
 import { magentaNoteEvents, normalizeNoteEvents } from '../src/events.mjs';
 import { timing, noteOn, noteOff, end, midiBytes } from '../fixtures/midi-import-samples.mjs';
 
+function midiTrackBytes(events) {
+  const bytes = new Uint8Array(22 + events.length);
+  bytes.set(midiBytes().subarray(0, 22));
+  new DataView(bytes.buffer).setUint32(18, events.length);
+  bytes.set(events, 22);
+  return bytes;
+}
+
+test('event boundaries and four-byte MIDI variable-length limits are enforced inside complete chunks', () => {
+  for (const track of [
+    [0x8f, 0x00, 0xff, 0x2f], // Missing end-of-track length, despite a correct chunk size.
+    [0x90, 0x80, 0x80, 0x83, 0x60, 0xff, 0x2f, 0], // 2^32 + 480 must not wrap to 480.
+    [0, 0xff, 0x01, 0x81], // Unterminated metadata length.
+    [0, 0xff, 1, 0x80, 0x80, 0x80, 0x80, 0, 0x8f, 0, 0xff, 0x2f, 0], // Overlong length.
+    [0, 0xf0, 3, 1, 2], // Truncated system-exclusive payload.
+    [0, 0x90, 60], // Truncated channel payload.
+    [0, 0x90, 60, 0x80, 0x8f, 0, 0xff, 0x2f, 0], // Status byte in channel data.
+    [0, 0xff, 0x58, 4, 4, 34, 24, 8, 0x8f, 0, 0xff, 0x2f, 0], // Meter exponent must not wrap to 2.
+    [0, 0x90, 60, 80, 0, 0xff, 1, 0, 0x83, 0x60, 60, 0, 0x8b, 0x20, 0xff, 0x2f, 0], // Metadata cancels running status.
+  ]) assert.throws(() => decodeMidiEvents(midiTrackBytes(track), timing), /MIDI laboratory/);
+});
+
+test('valid running status, zero-velocity releases and metadata survive strict event validation', () => {
+  const result = decodeMidiEvents(midiTrackBytes([
+    0, 0xff, 1, 2, 65, 66, // Text metadata.
+    0, 0xf0, 2, 1, 0xf7, // Complete system-exclusive event.
+    0, 0x90, 60, 80, 0, 64, 90, // Two attacks, the second using running status.
+    0x83, 0x60, 60, 0, 0, 64, 0, // Zero-velocity releases at tick 480.
+    0x8b, 0x20, 0xff, 0x2f, 0, // Timeline continues to tick 1920.
+  ]), timing);
+  assert.equal(result.durationSeconds, 4);
+  assert.deepEqual(result.notes.map(note => [note.pitchMidi, note.onsetSeconds, note.offsetSeconds]),
+    [[60, 0, 1], [64, 0, 1]]);
+});
+
 test('empty MIDI retains end-of-track duration without inventing notes', () => {
   const result = decodeMidiEvents(midiBytes(), timing);
   assert.equal(result.durationSeconds, 4);
