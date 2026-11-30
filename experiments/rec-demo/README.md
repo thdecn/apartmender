@@ -91,8 +91,10 @@ the worker; progress for Magenta is a stage indication, not a measured percent.
 
 Both engines produce the same normalized event handoff and use the exact same
 straight-rhythm MusicXML builder and Verovio viewer. Magenta's predicted MIDI
-velocity is not comparable with Basic Pitch confidence, so its strength column
-is blank. No calibrated dynamics claim is added. **View result** switches the
+velocity is retained separately as `estimatedVelocity`, with
+`velocitySource: 'magenta-onsets-and-frames'`. It is not comparable with Basic
+Pitch strength, so the existing strength column stays blank for Magenta.
+No calibrated dynamics claim is added. **View result** switches the
 labelled notes and score; the MusicXML filename includes the engine. A failed
 engine remains visible in the comparison list/report and leaves the other's
 result available. A new take, backgrounding or cancellation invalidates late
@@ -151,12 +153,16 @@ classes or tensors. Existing model diagnostics remain in `take.result`.
 | `durationSeconds` | Exact `(stopFrame - scoreOriginFrame) / captureSampleRate` |
 | `meter`, `tempoBPM` | Saved meter and tapped quarter-note BPM; no tempo detection |
 | `capture` | Sample rate, first frame, score-origin frame, Stop frame and capture-to-origin seconds |
-| `notes` | Sorted independent events: `pitchMidi`, `onsetSeconds`, `offsetSeconds`, optional `estimatedStrength` |
+| `notes` | Sorted independent events: `pitchMidi`, `onsetSeconds`, `offsetSeconds`, optional `estimatedStrength`/`strengthSource` and `estimatedVelocity`/`velocitySource` |
 
 MIDI pitch is an integer from 21 through 108. Onset/offset are finite seconds
 relative to the saved count-in endpoint, never to the first detected attack.
 Estimated strength is a finite model estimate when present; missing strength
 is displayed as a dash. It is not calibrated MIDI velocity or dynamics.
+Basic Pitch strength carries `strengthSource: 'basic-pitch'`; Magenta velocity
+uses its own source and the MIDI velocity range 0–127. The values are not
+converted into one another or into written dynamics. Older events without
+these optional fields remain supported.
 The adapter rejects inconsistent timing/sample-conversion metadata rather
 than guessing an origin. Invalid note events are filtered; negative onsets
 and padded ends are clipped to the exact performance interval, and events
@@ -173,6 +179,65 @@ window margins in `unwrapOutput`. We append those frame/onset outputs and run
 `outputToNotesPoly` once over the combined sequence, adding no application
 chunks or independently decoded boundary notes. Thresholds remain 0.25 onset,
 0.25 frame and five minimum note frames. No accuracy improvement is claimed.
+
+## Paired MIDI/reference import boundary
+
+The laboratory's first slice is an import module, not a new UI. Its tab,
+MuseScore corpus, notation integration and portable bundle controls are
+separate work. `midi-import.mjs` exports:
+
+```js
+const { sources, referenceMusicXML, handoff } = await importMidiPair({
+  midiFile, musicXMLFile, scoreOriginTick: 0,
+});
+```
+
+Inputs are browser `File`/`Blob` objects: an uncompressed MIDI file and its
+uncompressed UTF-8 score-partwise MusicXML reference. `sources.midi` and
+`sources.musicXML` retain the original immutable objects and bytes.
+`referenceMusicXML` is reserved for reference rendering/evaluation, separate
+from `handoff`. The generated-score path must receive only `handoff`.
+
+`handoff` uses the common normalized note events, with MIDI attack velocity
+stored as `estimatedVelocity` and `velocitySource: 'midi'`. Track/channel
+identity, staff/voice labels, key signature, pitch spelling, articulations and
+written durations are not included. Only constant tempo and meter come from
+MusicXML. Supported timing is a positive quarter-note BPM and 2/4, 3/4 or 4/4;
+MusicXML may supply `sound tempo` or a quarter-note metronome. Missing,
+changing or contradictory context fails visibly. MIDI tempo metadata must
+agree within one microsecond per quarter (export rounding). Its actual integer
+microsecond value is retained when decoding performed event times; MIDI without
+tempo metadata uses the explicitly supplied reference tempo, not an implicit
+120 BPM. A non-default MIDI tempo declaration must begin at tick zero; later
+changes from MIDI's default timing are unsupported. Declared MIDI meter must
+agree too.
+
+The importer supports Standard MIDI formats 0/1 with ticks per quarter note.
+`scoreOriginTick` is explicitly score zero (default MIDI tick zero). It never
+shifts the first detected note to zero: leading silence survives. The result
+has `timeOrigin: 'score-start'`, seconds as its timing unit, and an `alignment`
+record with the declared origin and ticks per quarter. This origin differs
+from the live capture's `count-in-end`; the later notation integration must
+handle it explicitly rather than invent capture-clock metadata.
+
+Duration uses the latest end-of-track across all tracks, including empty
+tracks and trailing silence. Empty MIDI therefore needs a positive end tick;
+the importer does not derive a duration from reference note/measure content.
+Each track/channel must have balanced note attacks/releases; overlapping
+same-pitch attacks pair with releases in FIFO order. Repeated and simultaneous
+notes remain independent. Out-of-piano-range notes, drum channels, zero-length
+or pre-origin notes, malformed/truncated tracks, SMPTE timing/offsets, active
+sustain-type pedals and nonzero pitch bends fail instead of being silently
+discarded or reinterpreted. General expressive MIDI is outside this first
+constant-timing subset.
+
+`decodeMidiEvents(bytes, { tempoBPM, meter }, { scoreOriginTick })` is the pure
+MIDI boundary; `readReferenceTiming(xml)` extracts the allowed context with
+the browser's native XML parser. Neither imports or initializes a model,
+renderer, audio context or inference worker. The parser is pinned directly as
+`midi-file` 1.2.4 (already present transitively in the model dependencies).
+The build emits a self-contained browser ESM import module and retains its
+license notice in the immutable release cohort.
 
 ## Straight-rhythm MusicXML
 

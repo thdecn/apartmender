@@ -12,6 +12,8 @@ test('raw events preserve simultaneous tones, unequal lengths and repeated attac
   assert.deepEqual(events.map(event => [event.pitchMidi, event.onsetSeconds]), [[60, 0.2], [64, 0.2], [60, 1.1]]);
   assert.notEqual(events[0].offsetSeconds, events[1].offsetSeconds);
   assert.equal(events[0].estimatedStrength, 0.8);
+  assert.equal(events[0].strengthSource, 'basic-pitch');
+  assert.equal('estimatedVelocity' in events[0], false);
   assert.equal(notes[0].startTimeSeconds, 0.2);
 });
 

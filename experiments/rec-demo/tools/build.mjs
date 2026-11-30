@@ -69,6 +69,10 @@ try {
       }));
     } }] });
   Object.assign(result.metafile.inputs, magentaResult.metafile.inputs);
+  const midiResult = await build({ absWorkingDir: root, entryPoints: ['src/midi-import.mjs'],
+    outfile: path.join(out, 'midi-import.mjs'), bundle: true, format: 'esm', platform: 'browser',
+    target: ['safari16', 'chrome110'], metafile: true, legalComments: 'external' });
+  Object.assign(result.metafile.inputs, midiResult.metafile.inputs);
 
   // Retain license files for every actual bundled package, including transitives.
   const packages = new Map();
