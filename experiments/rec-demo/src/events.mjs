@@ -3,7 +3,15 @@
 export function noteEvents(notes, durationSeconds) {
   return normalizeNoteEvents(notes.filter(note => Number.isFinite(note.durationSeconds) && note.durationSeconds > 0)
     .map(note => ({ pitchMidi: note.pitchMidi, onsetSeconds: note.startTimeSeconds,
-      offsetSeconds: note.startTimeSeconds + note.durationSeconds, estimatedStrength: note.amplitude })), durationSeconds);
+      offsetSeconds: note.startTimeSeconds + note.durationSeconds, estimatedStrength: note.amplitude,
+      strengthSource: 'basic-pitch' })), durationSeconds);
+}
+
+export function magentaNoteEvents(sequence, durationSeconds) {
+  return normalizeNoteEvents(sequence.notes.map(note => ({ pitchMidi: note.pitch,
+    onsetSeconds: note.startTime, offsetSeconds: note.endTime,
+    ...(note.velocity === undefined ? {} : { estimatedVelocity: note.velocity,
+      velocitySource: 'magenta-onsets-and-frames' }) })), durationSeconds);
 }
 
 export function normalizeNoteEvents(notes, durationSeconds) {
@@ -11,10 +19,15 @@ export function normalizeNoteEvents(notes, durationSeconds) {
   return notes.filter(note => note && Number.isInteger(note.pitchMidi) && note.pitchMidi >= 21 && note.pitchMidi <= 108
     && Number.isFinite(note.onsetSeconds) && Number.isFinite(note.offsetSeconds)
     && note.offsetSeconds > note.onsetSeconds
-    && (note.estimatedStrength === undefined || Number.isFinite(note.estimatedStrength)))
+    && (note.estimatedStrength === undefined || Number.isFinite(note.estimatedStrength))
+    && (note.estimatedVelocity === undefined || (Number.isFinite(note.estimatedVelocity)
+      && note.estimatedVelocity >= 0 && note.estimatedVelocity <= 127)))
     .map(note => ({ pitchMidi: note.pitchMidi, onsetSeconds: Math.max(0, note.onsetSeconds),
       offsetSeconds: Math.min(durationSeconds, note.offsetSeconds),
-      ...(note.estimatedStrength === undefined ? {} : { estimatedStrength: note.estimatedStrength }) }))
+      ...(note.estimatedStrength === undefined ? {} : { estimatedStrength: note.estimatedStrength,
+        ...(typeof note.strengthSource === 'string' ? { strengthSource: note.strengthSource } : {}) }),
+      ...(note.estimatedVelocity === undefined ? {} : { estimatedVelocity: note.estimatedVelocity,
+        ...(typeof note.velocitySource === 'string' ? { velocitySource: note.velocitySource } : {}) }) }))
     .filter(note => note.offsetSeconds > note.onsetSeconds)
     .sort((a, b) => a.onsetSeconds - b.onsetSeconds || a.pitchMidi - b.pitchMidi);
 }

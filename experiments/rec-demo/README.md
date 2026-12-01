@@ -91,8 +91,10 @@ the worker; progress for Magenta is a stage indication, not a measured percent.
 
 Both engines produce the same normalized event handoff and use the exact same
 straight-rhythm MusicXML builder and Verovio viewer. Magenta's predicted MIDI
-velocity is not comparable with Basic Pitch confidence, so its strength column
-is blank. No calibrated dynamics claim is added. **View result** switches the
+velocity is retained separately as `estimatedVelocity`, with
+`velocitySource: 'magenta-onsets-and-frames'`. It is not comparable with Basic
+Pitch strength, so the existing strength column stays blank for Magenta.
+No calibrated dynamics claim is added. **View result** switches the
 labelled notes and score; the MusicXML filename includes the engine. A failed
 engine remains visible in the comparison list/report and leaves the other's
 result available. A new take, backgrounding or cancellation invalidates late
@@ -151,12 +153,16 @@ classes or tensors. Existing model diagnostics remain in `take.result`.
 | `durationSeconds` | Exact `(stopFrame - scoreOriginFrame) / captureSampleRate` |
 | `meter`, `tempoBPM` | Saved meter and tapped quarter-note BPM; no tempo detection |
 | `capture` | Sample rate, first frame, score-origin frame, Stop frame and capture-to-origin seconds |
-| `notes` | Sorted independent events: `pitchMidi`, `onsetSeconds`, `offsetSeconds`, optional `estimatedStrength` |
+| `notes` | Sorted independent events: `pitchMidi`, `onsetSeconds`, `offsetSeconds`, optional `estimatedStrength`/`strengthSource` and `estimatedVelocity`/`velocitySource` |
 
 MIDI pitch is an integer from 21 through 108. Onset/offset are finite seconds
 relative to the saved count-in endpoint, never to the first detected attack.
 Estimated strength is a finite model estimate when present; missing strength
 is displayed as a dash. It is not calibrated MIDI velocity or dynamics.
+Basic Pitch strength carries `strengthSource: 'basic-pitch'`; Magenta velocity
+uses its own source and the MIDI velocity range 0–127. The values are not
+converted into one another or into written dynamics. Older events without
+these optional fields remain supported.
 The adapter rejects inconsistent timing/sample-conversion metadata rather
 than guessing an origin. Invalid note events are filtered; negative onsets
 and padded ends are clipped to the exact performance interval, and events
@@ -173,6 +179,77 @@ window margins in `unwrapOutput`. We append those frame/onset outputs and run
 `outputToNotesPoly` once over the combined sequence, adding no application
 chunks or independently decoded boundary notes. Thresholds remain 0.25 onset,
 0.25 frame and five minimum note frames. No accuracy improvement is claimed.
+
+## Paired MIDI/reference import boundary
+
+The laboratory's first slice is an import module, not a new UI. Its tab,
+MuseScore corpus, notation integration and portable bundle controls are
+separate work. `midi-import.mjs` exports:
+
+```js
+const { sources, referenceMusicXML, handoff } = await importMidiPair({
+  midiFile, musicXMLFile, scoreOriginTick: 0,
+});
+```
+
+Inputs are browser `File`/`Blob` objects: an uncompressed MIDI file and its
+uncompressed UTF-8 score-partwise MusicXML reference. `sources.midi` and
+`sources.musicXML` retain the original immutable objects and bytes.
+`referenceMusicXML` is reserved for reference rendering/evaluation, separate
+from `handoff`. The generated-score path must receive only `handoff`.
+
+`handoff` uses the common normalized note events, with MIDI attack velocity
+stored as `estimatedVelocity` and `velocitySource: 'midi'`. Track/channel
+identity, staff/voice labels, key signature, pitch spelling, articulations and
+written durations are not included. Only constant tempo and meter come from
+MusicXML. Supported timing is a positive quarter-note BPM and 2/4, 3/4 or 4/4;
+MusicXML may supply `sound tempo` or a quarter-note metronome. Missing,
+changing or contradictory context fails visibly. MIDI tempo metadata must
+agree within one microsecond per quarter (export rounding). Its actual integer
+microsecond value is retained when decoding performed event times; MIDI without
+tempo metadata uses the explicitly supplied reference tempo, not an implicit
+120 BPM. A non-default MIDI tempo declaration must begin at tick zero; later
+changes from MIDI's default timing are unsupported. Declared MIDI meter must
+agree too.
+
+Initial MusicXML tempo and each part's meter must appear at score zero,
+before notes, forwards or backups in the first measure. Nonzero tempo
+offsets are unsupported, including offsets inside `sound`; later declarations
+cannot supply missing initial context. Identical later tempo/meter declarations
+remain allowed when the initial context is known.
+
+The importer supports Standard MIDI formats 0/1 with ticks per quarter note.
+`scoreOriginTick` is explicitly score zero (default MIDI tick zero). It never
+shifts the first detected note to zero: leading silence survives. The result
+has `timeOrigin: 'score-start'`, seconds as its timing unit, and an `alignment`
+record with the declared origin and ticks per quarter. This origin differs
+from the live capture's `count-in-end`; the later notation integration must
+handle it explicitly rather than invent capture-clock metadata.
+
+Duration uses the latest end-of-track across all tracks, including empty
+tracks and trailing silence. Empty MIDI therefore needs a positive end tick;
+the importer does not derive a duration from reference note/measure content.
+Each track/channel must have balanced note attacks/releases; overlapping
+same-pitch attacks pair with releases in FIFO order. Repeated and simultaneous
+notes remain independent. Out-of-piano-range notes, drum channels, zero-length
+or pre-origin notes, malformed/truncated tracks, SMPTE timing/offsets, active
+sustain-type pedals and nonzero pitch bends fail instead of being silently
+discarded or reinterpreted. General expressive MIDI is outside this first
+constant-timing subset.
+
+Before decoding, each track's event bytes are checked for complete payloads,
+valid channel data and complete variable-length quantities of at most four
+bytes. Running status is supported for channel events and cleared by metadata
+and system-exclusive events. Malformed events fail even when their enclosing
+track chunk has the correct byte length.
+
+`decodeMidiEvents(bytes, { tempoBPM, meter }, { scoreOriginTick })` is the pure
+MIDI boundary; `readReferenceTiming(xml)` extracts the allowed context with
+the browser's native XML parser. Neither imports or initializes a model,
+renderer, audio context or inference worker. The parser is pinned directly as
+`midi-file` 1.2.4 (already present transitively in the model dependencies).
+The build emits a self-contained browser ESM import module and retains its
+license notice in the immutable release cohort.
 
 ## Straight-rhythm MusicXML
 
@@ -337,17 +414,20 @@ attribution. Same-take engine comparison, partial failure, cancellation and
 input equality checks are recorded in `evidence/engine-comparison-summary-2026-11-24.json`
 with a 390px screenshot. All of these are desktop synthetic evidence.
 
-Authored source, build tooling and its dependency lockfile live here. The
-generated **`docs/rec-demo/` is deliberately tracked**, because Apartmender's
-existing Pages configuration publishes `main:/docs` without a custom build.
-Rebuild and include the generated route with each demo source change. The
-builder stages an immutable `docs/rec-demo/releases/<buildId>/` cohort, then
-updates only the root HTML and `release.json` pointer. It retains earlier
-cohorts and refuses to overwrite changed/incomplete output at an existing ID.
-A new cohort is copied to a temporary sibling and atomically renamed only
-after the copy completes, so an interrupted first copy does not reserve its URL;
-it does not alter any other page or shared asset. It verifies `docs/vendor/verovio/manifest.json` and reuses those
-shared assets, notices, editable font and exact source archive without copies.
+Authored source, build tooling and the dependency lockfile are versioned.
+**New generated releases are not committed.** `npm run rec-demo:build` creates
+a complete static site under ignored `experiments/rec-demo/.build/site/`.
+It copies the existing public `docs/` baseline, then updates the artifact's
+recording-demo HTML and `release.json` pointer to a newly generated cohort.
+Tracked public files remain byte-for-byte unchanged. Ordinary site files are
+staged afresh on each build, so deleted pages do not linger in the artifact.
+
+Immutable local cohorts are cached under `.build/releases/<buildId>/` and
+included in subsequent site artifacts. A cohort is atomically retained only
+after copying finishes; changed/incomplete bytes at an existing ID are rejected.
+Published legacy files and cohorts remain in the artifact for cached pages.
+The builder verifies `docs/vendor/verovio/manifest.json` and reuses those
+shared assets, notices, editable font and exact source archive.
 Each cohort owns its modules, CSS, worker/worklet, model, notices and asset
 manifest, recording digests and estimated gzip costs including the shared
 runtime. Root HTML links to that cohort; application manifest loading resolves
@@ -359,8 +439,11 @@ frozen at the route root for cached old HTML. `legacy-index.html` preserves
 that HTML and the root `asset-manifest.json` describes that legacy graph;
 `release.json` identifies the current cohort for tooling. Old cached pages keep
 their previous behavior until the HTML refreshes. New HTML never combines a
-new viewer/app with an old unversioned runtime. Future builds must retain both
-the legacy graph and prior cohorts. No service worker or server is needed.
+new viewer/app with an old unversioned runtime. Future publication must retain
+the legacy graph and every previously published cohort. A fresh CI checkout
+includes the versioned published baseline; publishing additional generated
+cohorts will require retaining those artifacts between deployments.
+No service worker or application backend is needed.
 Browser regressions use Pages' ten-minute cache policy and cover legacy HTML
 followed by current HTML, old unversioned runtime responses, and retained
 cohort entry URLs. The first regression failed against the mixed graph before
@@ -368,24 +451,28 @@ this fix (Prepare could not leave idle).
 
 For local validation, run `npm run serve --prefix experiments/rec-demo` and open
 `http://127.0.0.1:4178/apartmender/rec-demo/`. The server emulates the actual
-Pages path prefix and rejects uploads. It is a development check, not the
+Pages path prefix and rejects uploads. Both `serve` and `test:browser` build
+the ignored site automatically before using it. It is a development check, not the
 requested remote delivery. Optional `PIANO_PORT`, `PIANO_HOST`,
 `PIANO_TLS_CERT` and `PIANO_TLS_KEY` are supported; never version private keys.
 
 ## Public deployment
 
-The current public Apartmender Pages site already uses HTTPS and publishes
-`main:/docs`. Adding `docs/rec-demo/` to that source gives the desired URL with
-no new Pages site, paid-plan requirement for private Sludge, source-setting
-change or separate hosting account. The repo stays public and Sludge stays
-private. A trailing slash is canonical for the directory index.
+The existing public site uses HTTPS and still publishes `main:/docs` directly.
+Its already-published compatibility files remain tracked. New demo source
+changes do not become live merely by merging this source-only PR.
 
-The feature branch alone does not publish at the existing URL. The additive
-frontend changes must be reviewed, committed/pushed and incorporated into
-Apartmender's Pages source before that address can be reported live. The owner
-authorized committing/pushing this frontend branch and opening a PR; merging
-and publication remain separate steps. No Sludge backend deployment or Dolt
-remote sync is needed.
+`.github/workflows/recording-demo-build.yml` installs locked dependencies,
+runs Node tests and catalog validation, builds the full static site and uploads
+it as a seven-day Actions artifact. It runs for relevant PR/main changes and
+can be requested manually with **Run workflow**. The workflow has read-only
+repository permissions and does not deploy or change Pages settings.
+
+Publishing generated releases needs a separately approved Pages workflow
+cutover and a durable way to carry previously published cohorts into each
+deployment. The temporary CI artifact and local cache are build outputs, not
+that durable publication archive. Preserve existing URLs and verify cache
+compatibility during that cutover. No backend deployment or Sludge sync is needed.
 
 After publication, choose Compare both, record once and switch View result.
 Judge extra/missing notes and durations on the same take. Try a repeat and

@@ -1,7 +1,7 @@
 import * as tf from '@magenta/music/node_modules/@tensorflow/tfjs';
 import { OnsetsAndFrames } from '@magenta/music/esm/transcription/model.js';
 import { melSpectrogram, powerToDb } from '@magenta/music/esm/core/audio_utils.js';
-import { normalizeNoteEvents } from './events.mjs';
+import { magentaNoteEvents } from './events.mjs';
 import { MAGENTA_AUDIO, padMagentaInput } from './magenta-input.mjs';
 
 let model;
@@ -29,8 +29,7 @@ self.onmessage = async ({ data }) => {
         const spec = powerToDb(melSpectrogram(input, { sampleRate, hopLength, nFft, nMels: 229, fMin: 30 }));
         self.postMessage({ type: 'progress', progress: 0.15 });
         const sequence = await model.transcribeFromMelSpec(spec.map(row => Array.from(row)), 1);
-        notes = normalizeNoteEvents(sequence.notes.map(note => ({ pitchMidi: note.pitch,
-          onsetSeconds: note.startTime, offsetSeconds: note.endTime })), pcm.length / MAGENTA_AUDIO.sampleRate);
+        notes = magentaNoteEvents(sequence, pcm.length / MAGENTA_AUDIO.sampleRate);
         beforeCleanup = tf.memory();
       } finally { tf.engine().endScope(); model.dispose(); model = null; }
       self.postMessage({ type: 'result', notes, inferenceMs: performance.now() - started,

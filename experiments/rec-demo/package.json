@@ -4,14 +4,15 @@
   "type": "module",
   "scripts": {
     "build": "node tools/build.mjs",
-    "serve": "node tools/serve.mjs",
+    "serve": "npm run build && node tools/serve.mjs",
     "test": "node --test test/*.test.mjs",
-    "test:browser": "playwright test"
+    "test:browser": "npm run build && playwright test"
   },
   "dependencies": {
     "@magenta/music": "1.23.1",
     "@spotify/basic-pitch": "1.0.1",
-    "@tensorflow/tfjs": "3.21.0"
+    "@tensorflow/tfjs": "3.21.0",
+    "midi-file": "1.2.4"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",
