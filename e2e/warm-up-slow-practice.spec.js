@@ -179,7 +179,7 @@ test("small portrait layout retains sentence and keyboard Home without changing 
   await page.screenshot({ path: testInfo.outputPath("slow-practice.png"), fullPage: true });
   await page.keyboard.press("Enter");
   await page.goto(site.origin + "/apartmender/");
-  await expect(page.getByRole("button", { name: "Warm Up", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Warm Up", exact: true })).toHaveCount(1);
   await expect(page.getByLabel("Normal", { exact: true })).toBeChecked();
   await page.getByRole("button", { name: "Czerny Op. 821, 2", exact: true }).click();
   await page.clock.runFor(2000);

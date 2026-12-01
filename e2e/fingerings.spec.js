@@ -62,6 +62,6 @@ test('served Teacher adapter names the selected Student and clears state on real
 
 test('real public Practice never imports or initializes the new private adapter',async({page})=>{
   const requests=[];page.on('request',r=>requests.push(r.url()));await page.route(/https:\/\/fonts\./,route=>route.abort());
-  await page.goto(site.origin+'/');await expect(page.locator('.piece-btn')).toHaveCount(6);
+  await page.goto(site.origin+'/');await expect(page.locator('#piece-list .piece-btn:not([data-warm-up])')).toHaveCount(6);
   expect(requests.some(url=>/\/login\/|\/rpc\/|supabase|fingerings\.js/.test(url))).toBe(false);
 });

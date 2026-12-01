@@ -80,7 +80,7 @@ async function visibility(page, state) {
 
 test("public Normal visit preserves streaks, browsing, Resume, all cards and completion when wake lock is denied", async ({ page }) => {
   await page.goto(site.origin + "/");
-  await expect(page.locator(".piece-btn")).toHaveCount(6);
+  await expect(page.locator("#piece-list .piece-btn:not([data-warm-up])")).toHaveCount(6);
   await expect(page.getByLabel("Normal", { exact: true })).toBeChecked();
   await openPiece(page);
   await expectCard(page, 0);

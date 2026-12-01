@@ -132,9 +132,9 @@ test("cleanup preserves a replacement activity mounted by its host", async ({ pa
   expect(await page.evaluate(() => window.events)).toEqual([]);
 });
 
-test("existing public Home remains inactive with six Pieces and no Warm Up entry", async ({ page }) => {
+test("public Home activates Warm Up above the unchanged six Pieces", async ({ page }) => {
   await page.goto(site.origin + "/");
-  await expect(page.locator(".piece-btn")).toHaveCount(6);
-  await expect(page.getByRole("button", { name: "Warm Up", exact: true })).toHaveCount(0);
+  await expect(page.locator("#piece-list .piece-btn:not([data-warm-up])")).toHaveCount(6);
+  await expect(page.getByRole("button", { name: "Warm Up", exact: true })).toHaveCount(1);
   await expect(page.getByLabel("Normal", { exact: true })).toBeChecked();
 });

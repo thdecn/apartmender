@@ -1,8 +1,8 @@
-# Inactive Technical Exercises screen
+# Technical Exercises screen
 
 Issue [#92](https://github.com/thdecn/apartmender/issues/92), Bead `sludge-5l8.7`.
-The existing public and Student entry routes do not mount it yet; #94/#93 own
-entry/routing, reload identity retention and session/logout policy.
+The [public entry](public-entry.md) mounts it under #94. Student entry, its reload
+identity retention and session/logout policy remain #93.
 
 `createTechnicalExercises({ root, activityId, origin, onHome })` accepts only
 fixed technical library IDs and public/Student origins. Each mount begins at
@@ -43,7 +43,7 @@ pause conditions must both clear. Completion/Home/disposal removes gesture,
 rotation, timer and image callback effects. Hosts must call `dispose()` before
 route/session replacement; owned-node removal preserves replacement content.
 No API creates Practice, Auth, Session, scoring, Assignment, report or fingering
-operations, and nothing persists elapsed time or a mode. The later entry host
+operations, and nothing persists elapsed time or a mode. The entry host
 retains validated activity/origin identification and remounts on reload.
 
 Automated browser checks use the real served modules/assets in a test-only host.
