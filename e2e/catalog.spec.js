@@ -10,7 +10,7 @@ test.afterEach(async({page})=>{await page.close();await site.close();});
 
 test('the real root retains its six Piece picker and opens the shared PNG card through the additive catalogue',async({page})=>{
   const requests=[];page.on('request',r=>requests.push(r.url()));
-  await page.goto(site.origin+'/');await expect(page.locator('.piece-btn')).toHaveCount(6);
+  await page.goto(site.origin+'/');await expect(page.locator('#piece-list .piece-btn:not([data-warm-up])')).toHaveCount(6);
   await page.getByRole('button',{name:'Czerny Op. 821, 2',exact:true}).click();
   await expect(page.locator('#card-image')).toHaveAttribute('src',/cards\/czerny-op-821-no-2\/01-m8.png$/);
   await expect(page.locator('#practice')).toBeVisible();
@@ -20,8 +20,8 @@ test('the real root retains its six Piece picker and opens the shared PNG card t
 test('curation changes only the public picker, preserving declaration and Assignment resolution',async({page})=>{
   const slug='bach-bwv-779-invention-no-8';
   await page.route('**/general-practice-collection.json',route=>route.fulfill({json:{collectionVersion:1,slugs:[slug]}}));
-  await page.goto(site.origin+'/');await expect(page.locator('.piece-btn')).toHaveCount(1);
-  await expect(page.locator('.piece-btn')).toHaveText('Bach Inv. No. 8');
+  await page.goto(site.origin+'/');await expect(page.locator('#piece-list .piece-btn:not([data-warm-up])')).toHaveCount(1);
+  await expect(page.locator('#piece-list .piece-btn:not([data-warm-up])')).toHaveText('Bach Inv. No. 8');
   const result=await page.evaluate(async()=>{
     const catalog=await(await fetch('/pieces.json')).json();
     const {buildAssignmentHome}=await import('/login/practice/student-home.js');
