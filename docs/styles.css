@@ -586,3 +586,65 @@ button {
     min-height: 0;
   }
 }
+
+/* Warm Up reuses the Practice card/header without its counter or scoring row. */
+.warm-up-technical .practice-top {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.warm-up-technical .stage {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.warm-up-technical .card-meta {
+  min-width: 3.75rem;
+}
+
+.warm-up-range {
+  display: block;
+  color: var(--ink-muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.warm-up-card-status {
+  position: absolute;
+  inset: 8px;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 12px;
+  text-align: center;
+  color: #14120f;
+}
+
+.warm-up-card-status[hidden] {
+  display: none;
+}
+
+.warm-up-retry {
+  padding: 12px 20px;
+  border: 1px solid #6b6358;
+  border-radius: 8px;
+  color: #14120f;
+  background: #e8dfce;
+}
+
+.warm-up-credit {
+  justify-self: center;
+  color: var(--ink-muted);
+  font-size: 0.7rem;
+}
+
+.warm-up-ink {
+  position: absolute;
+  overflow: hidden;
+  background: white;
+}
+
+.warm-up-technical .warm-up-ink img {
+  inset: auto;
+  max-width: none;
+  object-fit: fill;
+}

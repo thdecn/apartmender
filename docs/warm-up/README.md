@@ -29,3 +29,6 @@ agreed choices for later entry hosts; existing Home routes do not mount it.
 
 The inactive [Slow Practice and shared completion screens](slow-practice.md)
 connect the accepted library and countdown; entry integration remains separate.
+
+The inactive [Technical Exercises screen](technical-exercises.md) browses the
+approved Mozart passages with the shared timer and completion presentation.

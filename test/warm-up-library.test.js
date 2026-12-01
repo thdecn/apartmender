@@ -48,3 +48,19 @@ test("both origins use the same immutable activities and reject unknown IDs, bou
   }
   assert.throws(() => WARM_UP_ACTIVITIES.pop(), TypeError);
 });
+
+test("display viewports bind all 23 unchanged PNGs and remain inside their native dimensions", () => {
+  const base = new URL("../docs/warm-up/mozart-k545-1-allegro/", import.meta.url);
+  const map = JSON.parse(readFileSync(new URL("measure-map.json", base)));
+  const display = JSON.parse(readFileSync(new URL("display-bounds.json", base)));
+  assert.equal(display.formatVersion, 1);
+  assert.equal(display.piece, map.piece);
+  assert.deepEqual(display.cards.map((card) => card.measure), map.cards.map((card) => card.measure));
+  for (const [index, view] of display.cards.entries()) {
+    assert.equal(view.sha256, map.cards[index].sha256);
+    const [x, y, width, height] = view.box;
+    assert.ok([view.width, view.height, x, y, width, height].every(Number.isInteger));
+    assert.ok(x >= 0 && y >= 0 && width > 0 && height > 0);
+    assert.ok(x + width <= view.width && y + height <= view.height);
+  }
+});
