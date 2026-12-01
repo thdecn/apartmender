@@ -414,17 +414,20 @@ attribution. Same-take engine comparison, partial failure, cancellation and
 input equality checks are recorded in `evidence/engine-comparison-summary-2026-11-24.json`
 with a 390px screenshot. All of these are desktop synthetic evidence.
 
-Authored source, build tooling and its dependency lockfile live here. The
-generated **`docs/rec-demo/` is deliberately tracked**, because Apartmender's
-existing Pages configuration publishes `main:/docs` without a custom build.
-Rebuild and include the generated route with each demo source change. The
-builder stages an immutable `docs/rec-demo/releases/<buildId>/` cohort, then
-updates only the root HTML and `release.json` pointer. It retains earlier
-cohorts and refuses to overwrite changed/incomplete output at an existing ID.
-A new cohort is copied to a temporary sibling and atomically renamed only
-after the copy completes, so an interrupted first copy does not reserve its URL;
-it does not alter any other page or shared asset. It verifies `docs/vendor/verovio/manifest.json` and reuses those
-shared assets, notices, editable font and exact source archive without copies.
+Authored source, build tooling and the dependency lockfile are versioned.
+**New generated releases are not committed.** `npm run rec-demo:build` creates
+a complete static site under ignored `experiments/rec-demo/.build/site/`.
+It copies the existing public `docs/` baseline, then updates the artifact's
+recording-demo HTML and `release.json` pointer to a newly generated cohort.
+Tracked public files remain byte-for-byte unchanged. Ordinary site files are
+staged afresh on each build, so deleted pages do not linger in the artifact.
+
+Immutable local cohorts are cached under `.build/releases/<buildId>/` and
+included in subsequent site artifacts. A cohort is atomically retained only
+after copying finishes; changed/incomplete bytes at an existing ID are rejected.
+Published legacy files and cohorts remain in the artifact for cached pages.
+The builder verifies `docs/vendor/verovio/manifest.json` and reuses those
+shared assets, notices, editable font and exact source archive.
 Each cohort owns its modules, CSS, worker/worklet, model, notices and asset
 manifest, recording digests and estimated gzip costs including the shared
 runtime. Root HTML links to that cohort; application manifest loading resolves
@@ -436,8 +439,11 @@ frozen at the route root for cached old HTML. `legacy-index.html` preserves
 that HTML and the root `asset-manifest.json` describes that legacy graph;
 `release.json` identifies the current cohort for tooling. Old cached pages keep
 their previous behavior until the HTML refreshes. New HTML never combines a
-new viewer/app with an old unversioned runtime. Future builds must retain both
-the legacy graph and prior cohorts. No service worker or server is needed.
+new viewer/app with an old unversioned runtime. Future publication must retain
+the legacy graph and every previously published cohort. A fresh CI checkout
+includes the versioned published baseline; publishing additional generated
+cohorts will require retaining those artifacts between deployments.
+No service worker or application backend is needed.
 Browser regressions use Pages' ten-minute cache policy and cover legacy HTML
 followed by current HTML, old unversioned runtime responses, and retained
 cohort entry URLs. The first regression failed against the mixed graph before
@@ -445,24 +451,28 @@ this fix (Prepare could not leave idle).
 
 For local validation, run `npm run serve --prefix experiments/rec-demo` and open
 `http://127.0.0.1:4178/apartmender/rec-demo/`. The server emulates the actual
-Pages path prefix and rejects uploads. It is a development check, not the
+Pages path prefix and rejects uploads. Both `serve` and `test:browser` build
+the ignored site automatically before using it. It is a development check, not the
 requested remote delivery. Optional `PIANO_PORT`, `PIANO_HOST`,
 `PIANO_TLS_CERT` and `PIANO_TLS_KEY` are supported; never version private keys.
 
 ## Public deployment
 
-The current public Apartmender Pages site already uses HTTPS and publishes
-`main:/docs`. Adding `docs/rec-demo/` to that source gives the desired URL with
-no new Pages site, paid-plan requirement for private Sludge, source-setting
-change or separate hosting account. The repo stays public and Sludge stays
-private. A trailing slash is canonical for the directory index.
+The existing public site uses HTTPS and still publishes `main:/docs` directly.
+Its already-published compatibility files remain tracked. New demo source
+changes do not become live merely by merging this source-only PR.
 
-The feature branch alone does not publish at the existing URL. The additive
-frontend changes must be reviewed, committed/pushed and incorporated into
-Apartmender's Pages source before that address can be reported live. The owner
-authorized committing/pushing this frontend branch and opening a PR; merging
-and publication remain separate steps. No Sludge backend deployment or Dolt
-remote sync is needed.
+`.github/workflows/recording-demo-build.yml` installs locked dependencies,
+runs Node tests and catalog validation, builds the full static site and uploads
+it as a seven-day Actions artifact. It runs for relevant PR/main changes and
+can be requested manually with **Run workflow**. The workflow has read-only
+repository permissions and does not deploy or change Pages settings.
+
+Publishing generated releases needs a separately approved Pages workflow
+cutover and a durable way to carry previously published cohorts into each
+deployment. The temporary CI artifact and local cache are build outputs, not
+that durable publication archive. Preserve existing URLs and verify cache
+compatibility during that cutover. No backend deployment or Sludge sync is needed.
 
 After publication, choose Compare both, record once and switch View result.
 Judge extra/missing notes and durations on the same take. Try a repeat and

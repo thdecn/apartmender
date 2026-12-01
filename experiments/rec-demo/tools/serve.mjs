@@ -4,7 +4,7 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = await realpath(fileURLToPath(new URL('../../../docs/', import.meta.url)));
+const root = await realpath(fileURLToPath(new URL('../.build/site/', import.meta.url)));
 const mount = '/apartmender';
 const host = process.env.PIANO_HOST || '127.0.0.1';
 const port = Number(process.env.PIANO_PORT || 4178);

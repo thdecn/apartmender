@@ -38,7 +38,7 @@ test('current HTML ignores an older runtime response at the unversioned URL', as
 // A retained release must resolve its own module graph and diagnostic build,
 // even after the public root starts linking a different release.
 test('retained cohort entry still prepares with its own manifest', async ({ page }) => {
-  const root = new URL('../../../docs/rec-demo/', import.meta.url);
+  const root = new URL('../.build/site/rec-demo/', import.meta.url);
   const current = JSON.parse(await readFile(new URL('release.json', root), 'utf8'));
   const previous = (await readdir(new URL('releases/', root))).filter(id => id !== current.buildId).sort()[0];
   expect(previous).toBeTruthy();

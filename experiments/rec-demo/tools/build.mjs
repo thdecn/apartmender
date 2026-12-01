@@ -8,7 +8,10 @@ import { gzipSync } from 'node:zlib';
 import { listFiles, retainRelease } from './release-output.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const publicRoot = path.resolve(root, '../../docs/rec-demo');
+const publishedSite = path.resolve(root, '../../docs');
+const siteRoot = path.join(root, '.build/site');
+const publicRoot = path.join(siteRoot, 'rec-demo');
+const releaseStore = path.join(root, '.build/releases');
 const magentaVendor = path.resolve(root, '../../docs/vendor/magenta-onsets-frames-uni-q2');
 const vendor = path.resolve(root, '../../docs/vendor/verovio');
 const digest = data => createHash('sha256').update(data).digest('hex');
@@ -27,9 +30,10 @@ for (const file of magenta.files) {
   if (bytes.length !== file.bytes || digest(bytes) !== file.sha256) throw new Error(`Pinned Magenta asset drift: ${file.path}`);
 }
 // Preserve the last published unversioned graph for cached pre-release HTML.
-const legacy = await readJSON(path.join(publicRoot, 'asset-manifest.json'));
+const legacyRoot = path.join(publishedSite, 'rec-demo');
+const legacy = await readJSON(path.join(legacyRoot, 'asset-manifest.json'));
 for (const asset of legacy.assets) {
-  const data = await readFile(path.join(publicRoot, asset.path));
+  const data = await readFile(path.join(legacyRoot, asset.path));
   if (data.length !== asset.bytes || digest(data) !== asset.sha256) throw new Error(`Legacy asset drift: ${asset.path}`);
 }
 const buildHash = createHash('sha256');
@@ -149,16 +153,20 @@ try {
     backend: 'TensorFlow.js CPU in a disposable local module worker',
     notes: 'Gzip values are build estimates, not measured transfers. No peak device-memory measurement.', assets };
   await writeFile(path.join(out, 'asset-manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+  // Keep immutable local releases outside the disposable site tree. Each build
+  // stages current public files afresh, so removed pages cannot linger in output.
+  await retainRelease(out, path.join(releaseStore, buildId));
+  await rm(siteRoot, { recursive: true, force: true });
+  await cp(publishedSite, siteRoot, { recursive: true });
+  await cp(releaseStore, path.join(publicRoot, 'releases'), { recursive: true });
   const release = path.join(publicRoot, basePath);
-  await mkdir(path.dirname(release), { recursive: true });
-  await retainRelease(out, release);
   const html = await readFile(path.join(out, 'index.html'), 'utf8');
   await writeFile(path.join(publicRoot, 'index.html'), html.replaceAll('./app.mjs', `./${basePath}app.mjs`)
     .replaceAll('./style.css', `./${basePath}style.css`).replaceAll('./notices/', `./${basePath}notices/`)
     .replaceAll('./asset-manifest.json', `./${basePath}asset-manifest.json`));
   await writeFile(path.join(publicRoot, 'release.json'), JSON.stringify({ buildId, basePath, manifest: `${basePath}asset-manifest.json` }, null, 2) + '\n');
   const runtimeAssets = assets.filter(asset => asset.runtime);
-  console.log(JSON.stringify({ buildId: manifest.buildId, output: release, versions: manifest.versions,
+  console.log(JSON.stringify({ buildId: manifest.buildId, site: siteRoot, output: release, versions: manifest.versions,
     runtimeBytes: runtimeAssets.reduce((sum, asset) => sum + asset.bytes, 0),
     runtimeGzipEstimateBytes: runtimeAssets.reduce((sum, asset) => sum + asset.gzipBytes, 0),
     modelFiles: assets.filter(asset => asset.path.startsWith('model/')) }, null, 2));

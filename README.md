@@ -36,10 +36,14 @@ retain permanent slugs, complete versions and public assets. Before merging
 catalogue/asset changes for deployment, run `npm run validate:catalog -- --baseline origin/main`.
 
 The separate [recording demo frontend](experiments/rec-demo/README.md) is published
-at `/apartmender/rec-demo/` from `docs/rec-demo/`. It provides meter/tap-tempo setup,
-a timed count-in and local note-event transcription. Branch updates become public
-after incorporation into the Pages source. Sludge retains the specification and
-Beads implementation tracking.
+at `/apartmender/rec-demo/`. It provides meter/tap-tempo setup, a timed count-in
+and local note-event transcription. New demo releases are generated on demand
+with `npm run rec-demo:build` into ignored
+`experiments/rec-demo/.build/site/`, a complete static-site artifact.
+Existing `docs/rec-demo/` files remain the published compatibility baseline.
+The artifact-build workflow does not change the live Pages configuration;
+publishing generated releases requires a separately approved deployment cutover.
+Sludge retains the specification and Beads implementation tracking.
 
 ## Tests
 
