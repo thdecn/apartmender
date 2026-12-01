@@ -80,8 +80,18 @@ export function createTechnicalExercises({ root, activityId, origin, onHome }) {
       stopRotation();
       previous.disabled = next.disabled = true;
       if (loadState !== "ready") {
-        showError("Score card unavailable when the countdown ended. Return Home to try again.");
-        retry.hidden = true;
+        // A terminal error needs the same portrait-safe exit as completion.
+        const errorScreen = element("section", "screen home warm-up-unavailable");
+        const heading = element("h1", "", "Warm up unavailable");
+        heading.tabIndex = -1;
+        const explanation = element("p", "", "Score card unavailable when the countdown ended. Return Home to try again.");
+        explanation.setAttribute("role", "alert");
+        const exit = element("div", "piece-list");
+        home.className = "piece-btn";
+        exit.append(home);
+        errorScreen.append(heading, explanation, exit);
+        shell.replaceChildren(errorScreen);
+        heading.focus();
         return;
       }
       home.disabled = true;

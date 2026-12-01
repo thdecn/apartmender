@@ -30,8 +30,10 @@ Each card request removes the previous visible image. Generation guards keep
 late map/image success or failure from changing a newer selection, a completed
 screen or a disposed host. Loading failures remain visible with Retry card and
 Home; retry preserves the selected bar and running countdown. If the countdown
-expires while its current card is unavailable, the error remains and Home
-returns to the chooser's origin instead of claiming successful completion.
+expires while its current card is unavailable, a separate “Warm up unavailable”
+screen retains the error and Home exit in either orientation, instead of claiming
+successful completion. It does not use the portrait-hidden Practice layout or
+require the rotate overlay. Home returns to the chooser's origin.
 Return Home and choose again for a new activity. A successfully visible card
 at expiry uses the exact shared completion screen.
 

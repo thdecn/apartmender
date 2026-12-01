@@ -196,16 +196,28 @@ test("failed or invalid maps retry without guessed cards or changing selected pa
   expect(attempts).toBe(3);
 });
 
-test("image still unavailable at expiry does not claim successful completion", async ({ page }) => {
-  await page.route("**/mozart-k545-1-allegro/m01.png", (route) => route.fulfill({ status: 404, body: "missing" }));
-  await mount(page, { ready: false });
-  await expect(page.getByRole("alert")).toBeVisible();
-  await page.clock.runFor(300000);
-  await expect(page.getByRole("heading", { name: "Warm up complete" })).toHaveCount(0);
-  await expect(page.getByRole("alert")).toContainText("Return Home");
-  await page.getByRole("button", { name: "Home", exact: true }).click();
-  await expect(page.locator("main")).toHaveText("public home");
-});
+for (const origin of ["public", "student"]) {
+  test(`${origin}: expiry error keeps Home visible through portrait rotation and disposal`, async ({ page }) => {
+    await page.route("**/mozart-k545-1-allegro/m01.png", (route) => route.fulfill({ status: 404, body: "missing" }));
+    await mount(page, { origin, ready: false });
+    await expect(page.getByRole("alert")).toBeVisible();
+    await page.clock.runFor(300000);
+    await expect(page.getByRole("heading", { name: "Warm up complete" })).toHaveCount(0);
+    await expect(page.getByRole("alert")).toContainText("Return Home");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole("button", { name: "Home", exact: true })).toBeVisible();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Warm up unavailable", exact: true })).toBeFocused();
+    await page.clock.runFor(60000);
+    await page.getByRole("button", { name: "Home", exact: true }).click();
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.runFor(600000);
+    await expect(page.locator("main")).toHaveText(origin + " home");
+    await expect(page.locator(".rotate-hint")).toHaveCount(0);
+    expect(await page.evaluate(() => window.events)).toEqual([origin]);
+  });
+}
 
 for (const leave of [false, true]) {
   test(`late image cannot replace ${leave ? "disposed host" : "newer measure"}`, async ({ page }) => {
