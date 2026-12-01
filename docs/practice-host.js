@@ -1,5 +1,6 @@
 import { createPracticeFlow } from "./practice-flow.js";
 import { mountPracticeScreen } from "./practice-screen.js";
+import { attachCardSwipes } from "./card-swipes.js";
 
 const PRACTICE_MODE_STORAGE_KEY = "apartmender.practice-mode";
 
@@ -35,7 +36,6 @@ let practiceMode = readPracticeMode();
 let activePiece = null;
 /** @type {ReturnType<typeof createPracticeFlow> | null} */
 let practiceFlow = null;
-let swipeStart = null;
 let screenTouchStart = null;
 let lastScreenTapAt = 0;
 let timerInterval = null;
@@ -297,7 +297,7 @@ async function goHome({ finalized = false } = {}) {
   resetPracticeTimer();
   activePiece = null;
   cardPresentation?.clear();
-  swipeStart = null;
+  cardSwipes.reset();
   screenTouchStart = null;
   lastScreenTapAt = 0;
   practiceEl.hidden = true;
@@ -339,25 +339,6 @@ async function onAdvance() {
     return;
   }
   showCard();
-}
-
-function onCardPointerDown(event) {
-  if (event.pointerType === "mouse" && event.button !== 0) return;
-  swipeStart = {
-    pointerId: event.pointerId,
-    x: event.clientX,
-    y: event.clientY,
-  };
-  cardFrameEl.setPointerCapture?.(event.pointerId);
-}
-
-function onCardPointerUp(event) {
-  if (!swipeStart || swipeStart.pointerId !== event.pointerId) return;
-  const deltaX = event.clientX - swipeStart.x;
-  const deltaY = event.clientY - swipeStart.y;
-  swipeStart = null;
-  if (Math.abs(deltaX) < 50 || Math.abs(deltaX) < Math.abs(deltaY) * 1.25) return;
-  navigatePlayableCard(deltaX < 0 ? -1 : 1);
 }
 
 function isRapidTapControl(target) {
@@ -407,11 +388,8 @@ goodBtn.addEventListener("click", onGood);
 advanceBtn.addEventListener("click", onAdvance);
 previousCardBtn.addEventListener("click", () => navigatePlayableCard(-1));
 nextCardBtn.addEventListener("click", () => navigatePlayableCard(1));
-cardFrameEl.addEventListener("pointerdown", onCardPointerDown);
-cardFrameEl.addEventListener("pointerup", onCardPointerUp);
-cardFrameEl.addEventListener("pointercancel", () => {
-  swipeStart = null;
-});
+const cardSwipes = attachCardSwipes({ frame: cardFrameEl,
+  onMove: (direction) => navigatePlayableCard(-direction) });
 document.addEventListener("touchstart", onScreenTouchStart, { passive: true });
 document.addEventListener("touchend", onScreenTouchEnd, { passive: false });
 document.addEventListener("dblclick", (event) => event.preventDefault());
