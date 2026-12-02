@@ -27,7 +27,7 @@ for (const data of [null, undefined]) test(`missing setting ${data} is unavailab
 });
 test("permission, missing RPC and network failures never fall back to table reads", async () => {
   for (const [result, outcome] of [[{ error: { code: "42501" } }, "warm_up_access_denied"],
-    [{ status: 401 }, "warm_up_access_denied"], [{ error: { code: "PGRST202" } }, "warm_up_setting_unavailable"]]) {
+    [{ status: 401 }, "unauthenticated"], [{ error: { code: "PGRST202" } }, "warm_up_setting_unavailable"]]) {
     assert.deepEqual(await setting(null, { request: async () => result }).read(), { outcome });
   }
   assert.deepEqual(await setting(null, { request: async () => { throw Error("network"); } }).read(), { outcome: "warm_up_setting_unavailable" });
@@ -103,9 +103,18 @@ for (const [label, result] of [['401', { status: 401 }], ['403', { status: 403 }
           if (laterAuth === 'hangs') return new Promise(() => {});
           return { outcome: 'auth_unavailable' };
         } });
-      assert.deepEqual(await view.read(), { outcome: 'warm_up_access_denied' });
+      assert.deepEqual(await view.read(), { outcome: label === '401' ? 'unauthenticated' : 'warm_up_access_denied' });
       assert.equal(identities, 1, 'known denial must not depend on another Auth lookup');
       view.destroy();
     });
   }
 }
+for (const stage of ['before', 'after']) test(`unauthenticated identity ${stage} the RPC retains its tab-local cause`, async () => {
+  let identities = 0, requests = 0;
+  const view = setting(null, {
+    identity: async () => ++identities === 1 && stage === 'after' ? authenticated() : { outcome: 'unauthenticated' },
+    request: async () => { requests++; return { data: { enabled: true } }; },
+  });
+  assert.deepEqual(await view.read(), { outcome: 'unauthenticated' });
+  assert.equal(requests, stage === 'before' ? 0 : 1);
+});

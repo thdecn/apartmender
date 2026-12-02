@@ -15,6 +15,8 @@ exactly one object containing only an actual boolean `enabled`, normalized as
 `{ outcome: "warm_up_setting_loaded", enabled }`. Missing results, unavailable
 RPC/network/Auth and malformed shapes produce explicit unavailable/invalid
 outcomes; permission denial or invalidated identity produces access denied.
+HTTP 401 and unauthenticated identity checks retain the existing
+`unauthenticated` outcome, which stops only the affected tab.
 Reads are bounded to 15 seconds. There is no arbitrary Student selector,
 privileged key, table fallback or setting write. The legacy seven-field Student
 projection is unchanged.
@@ -44,8 +46,9 @@ read. Overlapping refreshes share one request. Revalidation never remounts a
 running activity or resets its countdown. The flag controls entry visibility;
 an already-open public-content exercise can continue during a transient outage
 or later false result, but cannot be reopened/reloaded without verification.
-Auth loss closes it and uses the existing Student access-loss policy. Account
-switch disposes the old Warm Up view and requests a reload while preserving
+Auth loss closes it and uses the existing Student access-loss policy. A tab-local
+401 is never broadcast as an account-wide denial; actual role/account denial
+retains the existing shared handling. Account switch disposes the old Warm Up view and requests a reload while preserving
 existing Practice/fingering account-transition behavior.
 
 Public and Student entry share `mountWarmUpEntry`, the fixed library and all

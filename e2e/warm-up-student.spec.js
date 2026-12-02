@@ -3,18 +3,19 @@ import { serveSite } from "./site.js";
 import { WARM_UP_ACTIVITIES, TECHNICAL_CATEGORIES } from "../docs/warm-up/library.js";
 const actor = "11111111-1111-4111-8111-111111111111";
 const other = "22222222-2222-4222-8222-222222222222";
-let site, errors, calls, settingValue, settingStatus, holdSetting, releaseSetting;
+let site, errors, calls, settingValue, settingStatus, holdSetting, releaseSetting, denyOnlyMain;
 test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, context }) => {
   site = await serveSite({ basePath: "/apartmender" });
-  errors = []; calls = []; settingValue = { enabled: true }; settingStatus = 200; holdSetting = false; releaseSetting = null;
-  page.on("pageerror", (error) => errors.push(error.message));
-  await page.route(/https:\/\/fonts\./, route => route.abort());
-  await page.route('**/login/supabase.js?*', route => route.fulfill({ contentType: 'text/javascript', body: `
+  errors = []; calls = []; settingValue = { enabled: true }; settingStatus = 200; holdSetting = false; releaseSetting = null; denyOnlyMain = false;
+  const observe = tab => tab.on("pageerror", error => errors.push(error.message));
+  observe(page); context.on("page", observe);
+  await context.route(/https:\/\/fonts\./, route => route.abort());
+  await context.route('**/login/supabase.js?*', route => route.fulfill({ contentType: 'text/javascript', body: `
     import {createBrowserData} from './browser-data.js';
     let actor='${actor}'; const callbacks=new Set(); window.uploads=[];
     window.getUserUnavailable=false;
-    const client={auth:{getUser:async()=>window.getUserUnavailable?{error:{status:503}}:({data:{user:actor?{id:actor}:null}}),
+    const client={auth:{getUser:async()=>window.getUserUnavailable?{error:{status:503}}:({data:{user:actor&&!window.getUserUnauthenticated?{id:actor}:null}}),
       onAuthStateChange(cb){callbacks.add(cb);queueMicrotask(()=>cb('INITIAL_SESSION',actor?{user:{id:actor}}:null));
         return {data:{subscription:{unsubscribe(){callbacks.delete(cb)}}}}}},
       rpc:async(name,args)=>{const r=await fetch('./fixture-rpc/'+name,{method:'POST',body:JSON.stringify(args)});
@@ -34,20 +35,21 @@ test.beforeEach(async ({ page }) => {
       ingestPractice:async event=>{uploads.push(event);return {outcome:'accepted',eventId:event.eventId}},
       signOut:async()=>{changeActor(null);return {outcome:'signed_out'}}};
   ` }));
-  await page.route('**/fixture-rpc/*', async route => {
+  await context.route('**/fixture-rpc/*', async route => {
     calls.push({ name: route.request().url().split('/').at(-1), args: route.request().postDataJSON() });
     expect(calls.at(-1)).toEqual({ name: 'student_warm_up_v1', args: {} });
     // Capture the original response, including when a later request supersedes it.
-    const value = structuredClone(settingValue), status = settingStatus;
+    const peer = denyOnlyMain && route.request().frame().page() !== page;
+    const value = peer ? { enabled: true } : structuredClone(settingValue), status = peer ? 200 : settingStatus;
     if (holdSetting) await new Promise(done => { releaseSetting = done; });
     await route.fulfill({ status, json: value });
   });
   const start = new Date("2026-12-02T08:00:00Z");
   await page.clock.install({ time: start }); await page.clock.pauseAt(new Date(start.getTime() + 1000));
 });
-test.afterEach(async ({ page }) => {
+test.afterEach(async ({ context }) => {
   try { expect(errors).toEqual([]); }
-  finally { releaseSetting?.(); await page.close(); await site.close(); }
+  finally { releaseSetting?.(); await Promise.all(context.pages().map(tab => tab.close())); await site.close(); }
 });
 function url(tail = "") { return site.origin + "/apartmender/login/practice/" + tail; }
 async function loaded(page, tail = "") {
@@ -271,5 +273,44 @@ for (const active of ['Warm Up', 'Practice']) {
     await expect(page.getByRole('button', { name: 'Warm Up', exact: true })).toHaveCount(0);
     await page.clock.runFor(600000);
     await expect(page.getByRole('timer')).toHaveCount(0);
+  });
+}
+for (const failure of ['RPC 401', 'unauthenticated identity', 'account denial 42501']) {
+  const shared = failure === 'account denial 42501';
+  test(`${failure} ${shared ? 'retains shared access-loss handling' : 'remains tab-local while another tab has valid recorded Practice'}`, async ({ page, context }) => {
+    await loaded(page, '#warm-up/student/bach-bwv779-slow-1-11');
+    await expect(page.getByRole('timer')).toHaveText('5:00');
+    const peer = await context.newPage();
+    const start = new Date('2026-12-02T08:00:00Z');
+    await peer.clock.install({ time: start }); await peer.clock.pauseAt(new Date(start.getTime() + 1000));
+    await loaded(peer); await tile(peer);
+    await peer.getByRole('button', { name: 'Czerny Op. 821, 2', exact: true }).click();
+    await expect(peer.locator('#practice')).toBeVisible(); await peer.clock.runFor(2000);
+    denyOnlyMain = true;
+    if (shared) { settingStatus = 403; settingValue = { code: '42501' }; }
+    else if (failure === 'RPC 401') { settingStatus = 401; settingValue = { code: 'PGRST301' }; }
+    else await page.evaluate(() => { window.getUserUnauthenticated = true; });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(page.locator('#sync-status')).toContainText('Sign in again');
+    await expect(page.locator('#warm-up')).toHaveCount(0);
+    // BroadcastChannel delivery is asynchronous; use a barrier on that exact
+    // channel before proving the peer can continue and finish its own visit.
+    await page.evaluate((id) => new Promise(resolve => {
+      const sender = new BroadcastChannel('apartmender-practice-access:' + id);
+      const observer = new BroadcastChannel('apartmender-practice-access:' + id);
+      observer.onmessage = () => { sender.close(); observer.close(); resolve(); };
+      sender.postMessage({ testBarrier: true });
+    }), actor);
+    if (shared) {
+      await expect(peer.locator('#practice')).toBeHidden();
+      await expect(peer.locator('#pieces-section')).toBeHidden();
+      await expect.poll(() => peer.evaluate(() => uploads.length)).toBe(1);
+      return;
+    }
+    await expect(peer.locator('#practice')).toBeVisible();
+    await peer.clock.runFor(1000); await expect(peer.locator('#practice-timer-value')).toHaveText('0:03');
+    expect(await peer.evaluate(() => uploads)).toEqual([]);
+    await peer.getByRole('button', { name: 'Back home', exact: true }).click();
+    await expect.poll(() => peer.evaluate(() => uploads.length)).toBe(1);
   });
 }

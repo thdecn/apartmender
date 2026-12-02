@@ -36,8 +36,9 @@ export function mountStudentWarmUp({ browserData, actorId, home, pieceList, canO
           return allowed && canOpen();
         } });
     } else entry.setEnabled(enabled);
-    if (result?.outcome === "warm_up_access_denied") {
-      entry.close(); onAccessLost("account_denied");
+    if (["warm_up_access_denied", "unauthenticated"].includes(result?.outcome)) {
+      entry.close();
+      onAccessLost(result.outcome === "unauthenticated" ? "unauthenticated" : "account_denied");
     }
     return enabled;
   }
