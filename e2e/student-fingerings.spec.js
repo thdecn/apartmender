@@ -23,7 +23,9 @@ test.beforeEach(async ({page}) => {
       ingestPractice:async event=>{uploads.push(event);return {outcome:'accepted',eventId:event.eventId}},signOut:async()=>{changeActor(null)}};
   `}));
   await page.route('**/rpc/*', async route => {
-    const name=route.request().url().split('/').at(-1), args=route.request().postDataJSON(); calls.push({name,args});
+    const name=route.request().url().split('/').at(-1), args=route.request().postDataJSON();
+    if(name==='student_warm_up_v1')return route.fulfill({json:{enabled:false}});
+    calls.push({name,args});
     const context={contractVersion:1,studentId:student,studentName:'Student fixture',assignmentId:assignment,slug,editionId:args.requested_edition_id};
     if(name==='student_piece_fingerings_v1') {
       if(failRead)return route.fulfill({status:503,json:{message:'unavailable'}});

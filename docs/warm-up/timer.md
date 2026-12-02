@@ -33,7 +33,7 @@ retention. On reload it mounts a NEW controller with that selection; there is
 no elapsed-time restoration input or persistence in this module. The browser
 fixture retains a known valid identity/origin in its URL and verifies the
 new controller starts at 5:00. Public production routing uses the same restart
-contract; Student integration remains #93.
+contract, as does the separately guarded [Student entry](student-entry.md).
 
 Checks: `node --test test/warm-up-timer.test.js` uses deterministic clocks and
 lifecycle targets. `npx playwright test e2e/warm-up-timer.spec.js --browser=chromium

@@ -8,6 +8,7 @@ import { createPracticeStart } from "./practice-start.js";
 import { safeLocalStorage, summarySnapshot } from "./weekly-summary-cache.js";
 import { createFingeringCard } from './fingering-card.js';
 import { notationPilot, legacyFingeringNotice } from '../notation-pilot.js';
+import { mountStudentWarmUp } from "./warm-up-entry.js";
 
 // A 401 is this tab's session state; it must not stop another tab with valid Auth.
 const SHARED_ACCESS_BLOCKS = new Set([
@@ -35,6 +36,7 @@ async function initialize() {
   let accessBlocked = false;
   let practiceHost;
   let currentUserId = null;
+  let warmUp;
   const fingeringCard = createFingeringCard({ browserData });
   if (!notationPilot.student) {
     const notice = document.createElement('p');
@@ -44,6 +46,7 @@ async function initialize() {
   }
   function blockPracticeAccess() {
     accessBlocked = true;
+    warmUp?.dispose();
     fingeringCard.clear();
     summarySnapshot(safeLocalStorage(), currentUserId, null);
     piecesSection.hidden = true;
@@ -64,6 +67,7 @@ async function initialize() {
     event.preventDefault();
     if (leaving) return;
     leaving = true;
+    warmUp?.dispose();
     fingeringCard.clear();
     logout.setAttribute("aria-disabled", "true");
     commentsSection.hidden = true;
@@ -311,6 +315,15 @@ async function initialize() {
   piecesSection.hidden = false;
   modePicker.hidden = false;
   summaryLink.hidden = false;
+  warmUp = mountStudentWarmUp({ browserData, actorId: current.userId,
+    home: document.querySelector("#home"), pieceList, canOpen: () => practiceHost.isHome(),
+    onAccessLost(outcome) {
+      if (outcome === "identity_changed") {
+        // Warm Up's old actor view is disposed. Existing Practice/fingering
+        // session policy continues to own its separate account transitions.
+        syncStatus.textContent = "Account has changed. Reload to use Warm Up.";
+      } else onRecorderStatus(outcome);
+    } });
 }
 
 function commentNode(comment) {
