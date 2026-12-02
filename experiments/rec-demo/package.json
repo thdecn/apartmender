@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "fixtures:export": "node tools/export-notation-fixtures.mjs",
+    "fixtures:inspect": "node tools/inspect-notation-fixtures.mjs",
+    "fixtures:test:browser": "npm run build && playwright test e2e/notation-fixtures.spec.mjs",
     "build": "node tools/build.mjs",
     "serve": "npm run build && node tools/serve.mjs",
     "test": "node --test test/*.test.mjs",
