@@ -1,0 +1,46 @@
+// A current-actor, memory-only view of the additive own-row visibility read.
+export function createWarmUpSetting({ identity, request, expectedActorId, onInvalidated = () => {}, timeoutMs = 15000 }) {
+  let generation = 0, closed = false;
+  const denied = () => ({ outcome: "warm_up_access_denied" });
+  const unavailable = () => ({ outcome: "warm_up_setting_unavailable" });
+  function authChanged(actorId) {
+    if (!closed && actorId !== expectedActorId) {
+      closed = true; generation++;
+      onInvalidated();
+    }
+  }
+  async function read() {
+    if (closed) return denied();
+    const epoch = ++generation;
+    const stale = () => closed || epoch !== generation;
+    let timer;
+    const load = async () => {
+      const actor = await identity();
+      if (stale()) return denied();
+      if (actor.outcome !== "authenticated") return actor.outcome === "auth_unavailable" ? unavailable() : denied();
+      if (!expectedActorId || actor.userId !== expectedActorId) { authChanged(actor.userId); return denied(); }
+      const result = await request("student_warm_up_v1", {});
+      if (stale()) return denied();
+      const latest = await identity();
+      if (stale()) return denied();
+      if (latest.outcome !== "authenticated") return latest.outcome === "auth_unavailable" ? unavailable() : denied();
+      if (latest.userId !== expectedActorId) { authChanged(latest.userId); return denied(); }
+      if (result.status === 401 || result.status === 403 || result.error?.code === "42501") return denied();
+      if (result.error || result.status >= 400) return unavailable();
+      const value = result.data;
+      if (value === null || value === undefined) return unavailable();
+      if (typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== 1
+        || !Object.hasOwn(value, "enabled") || typeof value.enabled !== "boolean") {
+        return { outcome: "warm_up_setting_invalid" };
+      }
+      return { outcome: "warm_up_setting_loaded", enabled: value.enabled };
+    };
+    try {
+      return await Promise.race([load(), new Promise(resolve => {
+        timer = setTimeout(() => { if (!stale()) generation++; resolve(unavailable()); }, timeoutMs);
+      })]);
+    } catch { return stale() ? denied() : unavailable(); }
+    finally { clearTimeout(timer); }
+  }
+  return Object.freeze({ read, authChanged, destroy() { closed = true; generation++; } });
+}

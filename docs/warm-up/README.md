@@ -4,8 +4,9 @@ This directory retains the selected public Mozart card bytes and a
 [written-measure map](mozart-k545-1-allegro/measure-map.json) for issue
 [#88](https://github.com/thdecn/apartmender/issues/88), Bead `sludge-5l8.2`.
 The [public entry](public-entry.md) connects the complete fixed Warm Up flow at
-`/apartmender/`. Student entry and enablement consumption remain #93; no
-authenticated read or catalogue change is introduced here.
+`/apartmender/`. The [Student entry](student-entry.md) consumes the separately
+accepted, operator-verified default-off visibility setting. The catalogue is
+unchanged; neither entry records Warm Up as Practice.
 
 The map lists exactly 23 complete measures: 1–11, 13–17, 18–20 and 22–25.
 Each image is copied unchanged from the approved retained bundle, including its

@@ -1,8 +1,8 @@
 # Slow Practice and shared completion screens
 
 Issue [#90](https://github.com/thdecn/apartmender/issues/90), Bead `sludge-5l8.6`.
-The [public entry](public-entry.md) mounts these components; authenticated entry
-remains #93.
+The [public](public-entry.md) and [Student](student-entry.md) entries mount these
+components under their own origin/visibility policy.
 
 `createSlowPractice({ root, activityId, origin, overlay, onHome })` validates
 the fixed Bach selection and public/Student origin before changing the DOM.
@@ -27,7 +27,7 @@ The entry host owns routing/session policy and retention of validated activity
 and origin identity across reload. Remount a new screen with that identity to
 restart at 5:00; never persist or restore elapsed time. No URL, arbitrary
 redirect, Auth or session policy is introduced here. Public entry integration
-is #94; Student entry remains #93 with its independent dependency gates.
+is #94; Student entry is #93 with its independent visibility policy.
 
 The served-browser fixture retains selection in its URL only for testing. It
 imports these production components and checks all passages/both origins,

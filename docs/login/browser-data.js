@@ -2,6 +2,7 @@ import { decodeTeacherPractice } from "./teacher/teacher-practice.js";
 import { decodeTeacherNotes, decodeNotePublication } from "./teacher/teacher-notes.js";
 import { createRecoveryProgress } from "./recovery-progress.js?auth=operator-onboarding-v1";
 import { createFingeringAdapter } from "./fingerings.js";
+import { createWarmUpSetting as warmUpSetting } from "./warm-up-setting.js";
 
 const authRedirectKeys = ["type", "access_token", "refresh_token", "error", "error_code"];
 const defaultStorageKey = "apartmender-auth-session";
@@ -88,7 +89,15 @@ export function createBrowserData({
     signOut,
     validateCurrentUser,
     createFingerings,
+    createWarmUpSetting,
   });
+
+  function createWarmUpSetting(options = {}) {
+    const view = warmUpSetting({ ...options, request: (name, args) => client.rpc(name, args),
+      identity: validateCurrentUser });
+    const subscription = client.auth.onAuthStateChange((event, session) => view.authChanged(event === "PASSWORD_RECOVERY" ? null : session?.user?.id ?? null));
+    return { ...view, destroy() { view.destroy(); subscription?.data?.subscription?.unsubscribe(); } };
+  }
 
   function createFingerings(options = {}) {
     const view = createFingeringAdapter({ ...options, request: (name, args) => client.rpc(name, args),
@@ -711,5 +720,6 @@ function failedAdapter(outcome, { history, location, redirect }) {
     signOut: failure,
     validateCurrentUser: failure,
     createFingerings: (options = {}) => createFingeringAdapter({ ...options, identity: failure, request: failure }),
+    createWarmUpSetting: (options = {}) => warmUpSetting({ ...options, identity: failure, request: failure }),
   });
 }

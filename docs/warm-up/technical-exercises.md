@@ -1,8 +1,8 @@
 # Technical Exercises screen
 
 Issue [#92](https://github.com/thdecn/apartmender/issues/92), Bead `sludge-5l8.7`.
-The [public entry](public-entry.md) mounts it under #94. Student entry, its reload
-identity retention and session/logout policy remain #93.
+The [public entry](public-entry.md) mounts it under #94. The [Student entry](student-entry.md)
+adds its #93 visibility, reload identity and session/logout policy.
 
 `createTechnicalExercises({ root, activityId, origin, onHome })` accepts only
 fixed technical library IDs and public/Student origins. Each mount begins at

@@ -423,6 +423,7 @@ export function mountPractice({ pieces: availablePieces, lifecycle: visitLifecyc
   renderPracticeMode();
   updateRotateHint();
   return Object.freeze({
+    isHome: () => practiceEl.hidden && !opening,
     finish: () => goHome(),
     stop: () => goHome({ finalized: true }),
   });

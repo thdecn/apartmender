@@ -11,8 +11,9 @@ are added. Chopin remains separate repertoire.
 `mountPublicWarmUp` owns the extra tile, screen root and route listener. It
 creates its own markup, supporting the existing cached entry HTML. It disposes
 the previous chooser/activity before every route replacement; public Practice
-is stopped before a direct Warm Up route replaces it. The shared Practice host,
-Student page and s16 score renderer are unchanged.
+is stopped before a direct Warm Up route replaces it. Recorded Practice behavior
+and the s16 score renderer remain unchanged.
+The shared routing host is also used by the separately guarded Student entry.
 
 The chooser uses `#warm-up/public`; selecting an activity replaces the fragment
 with `#warm-up/public/<fixed-activity-id>`. A valid reload retains that selection
@@ -31,7 +32,8 @@ entry imports no Auth/Supabase adapter or private session policy, accesses no
 Student flag and creates no Practice/Session/journal/report/scoring/fingering
 operation. No storage is used for Warm Up; the existing Normal/Hard preference
 remains independent. No backend migration or operator action is needed.
-Student entry/enablement is the separately gated #93. Fresh physical-device and
+The [Student entry](student-entry.md) supplies its own #93 Auth/visibility policy.
+Fresh physical-device and
 owner acceptance belong to #95; local Chromium/WebKit emulation is not that evidence.
 
 Checks: `node --test test/warm-up-public-route.test.js` and
