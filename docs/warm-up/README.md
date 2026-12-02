@@ -35,3 +35,7 @@ accepted library and countdown.
 
 The [Technical Exercises screen](technical-exercises.md) browses the
 approved Mozart passages with the shared timer and completion presentation.
+
+Final verification, release/rollback boundaries and remaining owner gates are in
+[the release handoff](release.md). The [physical/operator walkthrough](manual-acceptance.md)
+remains explicitly pending until the owner performs it and reports results.

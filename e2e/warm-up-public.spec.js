@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { serveSite } from "./site.js";
+import { warmUpStorage } from "./warm-up-storage.js";
 import { SLOW_ACTIVITIES, TECHNICAL_CATEGORIES, WARM_UP_ACTIVITIES } from "../docs/warm-up/library.js";
 
 let site, errors, privateRequests, writes;
@@ -93,6 +94,7 @@ async function visibility(page, state) {
 for (const activity of WARM_UP_ACTIVITIES) {
   test(`public journey: ${activity.id}, fresh reload, completion and origin Home`, async ({ page }) => {
     await launch(page, activity);
+    const storageBefore = await warmUpStorage(page);
     if (activity.branch === "slow") {
       await expect(page.locator(".warm-up-instruction")).toContainText(activity.sectionLabel.toLowerCase());
       await expect(page.locator("#warm-up img, #warm-up svg, #warm-up .card-nav")).toHaveCount(0);
@@ -111,6 +113,8 @@ for (const activity of WARM_UP_ACTIVITIES) {
     await page.clock.runFor(65000);
     await expect(page.getByRole("timer")).toHaveText("3:55");
     const selectedUrl = page.url();
+    expect(await page.evaluate(() => window.warmUpWrites)).toEqual([]);
+    expect(await warmUpStorage(page)).toEqual(storageBefore);
     await page.reload();
     expect(page.url()).toBe(selectedUrl);
     await expect(page.getByRole("timer")).toHaveText("5:00");
@@ -121,7 +125,10 @@ for (const activity of WARM_UP_ACTIVITIES) {
     await page.getByRole("button", { name: "Home", exact: true }).click();
     await home(page);
     await expect(page.getByRole("button", { name: "Warm Up", exact: true })).toBeFocused();
+    expect(await warmUpStorage(page)).toEqual(storageBefore);
+    expect(await page.evaluate(() => window.warmUpWrites)).toEqual([]);
     await page.reload(); await home(page);
+    expect(await warmUpStorage(page)).toEqual(storageBefore);
   });
 }
 

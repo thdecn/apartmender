@@ -13,6 +13,9 @@ test.beforeEach(async({page})=>{
     const inventory=await (await fetch(base+'/score-index.json')).json();
     window.score=await indexScore(new Uint8Array(await (await fetch(base+'/score.musicxml')).arrayBuffer()),{slug:inventory.slug,editionId:inventory.editionId,inventory});
     window.pages=createScorePages(document.querySelector('#pages'));window.render=options=>pages.render({score,...options});
+    // Deliver the initial empty-viewport ResizeObserver notification before
+    // the test starts an explicit render that awaits fonts/runtime loading.
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
   });
 });
 test.afterEach(async({page})=>{await page.close();await site.close();});

@@ -1,0 +1,340 @@
+{
+  "verificationDate": "2026-12-02",
+  "issue": "https://github.com/thdecn/apartmender/issues/95",
+  "bead": "sludge-5l8.11",
+  "status": "automated preparation passed; actual final operator/device/owner acceptance and reviewed incorporation pending",
+  "application": {
+    "acceptedWarmUpBase": "f135ae44eb6465dff7b07c53ed11cf62fcb02495",
+    "browserTestedRevision": "df19db6e68b6639ad5e32bd5167298b1ff2e2784",
+    "integratedCandidate": "068c6d492c6a02cf8202a2c5f91c22c80c968030",
+    "acceptedMainIntegrated": "415c6dec34983467e7d70579b36793a25136cf13",
+    "trackedDocsTreesIdentical": true,
+    "equivalenceCommand": "git diff --exit-code df19db6e68b6639ad5e32bd5167298b1ff2e2784 068c6d492c6a02cf8202a2c5f91c22c80c968030 -- docs",
+    "productionCorrection": "Teacher host retries superseded initial layout in the same epoch before reading private fingerings; close/identity invalidation remains authoritative. Renderer, edition identity and Warm Up application unchanged."
+  },
+  "environment": {
+    "node": "v26.7.0",
+    "playwright": "1.65.2",
+    "python": "3.14.7",
+    "actors": "local synthetic fixtures only; no hosted credentials"
+  },
+  "node": {
+    "tests": 260,
+    "pass": 259,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 1,
+    "todo": 0,
+    "command": "npm test",
+    "applicationRevision": "068c6d492c6a02cf8202a2c5f91c22c80c968030",
+    "logSha256": "86099645bf0397889a1da1905318ca9b995a9647cddcd0712365ce98ced57240",
+    "documentedSkip": "authenticated Student records one assigned Session through local Sludge RPCs (existing opt-in integration; not executed here)"
+  },
+  "browserMatrix": {
+    "command": "npm run test:warm-up -- --browser=<engine> --reporter=json --output=<artifact-directory>",
+    "applicationRevision": "df19db6e68b6639ad5e32bd5167298b1ff2e2784",
+    "chromium": {
+      "stats": {
+        "startTime": "2026-12-02T09:32:54.340Z",
+        "duration": 207960.901,
+        "expected": 236,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      },
+      "passedByFile": {
+        "catalog.spec.js": 5,
+        "fingerings.spec.js": 3,
+        "notation-descriptor.spec.js": 2,
+        "notation-pilot.spec.js": 2,
+        "onboarding.spec.js": 30,
+        "public-practice.spec.js": 7,
+        "public-score.spec.js": 11,
+        "score-pages.spec.js": 7,
+        "student-fingerings.spec.js": 6,
+        "teacher-fingerings.spec.js": 17,
+        "teacher-notes.spec.js": 9,
+        "teacher.spec.js": 7,
+        "warm-up-chooser.spec.js": 24,
+        "warm-up-public.spec.js": 17,
+        "warm-up-slow-practice.spec.js": 16,
+        "warm-up-student.spec.js": 37,
+        "warm-up-technical.spec.js": 28,
+        "warm-up-timer.spec.js": 8
+      },
+      "rawReportSha256": "4ca8f6c4f47ca4abb96f7b4919778ec4260daa30d45626f50d88c5ddd65ec689"
+    },
+    "webkit": {
+      "stats": {
+        "startTime": "2026-12-02T09:32:53.139Z",
+        "duration": 288108.22000000003,
+        "expected": 236,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      },
+      "passedByFile": {
+        "catalog.spec.js": 5,
+        "fingerings.spec.js": 3,
+        "notation-descriptor.spec.js": 2,
+        "notation-pilot.spec.js": 2,
+        "onboarding.spec.js": 30,
+        "public-practice.spec.js": 7,
+        "public-score.spec.js": 11,
+        "score-pages.spec.js": 7,
+        "student-fingerings.spec.js": 6,
+        "teacher-fingerings.spec.js": 17,
+        "teacher-notes.spec.js": 9,
+        "teacher.spec.js": 7,
+        "warm-up-chooser.spec.js": 24,
+        "warm-up-public.spec.js": 17,
+        "warm-up-slow-practice.spec.js": 16,
+        "warm-up-student.spec.js": 37,
+        "warm-up-technical.spec.js": 28,
+        "warm-up-timer.spec.js": 8
+      },
+      "rawReportSha256": "1089467fcea5d7c0606c04e217e6d0d60cae29e3eb939dd07b2806b22557a9a1"
+    }
+  },
+  "supplementalPublicProbe": {
+    "purpose": "Assert public storage/IndexedDB call interception before the final Home reload as well as storage contents; retain observations that a document reload would reset. Added after the full matrix; application bytes unchanged.",
+    "command": "npx playwright test e2e/warm-up-public.spec.js --browser=<engine> --workers=1 --reporter=json",
+    "applicationRevision": "068c6d492c6a02cf8202a2c5f91c22c80c968030",
+    "chromium": {
+      "stats": {
+        "startTime": "2026-12-02T09:38:48.478Z",
+        "duration": 7689.689,
+        "expected": 17,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      },
+      "passedByFile": {
+        "e2e/warm-up-public.spec.js": 17
+      },
+      "rawReportSha256": "d199f8fd0ed993643d7752ad8a3785dfd5a12d7dc99bc76572e321e73e06c957"
+    },
+    "webkit": {
+      "stats": {
+        "startTime": "2026-12-02T09:38:46.687Z",
+        "duration": 14478.021,
+        "expected": 17,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      },
+      "passedByFile": {
+        "e2e/warm-up-public.spec.js": 17
+      },
+      "rawReportSha256": "3c0ae62e9c7dc9f260137b9b273f635193778f5520630d82dca5fc05c8c7631a"
+    }
+  },
+  "staticGates": {
+    "catalog": {
+      "command": "npm run validate:catalog",
+      "result": "passed",
+      "pieces": 6,
+      "assets": 157
+    },
+    "assets": {
+      "command": "python3 -B tools/validate-warm-up-assets.py",
+      "bundles": {
+        "mozart-k545-1-allegro": 73,
+        "chopin-op28-no4-prelude": 26
+      },
+      "selectedMozartMeasures": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        22,
+        23,
+        24,
+        25
+      ],
+      "archives": "CRC and retained bytes match",
+      "runtime": "snapshot and dependency versions match",
+      "result": "passed"
+    },
+    "bounds": {
+      "command": "node tools/warm-up-display-bounds.mjs --check",
+      "cards": 23,
+      "mode": "check",
+      "result": "passed"
+    },
+    "notationGateRecorder": {
+      "command": "node tools/check-notation-evidence.mjs",
+      "result": "passed",
+      "checks": "subset/omitted failure/TODO rejected; complete gate and only documented skip accepted"
+    },
+    "publishedWarmUpBaseline": {
+      "report": "published-identity.json",
+      "revision": "f135ae44eb6465dff7b07c53ed11cf62fcb02495",
+      "selectedFiles": 52,
+      "result": "passed",
+      "excludesCandidateTeacherHost": true
+    },
+    "localCandidate": {
+      "report": "candidate-identity.json",
+      "revision": "068c6d492c6a02cf8202a2c5f91c22c80c968030",
+      "selectedFiles": 53,
+      "result": "passed",
+      "publishedCandidate": "not checked/published; owner review, merge and Pages build required"
+    },
+    "originGuard": {
+      "result": "passed",
+      "check": "unapproved --site rejected before report write"
+    }
+  },
+  "activities": [
+    {
+      "id": "bach-bwv779-slow-1-11",
+      "branch": "slow",
+      "firstMeasure": 1,
+      "lastMeasure": 11,
+      "landingMeasure": 12
+    },
+    {
+      "id": "bach-bwv779-slow-12-25",
+      "branch": "slow",
+      "firstMeasure": 12,
+      "lastMeasure": 25,
+      "landingMeasure": 26
+    },
+    {
+      "id": "bach-bwv779-slow-26-34",
+      "branch": "slow",
+      "firstMeasure": 26,
+      "lastMeasure": 34,
+      "landingMeasure": null
+    },
+    {
+      "id": "mozart-k545-alberti-bass-1-4",
+      "branch": "technical",
+      "firstMeasure": 1,
+      "lastMeasure": 4,
+      "landingMeasure": 5
+    },
+    {
+      "id": "mozart-k545-alberti-bass-22-25",
+      "branch": "technical",
+      "firstMeasure": 22,
+      "lastMeasure": 25,
+      "landingMeasure": 26
+    },
+    {
+      "id": "mozart-k545-trills-13-17",
+      "branch": "technical",
+      "firstMeasure": 13,
+      "lastMeasure": 17,
+      "landingMeasure": 18
+    },
+    {
+      "id": "mozart-k545-scales-5-10",
+      "branch": "technical",
+      "firstMeasure": 5,
+      "lastMeasure": 10,
+      "landingMeasure": 11
+    },
+    {
+      "id": "mozart-k545-arpeggios-11-11",
+      "branch": "technical",
+      "firstMeasure": 11,
+      "lastMeasure": 11,
+      "landingMeasure": 12
+    },
+    {
+      "id": "mozart-k545-arpeggios-18-20",
+      "branch": "technical",
+      "firstMeasure": 18,
+      "lastMeasure": 20,
+      "landingMeasure": 21
+    }
+  ],
+  "privacyEvidence": {
+    "public": "all nine real-entry journeys inspect private/network writes, local/session storage and intercepted storage/IndexedDB opens before reload and after completion/Home; synthetic login-like state does not initialize Auth",
+    "student": "all nine journeys retain identical local/session storage, journal partition and zero upload arrays before reload and after completion/Home; context-wide requests allow only GET and the strict no-argument setting POST",
+    "limitations": "Synthetic frontend probes are not fresh hosted authorization or physical-device evidence. Prior actual backend rollout is recorded separately."
+  },
+  "failedRunsRetained": [
+    {
+      "phase": "initial broad matrix",
+      "chromium": {
+        "passed": 234,
+        "failed": 1
+      },
+      "webkit": {
+        "passed": 233,
+        "failed": 2
+      },
+      "causes": "old pilot fixture routed additive setting RPC into fingering decoder; component fixture began explicit render before initial ResizeObserver delivery"
+    },
+    {
+      "phase": "after fixture corrections, before Teacher host correction",
+      "chromium": {
+        "passed": 235,
+        "failed": 0
+      },
+      "webkit": {
+        "passed": 234,
+        "failed": 1
+      },
+      "failure": "notation pilot rollback/re-enable journey: initial Teacher open showed latest fingerings unavailable"
+    },
+    {
+      "phase": "minimized background-tab diagnostic",
+      "webkit": {
+        "passed": 9,
+        "failed": 3
+      },
+      "instrumentation": "a later targeted run captured layout outcome superseded at Teacher initial render; a separate diagnostic capture only reported Load failed, cause unknown"
+    },
+    {
+      "phase": "regression before production correction",
+      "command": "npx playwright test e2e/teacher-fingerings.spec.js --browser=chromium --grep 'initial Teacher layout' --workers=1",
+      "result": "failed with Latest fingerings unavailable after real resize while fonts held; corrected host passes three repeats per engine",
+      "fixtureDevelopment": "Initial WebKit fixture did not reach its font getter; retaining the FontFaceSet reference made the gate work. Initial green assertion also matched nested SVG; narrowed to direct SVG. These failed development attempts are not passes."
+    }
+  ],
+  "backend": {
+    "project": "jxhxerchsxonsgmqsatd",
+    "supportRevision": "396056d31221ef9a7e0625149d94049a03df1de2",
+    "operatorHandoffRevision": "8adc84a88e7b00a3e8fbbcf2044c1d024fc8d32b",
+    "migration": "20261128090000_student_warm_up_setting.sql",
+    "actualPriorRolloutAcceptance": "2026-11-30, operator reports and explicit owner acceptance in .10",
+    "newHostedActions": 0,
+    "newMigrationRequired": false
+  },
+  "pendingGates": {
+    "reviewAndMerge": "pending; preparation does not approve or merge itself",
+    "publishedCandidateIdentity": "pending after merge/Pages",
+    "operatorTestFlagPreflightEnableRestore": "NOT RUN for .11; historical B/C false must be rechecked",
+    "macOSSafari": "NOT RUN",
+    "iPhoneSafari": "NOT RUN",
+    "iPadFirefox": "NOT RUN",
+    "ownerUsabilityAndReleaseApproval": "NOT GIVEN for Warm Up final acceptance",
+    "incorporatedFinalEvidence": "pending"
+  },
+  "limitations": [
+    "Only fixed library ranges validated; source excerpt spanners/barlines and cadenza/free-time exclusions remain documented. Chopin excluded.",
+    "Specific superseded Teacher-layout path corrected; historical initial-load samples and separate Load failed occurrence not retroactively diagnosed. sludge-lgi remains separate.",
+    "Local/emulated browser tests do not establish physical-device readability, swipes, lifecycle or actual five-minute completion."
+  ],
+  "closeBeadOrEpic": false,
+  "retireRoutine": false
+}

@@ -70,7 +70,11 @@ export function createTeacherScore({data,studentId}) {
         if(state.selectedNoteId&&!selected())pages.select(null);
         void refresh(expected);
       }});
-      const layout=await pages.render({score:edition.score});if(expected!==epoch)return;
+      // Initial/viewport reflow may supersede this request while fonts load.
+      // Keep opening this same context until a current layout is available.
+      let layout;
+      do{layout=await pages.render({score:edition.score});if(expected!==epoch)return;}
+      while(layout.outcome==='superseded');
       if(layout.outcome!=='pages')throw Error('Layout unavailable');pageKey=key(layout);
       // The fixed complete edition is one bounded scope: 34 measures/598 notes.
       // Refresh it on every page open/reflow, retaining all per-note pending keys.
