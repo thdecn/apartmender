@@ -1,18 +1,20 @@
 # Warm Up: owner and operator walkthrough
 
 Issue [#95](https://github.com/thdecn/apartmender/issues/95), Bead `sludge-5l8.11`.
-**Status: NOT RUN.** The automated/static evidence is in [release.md](release.md).
+**Status: operator preflight/visibility reported; follow-up device checks,
+restore/retention and final approval pending.** Automated/static evidence is in
+[release.md](release.md).
 The required fresh physical observations and final owner approval remain pending.
 Previous notation-pilot device reports are historical, not Warm Up acceptance.
 
 ## 1. Confirm the build and test pair
 
-First review and merge the `.11` handoff PR, including its small Teacher-layout
-correction, then wait for its normal Pages build. The tested application
-candidate is `068c6d492c6a02cf8202a2c5f91c22c80c968030`; the current published
-baseline was `f135ae44eb6465dff7b07c53ed11cf62fcb02495` (PR105) when preparation
-started. The candidate fix is not claimed published. From the merged checkout,
-verify the actual merge revision before testing:
+PR108's Teacher-layout handoff is already merged as
+`fda11595fa7e05bf54be581aadceece3e9c26890`; Pages built that revision and all
+53 selected files matched. Owner feedback then requested the keep-awake and
+activity-footer changes in this follow-up. Those changes are not yet claimed
+published. First review/merge the follow-up PR, then wait for its Pages build.
+From the merged checkout, verify the actual follow-up merge revision:
 
 ```sh
 node tools/check-warm-up-release.mjs --revision YOUR_EXACT_MERGE_SHA \
@@ -20,11 +22,11 @@ node tools/check-warm-up-release.mjs --revision YOUR_EXACT_MERGE_SHA \
   --report /private/tmp/warm-up-published-identity.json
 ```
 
-Require all 53 selected files to match locally and publicly; record that exact
-revision. The retained baseline report covers only 52 Warm Up files and excludes
-the changed Teacher host. If another application build ships before testing,
-rerun the check. Then use the published
-[public Home](https://thdecn.github.io/apartmender/) and
+Require all **54** selected files (including the new screen-awake module) to
+match locally and publicly; record that exact revision. Retained earlier
+52/53-file reports are historical and do not establish follow-up publication.
+If another application build ships before testing, rerun the check. Then use
+the published [public Home](https://thdecn.github.io/apartmender/) and
 [Student Home](https://thdecn.github.io/apartmender/login/practice/).
 
 Use a separate fresh test window/profile. Do not discard an existing recorded
@@ -33,12 +35,20 @@ migration or account provisioning is needed. The accepted backend migration is
 `20261128090000_student_warm_up_setting.sql`; its actual operator rollout was
 accepted in `.10` on 30 November, not rerun by this frontend verification.
 
-The previous approved test pair was Student B and Student C, both Active and
-both flags false. **That is historical retention, not a current read.** Recheck
-before using B as the enabled candidate and C as the disabled control. Use only
-operator-approved test accounts; Teacher linkage/Bach Assignment is not needed
-for Warm Up. Keep identity mappings and credentials in the existing private
-operator workflow. Share aliases, boolean results and observations only.
+B/C preflight and enablement were reported during this acceptance pass:
+both were distinct Active confirmed Students with flags false; after guarded
+B enablement, the owner observed Warm Up for B and public Home and absent for C.
+B remains the enabled candidate and C the false control until restore/explicit
+retention. The owner additionally authorized their Proton Student account for
+testing; its actual enablement and prior state still need an operator report.
+Do not repeat enablement on an already true account. Recheck current state if
+resuming after changes; preserve the actual original value for every account
+changed by this acceptance pass.
+
+Use only operator-approved accounts; Teacher linkage/Bach Assignment is not
+needed. Keep identity mappings and credentials private. Share aliases, boolean
+results and observations only. The preflight/enable transaction below documents
+the original B/C procedure; it is not an instruction to reset those accounts.
 
 In the protected SQL editor of project `jxhxerchsxonsgmqsatd`, replace the two
 placeholders privately. This read returns no identity or Student content:
@@ -70,12 +80,17 @@ from pair;
 rollback;
 ```
 
-Expected: three true eligibility/distinctness checks and both flags false.
-If the actual state differs, keep it unchanged and resolve the intended pair
-before enabling anything. This checklist does not authorize resetting someone
+For initial setup, expect three true eligibility/distinctness checks and both
+flags false. When resuming after the B enablement already reported here, expect
+B true and C false; preserve that state until restore/explicit retention. If
+actual state differs from the intended phase, keep it unchanged and resolve the
+pair before changing anything. This checklist does not authorize resetting someone
 else's setting, lifecycle, notes or Assignments.
 
 ## 2. Establish the disabled baseline, then enable only B
+
+**Already reported for B/C in this acceptance pass. Do not repeat this update
+while B is already enabled.** The following records the original procedure.
 
 Before a flag change, sign in as B and C in separate test sessions. Both should
 have no Warm Up tile; their comments, assigned Pieces and controls are unchanged.
@@ -135,12 +150,17 @@ explicitly reconfirm them; do not silently copy old values.
    inline live M:SS and Home. No cards or scoring controls. Check the first two
    labels distinguish landing bars, and the final choice includes all bar 34.
    Use Home once before expiry and confirm immediate return to launch Home.
-3. **Technical Exercises.** In landscape, open a Mozart passage, read both
+3. **Technical Exercises.** Confirm the score attribution link is available in
+   the Technical chooser and absent beneath the activity. In landscape, open a Mozart passage, read both
    staves/landing context, and check arrows plus horizontal swipes in both
    directions. Right arrow/left swipe advances chronologically; no wrap beyond
    either passage boundary. No Good/Mistake/Advance, streak, mode or fingering
    editing. Header/time/navigation remain usable at the actual device size.
-4. **Foreground/rotation.** Watch a countdown advance, background for roughly
+4. **Foreground/rotation.** On each device, also leave Slow and Technical
+   activities untouched beyond that device’s usual dim/auto-lock interval;
+   verify the display stays awake when the browser grants a screen wake lock.
+   Record any unsupported/denied capability instead of assuming success.
+   Watch a countdown advance, background for roughly
    15 seconds, and return: background time was excluded. On touch Technical
    Exercises, portrait shows the rotate hint and pauses; landscape resumes.
    Also background while the hint covers the activity, return still covered,
@@ -179,7 +199,10 @@ broader update or removal of guards. C remains unchanged throughout.
 If the owner explicitly chooses to keep B enabled for a pilot instead, record
 that exact retention decision and resulting flag state. A passing test alone is
 not a decision to enable every Student. Do not delete the B/C accounts or their
-Assignments as cleanup for this task.
+Assignments as cleanup for this task. If the Proton account was also enabled,
+record its original flag and restore it using its exact approved target UUID
+and the unchanged C control, or record the owner's explicit keep-enabled
+retention decision. Never apply the B restore to an unidentified account.
 
 ## 5. Safe report to return here
 
@@ -191,7 +214,7 @@ Mac: model / OS+build / Safari+build / date / steps 1–7 PASS or exceptions
 Phone: model / iOS+build / Safari+build / date / steps 1–7 PASS or exceptions
 Tablet: model / iPadOS+build / Firefox+build / date / steps 1–7 PASS or exceptions
 Completion branches actually observed: ...
-B/C final flags and Active retention: ...
+B/C and any Proton final flags, original values and Active retention: ...
 Usability observations: ...
 Owner release/rollback decision: approved / changes required
 ```

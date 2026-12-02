@@ -84,6 +84,7 @@ for (const origin of ["public", "student"]) {
       }
       await expect(page.locator(".counter, .controls, input, audio, canvas, svg")).toHaveCount(0);
       await expect(page.locator("figure img")).toHaveAttribute("alt", /both staves/);
+      await expect(page.locator(".warm-up-credit")).toHaveCount(0);
       await page.clock.runFor(299000);
       await expect(page.getByRole("heading", { name: "Warm up complete", exact: true })).toBeFocused();
       await expect(page.getByRole("button")).toHaveText(["Home"]);

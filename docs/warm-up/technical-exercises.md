@@ -8,8 +8,8 @@ adds its #93 visibility, reload identity and session/logout policy.
 fixed technical library IDs and public/Student origins. Each mount begins at
 its first written measure with a fresh automatic five-minute timer. The screen
 uses the existing Practice header/card styles without scoring, streak, mode,
-controls row, personal fingering editor or pedagogical prompt. A compact score
-credit links to the retained CC BY-SA 3.0 source/attribution. Existing approved
+controls row, personal fingering editor, pedagogical prompt or bottom provenance
+sentence. The Technical chooser retains the linked CC BY-SA 3.0 attribution. Existing approved
 PNG bytes contain both staves and the next-bar first-onset landing context.
 Their tall native page margins are clipped only at display time using a padded
 ink viewport, so notation fills the available landscape frame. No PNG bytes

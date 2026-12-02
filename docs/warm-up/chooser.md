@@ -23,6 +23,8 @@ screen. Selection disables the old chooser until its host replaces/disposes it.
 The [public entry](public-entry.md) now mounts this component and the accepted
 activity screens. The [Student entry](student-entry.md) uses the same component
 with its separate #93 visibility policy.
+The Technical category/passage chooser retains the linked Mozart score
+attribution; the activity itself has no bottom credit sentence.
 Both origins use the same library; importing or choosing makes no Auth/backend/Practice/storage request.
 
 Checks: `node --test test/warm-up-library.test.js` and

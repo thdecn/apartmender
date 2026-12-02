@@ -1,4 +1,5 @@
 import { createWarmUpTimer } from "./timer.js";
+import { createScreenAwake } from "./screen-awake.js";
 
 // Mount only on activity entry. The existing host supplies its rotate overlay.
 export function attachWarmUpTimer({
@@ -12,6 +13,7 @@ export function attachWarmUpTimer({
   let pageVisible = true;
   let interval = null;
   let observer = null;
+  const awake = createScreenAwake(window.navigator);
   const conditions = () => ({
     visible: pageVisible && document.visibilityState === "visible",
     obscured: overlay !== null && !overlay.hidden,
@@ -20,6 +22,7 @@ export function attachWarmUpTimer({
 
   function cleanup() {
     stopped = true;
+    awake.dispose();
     if (interval !== null) window.clearInterval(interval);
     interval = null;
     for (const [target, event, handler] of listeners) target.removeEventListener(event, handler);
@@ -27,7 +30,10 @@ export function attachWarmUpTimer({
   }
 
   const timer = createWarmUpTimer({
-    now, ...conditions(), onChange,
+    now, ...conditions(), onChange(state) {
+      awake.setActive(state.running);
+      onChange(state);
+    },
     onComplete(state) {
       cleanup();
       onComplete(state);

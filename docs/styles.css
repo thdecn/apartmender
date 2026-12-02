@@ -588,6 +588,10 @@ button {
 }
 
 /* Warm Up reuses the Practice card/header without its counter or scoring row. */
+.warm-up-technical {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
 .warm-up-technical .practice-top {
   grid-template-columns: auto minmax(0, 1fr) auto;
 }

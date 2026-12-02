@@ -21,6 +21,15 @@ already-visible overlay prevents any initial countdown. An optional explicit
 both clear. Paused timers have no interval. Completion/disposal remove all
 listeners, the overlay observer and queued tick effects.
 
+The adapter also owns a best-effort browser screen wake lock for the running
+activity, matching the capability used by Piece Practice. It releases the lock
+while hidden/covered and on Home, expiry or disposal, and reacquires when the
+activity resumes. Late acquisitions are released instead of keeping a departed
+activity awake. Missing API support or a browser/battery-policy denial does not
+block Warm Up or repeatedly request on timer ticks. No chooser or completion
+screen requests a lock. Actual device auto-lock behavior still requires the
+physical acceptance pass.
+
 An activity screen mounts this adapter only after the selected activity
 opens, passing `onChange` to render the inline countdown and `onComplete` to
 replace the activity with the separately owned completion screen. Call

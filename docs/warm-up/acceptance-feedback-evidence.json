@@ -1,0 +1,121 @@
+{
+  "date": "2026-12-02",
+  "bead": "sludge-5l8.11",
+  "issue": "https://github.com/thdecn/apartmender/issues/95",
+  "base": "fda11595fa7e05bf54be581aadceece3e9c26890",
+  "testedApplicationRevision": "162d560e156b1d2d0dc9379be9542f904f6ca5b0",
+  "reason": "Owner acceptance feedback: keep Slow/Technical awake like Piece Practice and remove the Technical activity bottom provenance sentence.",
+  "regressionBeforeFix": {
+    "command": "npx playwright test e2e/warm-up-awake.spec.js --browser=chromium --grep 'public slow holds' --workers=1",
+    "result": "failed: expected screen request, received []; no active wake lock"
+  },
+  "browserChecks": {
+    "warmUpAwakeChooserTechnicalAndExistingPractice": {
+      "chromium": {
+        "passed": 72,
+        "skipped": 0,
+        "failed": 0,
+        "flaky": 0,
+        "rawReportSha256": "d8e0dde99799a6f5dfdc79aa52a6c50087664e0d8ae70970a6fb504ba4263ebf"
+      },
+      "webkit": {
+        "passed": 72,
+        "skipped": 0,
+        "failed": 0,
+        "flaky": 0,
+        "rawReportSha256": "f1efb1a3f1a1501785c8a9598d1fb7ac67bbb0df3dce0b94b9ec593aa0726985"
+      }
+    },
+    "remainingWarmUpTimerSlowPublicStudent": {
+      "chromium": {
+        "passed": 78,
+        "skipped": 0,
+        "failed": 0,
+        "flaky": 0,
+        "rawReportSha256": "2a6d79392b56f0be40d881223f78be60ffdfe386f10c98834acea5903fd48d1d"
+      },
+      "webkit": {
+        "passed": 78,
+        "skipped": 0,
+        "failed": 0,
+        "flaky": 0,
+        "rawReportSha256": "186a295afa8df47b2ade586e76dd222433402cbeb694ceb45f4f6bdc9c2637df"
+      }
+    },
+    "totalPerEngine": 150,
+    "commands": [
+      "npx playwright test e2e/warm-up-awake.spec.js e2e/warm-up-chooser.spec.js e2e/warm-up-technical.spec.js e2e/public-practice.spec.js --browser=<engine> --workers=1 --reporter=json",
+      "npx playwright test e2e/warm-up-timer.spec.js e2e/warm-up-slow-practice.spec.js e2e/warm-up-public.spec.js e2e/warm-up-student.spec.js --browser=<engine> --workers=1 --reporter=json"
+    ]
+  },
+  "node": {
+    "command": "node --test test/*.test.js",
+    "passed": 219,
+    "skipped": 1,
+    "failed": 0,
+    "scope": "frontend Node tests; excludes unrelated rec-demo suite; existing opt-in local-Supabase integration skipped"
+  },
+  "assets": {
+    "bundles": {
+      "mozart-k545-1-allegro": 73,
+      "chopin-op28-no4-prelude": 26
+    },
+    "selectedMozartMeasures": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      22,
+      23,
+      24,
+      25
+    ],
+    "archives": "CRC and retained bytes match",
+    "runtime": "snapshot and dependency versions match",
+    "result": "passed"
+  },
+  "catalog": {
+    "pieces": 6,
+    "assets": 157,
+    "result": "passed"
+  },
+  "candidateStaticIdentity": {
+    "command": "node tools/check-warm-up-release.mjs --revision 162d560e156b1d2d0dc9379be9542f904f6ca5b0",
+    "files": 54,
+    "localMatches": 54,
+    "result": "passed",
+    "published": "pending owner review/merge and Pages build",
+    "reportSha256": "ecc3cbd5b140c530d7d2fe3c37560d798243f2094f8676430c936f6557d66378"
+  },
+  "visualCheck": "Inspected Chromium landscape Technical screenshot: both staves/landing readable, no bottom provenance; required attribution linked from Technical chooser.",
+  "limitations": [
+    "Wake lock is a best-effort browser capability; unsupported/denied API leaves Warm Up usable without repeated tick requests. Actual auto-dim/lock behavior still needs physical retest after merge.",
+    "Tests use synthetic local contexts, not real hosted accounts or physical devices.",
+    "Prior independent full WebKit matrix had a confirmed preexisting score-pages fixture race; no claim that this follow-up fixes it."
+  ],
+  "pending": [
+    "focused review and owner merge",
+    "exact 54-file published candidate identity",
+    "physical keep-awake/footer checks and actual platform/completion metadata",
+    "B/C and any Proton original/final flag accounting and explicit retention/restore",
+    "owner final acceptance and reviewed evidence incorporation"
+  ],
+  "hostedOperations": 0,
+  "newMigrationRequired": false,
+  "closeBeadOrEpic": false
+}
