@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<museScore version="4.60">
+  <Score>
+    <Division>480</Division>
+    <metaTag name="workTitle">isolated-c5</metaTag>
+    <metaTag name="composer">Synthetic fixture</metaTag>
+    <metaTag name="copyright">CC0 synthetic test data</metaTag>
+    <Part>
+      <Staff id="1"><StaffType group="pitched"><name>stdNormal</name></StaffType><defaultClef>G</defaultClef></Staff>
+      <trackName>Piano</trackName>
+      <Instrument id="piano">
+        <longName>Piano</longName><shortName>Pno.</shortName>
+        <instrumentId>keyboard.piano</instrumentId>
+        <Articulation><velocity>100</velocity><gateTime>95</gateTime></Articulation>
+        <Channel><program value="0"/><synti>Fluid</synti></Channel>
+      </Instrument>
+    </Part>
+    <Staff id="1">
+      <Measure><voice><KeySig><accidental>0</accidental></KeySig><TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig><Tempo><tempo>1</tempo><followText>0</followText><text><sym>metNoteQuarterUp</sym> = 60</text></Tempo>
+<Rest><durationType>measure</durationType><duration>4/4</duration></Rest></voice></Measure>
+<Measure><voice><Chord><durationType>whole</durationType><Note><pitch>72</pitch><tpc>14</tpc></Note></Chord></voice></Measure>
+    </Staff>
+  </Score>
+</museScore>
