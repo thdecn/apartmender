@@ -1,0 +1,351 @@
+{
+  "schemaVersion": 1,
+  "exporter": {
+    "name": "MuseScore Studio",
+    "version": "4.6.5",
+    "build": "653f38d",
+    "soundProfile": "MuseScore Basic",
+    "flags": [
+      "--test-mode"
+    ],
+    "exportDate": "2026-12-01",
+    "configuration": "Fresh temporary application profile; CFFIXED_USER_HOME on macOS and XDG config/data/cache directories on Linux. No factory reset or user-preference edits."
+  },
+  "timing": {
+    "tempoBPM": 60,
+    "tempoUnit": "quarter-note BPM",
+    "meter": {
+      "beats": 4,
+      "beatType": 4
+    },
+    "scoreOriginTick": 0
+  },
+  "fixtures": [
+    {
+      "id": "silence",
+      "family": "silence",
+      "reference": {
+        "measureCount": 1,
+        "durationQuarters": 4,
+        "notes": [],
+        "rests": [
+          {
+            "onsetQuarters": 0,
+            "durationQuarters": 4
+          }
+        ],
+        "clef": {
+          "sign": "G",
+          "line": 2
+        }
+      },
+      "midi": {
+        "ticksPerQuarter": 480,
+        "durationTicks": 1,
+        "notes": [],
+        "timelineNote": "MuseScore emits only one end-of-track tick for the all-rest score. Reference duration is one four-second measure; MIDI duration is 1/480 second. Original export retained without padding."
+      },
+      "files": {
+        "mscx": {
+          "bytes": 1130,
+          "sha256": "c8ae6d9b5619416a927fc9246767c3815b980cf32546039271d2ecedb1c2dbd6"
+        },
+        "mid": {
+          "bytes": 96,
+          "sha256": "40187d37d2ed40cee66cca570df321ea2883636d4ab379e502e9d39f3b523323"
+        },
+        "musicxml": {
+          "bytes": 5026,
+          "sha256": "d3d5b2001c9a57b6adcc83be0dc5146437ad8b955535d91f8c2f0c98058dcd59"
+        }
+      }
+    },
+    {
+      "id": "isolated-c3",
+      "family": "isolated",
+      "reference": {
+        "measureCount": 2,
+        "durationQuarters": 8,
+        "notes": [
+          {
+            "pitchMidi": 48,
+            "onsetQuarters": 4,
+            "durationQuarters": 4,
+            "type": "whole"
+          }
+        ],
+        "rests": [
+          {
+            "onsetQuarters": 0,
+            "durationQuarters": 4
+          }
+        ],
+        "clef": {
+          "sign": "F",
+          "line": 4
+        }
+      },
+      "midi": {
+        "ticksPerQuarter": 480,
+        "durationTicks": 3744,
+        "notes": [
+          {
+            "pitchMidi": 48,
+            "onsetTick": 1920,
+            "offsetTick": 3743,
+            "velocity": 80
+          }
+        ]
+      },
+      "files": {
+        "mscx": {
+          "bytes": 1261,
+          "sha256": "8277a05593f9db2ec420a5d5bb06c7899afaf5169ff1d0e19c1e74883fd72abf"
+        },
+        "mid": {
+          "bytes": 110,
+          "sha256": "0e4840f9747e65403fd70b98ab94aa06eed1a3b6b4f8aa2322645f6f685a8d55"
+        },
+        "musicxml": {
+          "bytes": 5321,
+          "sha256": "fcbabe6e897e17965f0de8dad6b82da2c4b1a15632771b5158c742bc865c72bc"
+        }
+      }
+    },
+    {
+      "id": "isolated-c4",
+      "family": "isolated",
+      "reference": {
+        "measureCount": 2,
+        "durationQuarters": 8,
+        "notes": [
+          {
+            "pitchMidi": 60,
+            "onsetQuarters": 4,
+            "durationQuarters": 4,
+            "type": "whole"
+          }
+        ],
+        "rests": [
+          {
+            "onsetQuarters": 0,
+            "durationQuarters": 4
+          }
+        ],
+        "clef": {
+          "sign": "G",
+          "line": 2
+        }
+      },
+      "midi": {
+        "ticksPerQuarter": 480,
+        "durationTicks": 3744,
+        "notes": [
+          {
+            "pitchMidi": 60,
+            "onsetTick": 1920,
+            "offsetTick": 3743,
+            "velocity": 80
+          }
+        ]
+      },
+      "files": {
+        "mscx": {
+          "bytes": 1261,
+          "sha256": "dc26cfd72612d7771bfa728e58fdd7e1ca7a0ba8b41d3f160387b58191d2bc8c"
+        },
+        "mid": {
+          "bytes": 110,
+          "sha256": "3b18a3c649b340e83965cb08da5644bde98af3b168d15cdb1efcfe964621cee2"
+        },
+        "musicxml": {
+          "bytes": 5321,
+          "sha256": "58abe2e3ab5b71bdd58c80e966ac4cab9c3c74cd2b77304d41e6636dc77ca52d"
+        }
+      }
+    },
+    {
+      "id": "isolated-c5",
+      "family": "isolated",
+      "reference": {
+        "measureCount": 2,
+        "durationQuarters": 8,
+        "notes": [
+          {
+            "pitchMidi": 72,
+            "onsetQuarters": 4,
+            "durationQuarters": 4,
+            "type": "whole"
+          }
+        ],
+        "rests": [
+          {
+            "onsetQuarters": 0,
+            "durationQuarters": 4
+          }
+        ],
+        "clef": {
+          "sign": "G",
+          "line": 2
+        }
+      },
+      "midi": {
+        "ticksPerQuarter": 480,
+        "durationTicks": 3744,
+        "notes": [
+          {
+            "pitchMidi": 72,
+            "onsetTick": 1920,
+            "offsetTick": 3743,
+            "velocity": 80
+          }
+        ]
+      },
+      "files": {
+        "mscx": {
+          "bytes": 1261,
+          "sha256": "5af9428751de7be67737e457cb1b1983cae5e4576f33a8ece4765c0986a126e7"
+        },
+        "mid": {
+          "bytes": 110,
+          "sha256": "89070bc7c129c957231bca6993f9728f56564fdb962fd15d9b3f48eb8fae766b"
+        },
+        "musicxml": {
+          "bytes": 5321,
+          "sha256": "b718042c715211d2e41103852c9ad9f2ad89ca34968a5e997c1b0290aec35f03"
+        }
+      }
+    },
+    {
+      "id": "c-major-eighths",
+      "family": "scale",
+      "reference": {
+        "measureCount": 1,
+        "durationQuarters": 4,
+        "notes": [
+          {
+            "pitchMidi": 60,
+            "onsetQuarters": 0.0,
+            "durationQuarters": 0.5,
+            "type": "eighth"
+          },
+          {
+            "pitchMidi": 62,
+            "onsetQuarters": 0.5,
+            "durationQuarters": 0.5,
+            "type": "eighth"
+          },
+          {
+            "pitchMidi": 64,
+            "onsetQuarters": 1.0,
+            "durationQuarters": 0.5,
+            "type": "eighth"
+          },
+          {
+            "pitchMidi": 65,
+            "onsetQuarters": 1.5,
+            "durationQuarters": 0.5,
+            "type": "eighth"
+          },
+          {
+            "pitchMidi": 67,
+            "onsetQuarters": 2.0,
+            "durationQuarters": 0.5,
+            "type": "eighth"
+          },
+          {
+            "pitchMidi": 69,
+            "onsetQuarters": 2.5,
+            "durationQuarters": 0.5,
+            "type": "eighth"
+          },
+          {
+            "pitchMidi": 71,
+            "onsetQuarters": 3.0,
+            "durationQuarters": 0.5,
+            "type": "eighth"
+          },
+          {
+            "pitchMidi": 72,
+            "onsetQuarters": 3.5,
+            "durationQuarters": 0.5,
+            "type": "eighth"
+          }
+        ],
+        "rests": [],
+        "clef": {
+          "sign": "G",
+          "line": 2
+        }
+      },
+      "midi": {
+        "ticksPerQuarter": 480,
+        "durationTicks": 1908,
+        "notes": [
+          {
+            "pitchMidi": 60,
+            "onsetTick": 0,
+            "offsetTick": 227,
+            "velocity": 80
+          },
+          {
+            "pitchMidi": 62,
+            "onsetTick": 240,
+            "offsetTick": 467,
+            "velocity": 80
+          },
+          {
+            "pitchMidi": 64,
+            "onsetTick": 480,
+            "offsetTick": 707,
+            "velocity": 80
+          },
+          {
+            "pitchMidi": 65,
+            "onsetTick": 720,
+            "offsetTick": 947,
+            "velocity": 80
+          },
+          {
+            "pitchMidi": 67,
+            "onsetTick": 960,
+            "offsetTick": 1187,
+            "velocity": 80
+          },
+          {
+            "pitchMidi": 69,
+            "onsetTick": 1200,
+            "offsetTick": 1427,
+            "velocity": 80
+          },
+          {
+            "pitchMidi": 71,
+            "onsetTick": 1440,
+            "offsetTick": 1667,
+            "velocity": 80
+          },
+          {
+            "pitchMidi": 72,
+            "onsetTick": 1680,
+            "offsetTick": 1907,
+            "velocity": 80
+          }
+        ]
+      },
+      "files": {
+        "mscx": {
+          "bytes": 1816,
+          "sha256": "655d91e5a4c46a77e8235537a2102366a9949c69365ca72deda975dd596b8131"
+        },
+        "mid": {
+          "bytes": 193,
+          "sha256": "97104abd5c60480477c6cd64893a706ddc4ff29f0c4d0e2e0ebced62736eaed3"
+        },
+        "musicxml": {
+          "bytes": 7282,
+          "sha256": "95686ad64148a29c02f0ebbd5661eeda9b0ec3eebc023af0b1e31de83e53b08e"
+        }
+      }
+    }
+  ]
+}

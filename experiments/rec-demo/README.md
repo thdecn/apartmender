@@ -182,6 +182,11 @@ chunks or independently decoded boundary notes. Thresholds remain 0.25 onset,
 
 ## Paired MIDI/reference import boundary
 
+The [MuseScore starter corpus](fixtures/notation-lab/README.md) contains the
+original compact silence, isolated-note and eighth-note-scale pairs, native
+scores, measured playback expectations and reproduction/inspection commands.
+The all-rest export's one-tick MIDI timeline is documented explicitly there.
+
 The laboratory's first slice is an import module, not a new UI. Its tab,
 MuseScore corpus, notation integration and portable bundle controls are
 separate work. `midi-import.mjs` exports:
