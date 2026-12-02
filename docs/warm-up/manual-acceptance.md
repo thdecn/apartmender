@@ -1,7 +1,9 @@
 # Warm Up: owner and operator walkthrough
 
 Issue [#95](https://github.com/thdecn/apartmender/issues/95), Bead `sludge-5l8.11`.
-**Status: NOT RUN.** The automated/static evidence is in [release.md](release.md).
+**Status: operator preflight/visibility reported; follow-up device checks,
+restore/retention and final approval pending.** Automated/static evidence is in
+[release.md](release.md).
 The required fresh physical observations and final owner approval remain pending.
 Previous notation-pilot device reports are historical, not Warm Up acceptance.
 

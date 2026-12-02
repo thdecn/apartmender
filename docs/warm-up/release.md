@@ -219,3 +219,8 @@ observations. The preexisting WebKit pagination-fixture limitation remains
 recorded. Final owner approval, account restore/explicit retention and reviewed
 incorporation of actual evidence still keep `.11` and the epic open. No new
 migration or hosted account/flag operation is performed by this follow-up.
+
+The [follow-up verification summary](acceptance-feedback-evidence.json) pins
+the tested application revision, the initial failing regression and all
+150 passing relevant browser checks per engine. It does not replace the
+remaining actual operator/device/owner gates.
