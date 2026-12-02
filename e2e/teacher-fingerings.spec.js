@@ -210,3 +210,20 @@ test('a closed score cannot be resurrected by an older pending private read',asy
   await expect(dialog(page)).not.toBeVisible();await expect(dialog(page).locator('svg')).toHaveCount(0);
   expect(calls.some(c=>c.name.includes('save'))).toBe(false);
 });
+
+test('initial Teacher layout survives resize while waiting for fonts',async({page})=>{
+  await page.evaluate(()=>{
+    let release;const waiting=new Promise(resolve=>{release=resolve;});
+    window.teacherFontGate={reads:0,release,fonts:document.fonts};
+    Object.defineProperty(teacherFontGate.fonts,'ready',{configurable:true,get(){teacherFontGate.reads++;return waiting;}});
+  });
+  await page.getByRole('button',{name:'Open Bach Inv. No. 8 score',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>teacherFontGate.reads)).toBeGreaterThan(0);
+  await page.setViewportSize({width:980,height:768});
+  // Wait for the real ResizeObserver reflow to reach the same font boundary.
+  await expect.poll(()=>page.evaluate(()=>teacherFontGate.reads)).toBeGreaterThan(1);
+  await page.evaluate(()=>teacherFontGate.release());
+  await saved(page);
+  await expect(dialog(page).locator('.score-pages-viewport > svg')).toBeVisible();
+  expect(calls.some(call=>call.name==='teacher_student_piece_fingerings_v1')).toBe(true);
+});

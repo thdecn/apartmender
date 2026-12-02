@@ -1,15 +1,22 @@
 import { test, expect } from "@playwright/test";
 import { serveSite } from "./site.js";
+import { warmUpStorage } from "./warm-up-storage.js";
 import { WARM_UP_ACTIVITIES, TECHNICAL_CATEGORIES } from "../docs/warm-up/library.js";
 const actor = "11111111-1111-4111-8111-111111111111";
 const other = "22222222-2222-4222-8222-222222222222";
-let site, errors, calls, settingValue, settingStatus, holdSetting, releaseSetting, denyOnlyMain;
+let site, errors, calls, settingValue, settingStatus, holdSetting, releaseSetting, denyOnlyMain, unexpectedWrites;
 test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
 test.beforeEach(async ({ page, context }) => {
   site = await serveSite({ basePath: "/apartmender" });
-  errors = []; calls = []; settingValue = { enabled: true }; settingStatus = 200; holdSetting = false; releaseSetting = null; denyOnlyMain = false;
+  errors = []; calls = []; unexpectedWrites = []; settingValue = { enabled: true }; settingStatus = 200; holdSetting = false; releaseSetting = null; denyOnlyMain = false;
   const observe = tab => tab.on("pageerror", error => errors.push(error.message));
   observe(page); context.on("page", observe);
+  context.on("request", request => {
+    if (request.method() !== "GET" && !(request.method() === "POST"
+      && new URL(request.url()).pathname === "/apartmender/login/practice/fixture-rpc/student_warm_up_v1")) {
+      unexpectedWrites.push({ method: request.method(), url: request.url() });
+    }
+  });
   await context.route(/https:\/\/fonts\./, route => route.abort());
   await context.route('**/login/supabase.js?*', route => route.fulfill({ contentType: 'text/javascript', body: `
     import {createBrowserData} from './browser-data.js';
@@ -48,7 +55,7 @@ test.beforeEach(async ({ page, context }) => {
   await page.clock.install({ time: start }); await page.clock.pauseAt(new Date(start.getTime() + 1000));
 });
 test.afterEach(async ({ context }) => {
-  try { expect(errors).toEqual([]); }
+  try { expect(errors).toEqual([]); expect(unexpectedWrites).toEqual([]); }
   finally { releaseSetting?.(); await Promise.all(context.pages().map(tab => tab.close())); await site.close(); }
 });
 function url(tail = "") { return site.origin + "/apartmender/login/practice/" + tail; }
@@ -82,6 +89,7 @@ async function readyCard(page, measure) {
 for (const activity of WARM_UP_ACTIVITIES) test(`Student shares ${activity.id}, fresh reload and origin Home without Practice`, async ({ page }) => {
   await loaded(page); await tile(page);
   const before = await partition(page);
+  const storageBefore = await warmUpStorage(page);
   await expect(page.locator('#piece-list button')).toHaveText(['Warm Up', 'Czerny Op. 821, 2', 'Bach Inv. No. 1']);
   await page.getByRole('button', { name: 'Warm Up', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Warm Up', exact: true })).toBeFocused();
@@ -105,6 +113,9 @@ for (const activity of WARM_UP_ACTIVITIES) test(`Student shares ${activity.id}, 
   expect(page.url()).toBe(url(`#warm-up/student/${activity.id}`));
   await expect(page.getByRole('timer')).toHaveText('5:00');
   await page.clock.runFor(65000); await expect(page.getByRole('timer')).toHaveText('3:55');
+  expect(await partition(page)).toEqual(before);
+  expect(await page.evaluate(() => uploads)).toEqual([]);
+  expect(await warmUpStorage(page)).toEqual(storageBefore);
   await page.reload(); await expect(page.getByRole('timer')).toHaveText('5:00');
   if (activity.branch === 'technical') await readyCard(page, activity.firstMeasure);
   await page.clock.runFor(300000);
@@ -112,6 +123,7 @@ for (const activity of WARM_UP_ACTIVITIES) test(`Student shares ${activity.id}, 
   await page.getByRole('button', { name: 'Home', exact: true }).click(); await studentHome(page);
   expect(await partition(page)).toEqual(before);
   expect(await page.evaluate(() => uploads)).toEqual([]);
+  expect(await warmUpStorage(page)).toEqual(storageBefore);
 });
 
 for (const value of [{ enabled: false }, null, {}, { enabled: 'true' }, { enabled: true, extra: true }, []]) {

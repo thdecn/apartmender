@@ -20,7 +20,9 @@ export async function pilotFixture(context){
       .replace('student: true',`student: ${state.studentEnabled}`).replace('teacher: true',`teacher: ${state.teacherEnabled}`)});
   });
   await context.route('**/pilot-rpc/*',async route=>{
-    const name=route.request().url().split('/').at(-1),args=route.request().postDataJSON();state.calls.push({name,args});
+    const name=route.request().url().split('/').at(-1),args=route.request().postDataJSON();
+    if(name==='student_warm_up_v1')return route.fulfill({json:{enabled:false}});
+    state.calls.push({name,args});
     const isTeacher=name.startsWith('teacher_');
     if(isTeacher&&(!state.teacherAllowed||args.target_student_id!==studentId))return route.fulfill({status:403,json:{code:'42501'}});
     const scope={contractVersion:1,studentId,studentName:'Student B',assignmentId:assignment,slug,editionId:args.requested_edition_id};
