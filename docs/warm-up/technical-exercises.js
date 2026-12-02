@@ -52,11 +52,7 @@ export function createTechnicalExercises({ root, activityId, origin, onHome }) {
   status.append(message, retry);
   frame.append(status);
   stage.append(frame);
-  const credit = element("a", "warm-up-credit", "Score: Alejandro Sierra · CC BY-SA 3.0");
-  credit.href = new URL("LICENSE-AND-ATTRIBUTION.md", SCORE_BASE).href;
-  credit.target = "_blank";
-  credit.rel = "noopener";
-  screen.append(header, stage, credit);
+  screen.append(header, stage);
   const overlay = element("div", "rotate-hint");
   overlay.append(element("p", "", "Rotate your phone to landscape"));
   shell.append(screen, overlay);

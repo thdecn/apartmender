@@ -138,3 +138,15 @@ test("public Home activates Warm Up above the unchanged six Pieces", async ({ pa
   await expect(page.getByRole("button", { name: "Warm Up", exact: true })).toHaveCount(1);
   await expect(page.getByLabel("Normal", { exact: true })).toBeChecked();
 });
+
+test('Technical chooser retains score attribution outside the activity', async ({ page }) => {
+  await mount(page, 'public');
+  await expect(page.locator('.warm-up-credit')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Technical Exercises', exact: true }).click();
+  const credit = page.getByRole('link', { name: 'Score: Alejandro Sierra · CC BY-SA 3.0', exact: true });
+  await expect(credit).toBeVisible();
+  await expect(credit).toHaveAttribute('href', /\/warm-up\/mozart-k545-1-allegro\/LICENSE-AND-ATTRIBUTION\.md$/);
+  const response = await page.request.get(await credit.getAttribute('href'));
+  expect(response.ok()).toBe(true);
+  expect(await response.text()).toContain('Encoding and engraving: Alejandro Sierra');
+});

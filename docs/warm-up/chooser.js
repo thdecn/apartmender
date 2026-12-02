@@ -64,6 +64,13 @@ export function createWarmUpChooser({ root, origin, onActivity, onHome }) {
     if (view !== "branches") navigation.append(button("Back", () => render(selectedCategory ? "technical" : "branches")));
     navigation.append(button("Home", () => leave(onHome, origin)));
     screen.append(list, navigation);
+    if (view === "technical") {
+      const credit = element("a", "warm-up-credit", "Score: Alejandro Sierra · CC BY-SA 3.0");
+      credit.href = new URL("./mozart-k545-1-allegro/LICENSE-AND-ATTRIBUTION.md", import.meta.url).href;
+      credit.target = "_blank";
+      credit.rel = "noopener";
+      screen.append(credit);
+    }
     root.replaceChildren(screen);
     heading.focus();
   }

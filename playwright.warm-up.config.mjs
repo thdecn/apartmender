@@ -5,7 +5,7 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: './e2e', workers: 1,
   testMatch: [
-    'warm-up-chooser', 'warm-up-timer', 'warm-up-slow-practice', 'warm-up-technical', 'warm-up-public', 'warm-up-student',
+    'warm-up-awake', 'warm-up-chooser', 'warm-up-timer', 'warm-up-slow-practice', 'warm-up-technical', 'warm-up-public', 'warm-up-student',
     'catalog', 'public-practice', 'public-score', 'notation-descriptor', 'fingerings', 'student-fingerings',
     'teacher-fingerings', 'score-pages', 'notation-pilot', 'onboarding', 'teacher', 'teacher-notes',
   ].map(name => `**/${name}.spec.js`),

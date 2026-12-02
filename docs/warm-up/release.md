@@ -188,3 +188,34 @@ After actual owner/device evidence, reviewed handoff incorporation and all five
 #95 criteria are satisfied, close `.11` and the Warm Up epic. Check whether an
 authorized successor exists before retiring the shared automation. Keep the
 current routine active while any of those gates remain unmet.
+
+
+## Owner acceptance feedback follow-up — 2 December 2026
+
+PR108 was accepted on main as `fda11595fa7e05bf54be581aadceece3e9c26890`;
+its complete tree matched reviewed `6641d1e`, Pages built that merge, and all
+53 selected published files matched. The owner then reported an eligible
+B/C preflight and enabled/disabled/public visibility working. B is enabled and
+C remains disabled. Additional Proton-account enablement was requested; its
+actual outcome and final retention have not been explicitly reported.
+
+The owner reported two changes needed before final acceptance: Slow/Technical
+activities should keep the device awake like Piece Practice, and the activity’s
+bottom “Score: …” sentence should be removed. This follow-up adds lifecycle-owned
+screen wake locks and moves the unchanged linked attribution to the Technical
+chooser. A regression first demonstrated zero screen-lock requests on active
+Slow Practice; both branches now acquire while running. Background/overlay
+pauses, expiry and teardown release ownership; a late response cannot keep an
+exited activity awake or clear a newer activity’s lock. Browser support and
+battery/permission policies remain best-effort limitations.
+
+The original PR108 reports above are historical evidence, not publication or
+physical acceptance of these follow-up changes. The selected-file checker now
+includes the additional `screen-awake.js` module automatically: after this PR’s
+owner review/merge and Pages build, verify **54** selected files at that exact
+merge revision. Use the revised physical checklist to retest the two affected
+behaviors on the required platforms and supply the actual metadata/completion
+observations. The preexisting WebKit pagination-fixture limitation remains
+recorded. Final owner approval, account restore/explicit retention and reviewed
+incorporation of actual evidence still keep `.11` and the epic open. No new
+migration or hosted account/flag operation is performed by this follow-up.
