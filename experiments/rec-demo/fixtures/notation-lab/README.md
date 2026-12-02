@@ -17,7 +17,7 @@ It is inspection evidence, not input to notation reconstruction.
 
 | Pair | Written reference | Actual MIDI |
 | --- | --- | --- |
-| `silence` | One whole-rest measure, 4 seconds | No pitched events; end-of-track at tick 1 |
+| `silence` | One whole-rest measure, 4 seconds | No pitched events; non-pitched marker at 1919, end-of-track at 1920 (4 seconds) |
 | `isolated-c3` | Whole-rest measure, then whole C3 in bass clef | Pitch 48; onset 1920, release 3743, end-of-track 3744 |
 | `isolated-c4` | Whole-rest measure, then whole C4 | Pitch 60; same timings |
 | `isolated-c5` | Whole-rest measure, then whole C5 | Pitch 72; same timings |
@@ -37,18 +37,25 @@ whole note holds for `1823/480` seconds (about 3.797917), not four seconds.
 The MIDI timelines end at 3.975 seconds for the scale and 7.8 seconds for the
 isolated cases, rather than the reference's four/eight seconds.
 
-**Known MuseScore limitation:** the all-rest score exports an end-of-track at
-tick 1, so its original MIDI timeline is only `1/480` second. Its reference
-still contains one complete four-second measure. Do not pad the MIDI, insert
-fake notes, rewrite either export, or claim that the MIDI encodes four seconds.
-The importer must retain that actual positive source duration and zero notes.
-Full silent-score playback duration is not established by this export. The
-corpus reports the discrepancy explicitly; it must not become a hidden score
-duration hint for reconstruction.
+### A complete silent timeline
+
+MuseScore 4.6.5 normally exports an all-rest score with end-of-track at tick 1.
+The authored `silence.mscx` therefore includes a hidden rehearsal marker
+(`timeline-end`) one tick before the bar ends: tick 1919 at 480 PPQ. MuseScore
+writes it as a non-pitched MIDI marker and ends the track at tick 1920, exactly
+four seconds. The MusicXML still contains one whole-rest measure. There are no
+note-on or note-off events, extra measures or tempo changes.
+
+This marker is part of the native source, not a byte patch to the export. Both
+exports are retained untouched. The importer ignores marker text; its duration
+comes from the raw MIDI event timeline, without reading reference expectations.
+The regression requires the imported silent timeline to cover the full measure.
 
 ## Recorded export provenance
 
-- MuseScore Studio **4.6.5**, build **653f38d**, macOS; exported 1 December 2026.
+- MuseScore Studio **4.6.5**, build **653f38d**, macOS; exported 1 December 2026,
+  with the silence pair regenerated on 2 December 2026 after adding its source
+  marker (recorded on that fixture in the manifest).
 - Native score format 4.60; one piano staff, General MIDI program 1.
 - One batch job loads each `.mscx` once and exports both `.mid` and `.musicxml`.
 - CLI flags: `--test-mode --sound-profile "MuseScore Basic" -j <job.json>`.

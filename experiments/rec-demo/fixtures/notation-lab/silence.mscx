@@ -17,7 +17,7 @@
     </Part>
     <Staff id="1">
       <Measure><voice><KeySig><accidental>0</accidental></KeySig><TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig><Tempo><tempo>1</tempo><followText>0</followText><text><sym>metNoteQuarterUp</sym> = 60</text></Tempo>
-<Rest><durationType>measure</durationType><duration>4/4</duration></Rest></voice></Measure>
+<Rest><durationType>measure</durationType><duration>4/4</duration></Rest><location><fractions>-1/1920</fractions></location><RehearsalMark><visible>0</visible><text>timeline-end</text></RehearsalMark></voice></Measure>
     </Staff>
   </Score>
 </museScore>

@@ -2,12 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inspectNotationFixtures } from '../tools/inspect-notation-fixtures.mjs';
 
+test('the positive silence fixture carries a complete silent measure in its MIDI timeline', async () => {
+  const silence = (await inspectNotationFixtures()).find(fixture => fixture.id === 'silence');
+  assert.deepEqual(silence.notes, []);
+  assert.ok(silence.midiDurationSeconds >= silence.referenceDurationSeconds,
+    'the MIDI timeline must cover the four-second reference measure without inventing notes');
+});
+
 test('original MuseScore corpus retains identities, measured event timing and explicit silence duration', async () => {
   const report = await inspectNotationFixtures();
   const silence = report.find(fixture => fixture.id === 'silence');
   assert.deepEqual(silence.notes, []);
   assert.equal(silence.referenceDurationSeconds, 4);
-  assert.equal(silence.midiDurationSeconds, 1 / 480);
+  assert.equal(silence.midiDurationSeconds, 4);
   for (const fixture of report.filter(fixture => fixture.id.startsWith('isolated-'))) {
     assert.equal(fixture.notes[0].onsetSeconds, 4, 'the leading whole-rest measure must survive export and import');
     assert.equal(fixture.notes[0].offsetSeconds, 3743 / 480);

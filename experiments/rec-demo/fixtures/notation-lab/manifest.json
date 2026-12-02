@@ -41,24 +41,25 @@
       },
       "midi": {
         "ticksPerQuarter": 480,
-        "durationTicks": 1,
+        "durationTicks": 1920,
         "notes": [],
-        "timelineNote": "MuseScore emits only one end-of-track tick for the all-rest score. Reference duration is one four-second measure; MIDI duration is 1/480 second. Original export retained without padding."
+        "timelineNote": "A hidden, non-pitched rehearsal marker at tick 1919 makes MuseScore retain end-of-track at tick 1920: one complete four-second measure, zero note events. The MIDI and MusicXML are untouched exports from the same native source."
       },
       "files": {
         "mscx": {
-          "bytes": 1130,
-          "sha256": "c8ae6d9b5619416a927fc9246767c3815b980cf32546039271d2ecedb1c2dbd6"
+          "bytes": 1257,
+          "sha256": "6997e4866e5135516ce80909508f1f5697f0397bbad809414464f945d6fe3c87"
         },
         "mid": {
-          "bytes": 96,
-          "sha256": "40187d37d2ed40cee66cca570df321ea2883636d4ab379e502e9d39f3b523323"
+          "bytes": 113,
+          "sha256": "acdf2d2f1fa766108a9008fa03f01923056776ab5a7e7e192ace586758a5369b"
         },
         "musicxml": {
           "bytes": 5026,
-          "sha256": "d3d5b2001c9a57b6adcc83be0dc5146437ad8b955535d91f8c2f0c98058dcd59"
+          "sha256": "6aa1d5bf4ca78454545f432047602eabdfa27c47616e5d074722ddd19d43a830"
         }
-      }
+      },
+      "exportDate": "2026-12-02"
     },
     {
       "id": "isolated-c3",
