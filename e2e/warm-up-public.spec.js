@@ -126,6 +126,7 @@ for (const activity of WARM_UP_ACTIVITIES) {
     await home(page);
     await expect(page.getByRole("button", { name: "Warm Up", exact: true })).toBeFocused();
     expect(await warmUpStorage(page)).toEqual(storageBefore);
+    expect(await page.evaluate(() => window.warmUpWrites)).toEqual([]);
     await page.reload(); await home(page);
     expect(await warmUpStorage(page)).toEqual(storageBefore);
   });
