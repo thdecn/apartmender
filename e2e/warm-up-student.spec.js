@@ -18,7 +18,8 @@ test.beforeEach(async ({ page }) => {
       onAuthStateChange(cb){callbacks.add(cb);queueMicrotask(()=>cb('INITIAL_SESSION',actor?{user:{id:actor}}:null));
         return {data:{subscription:{unsubscribe(){callbacks.delete(cb)}}}}}},
       rpc:async(name,args)=>{const r=await fetch('./fixture-rpc/'+name,{method:'POST',body:JSON.stringify(args)});
-        const body=await r.json();return {data:r.ok?body:null,error:r.ok?null:body,status:r.status}}};
+        const body=await r.json();if(window.loseAuthAfterSetting)window.getUserUnavailable=true;
+        return {data:r.ok?body:null,error:r.ok?null:body,status:r.status}}};
     const data=createBrowserData({config:{projectUrl:location.origin,publishableKey:'fixture-public'},createClient:()=>client,
       storage:sessionStorage,completionStorage:localStorage,location,history});
     window.changeActor=id=>{actor=id;for(const cb of callbacks)cb(id?'SIGNED_IN':'SIGNED_OUT',id?{user:{id}}:null)};
@@ -250,3 +251,25 @@ test('portrait Student Home retains same-style first tile, comments and text-onl
   await expect(page.getByRole('timer')).toHaveText('5:00');
   await page.getByRole('button', { name: 'Home', exact: true }).click(); await studentHome(page);
 });
+for (const active of ['Warm Up', 'Practice']) {
+  test(`authoritative denial closes active ${active} even when the subsequent Auth lookup fails`, async ({ page }) => {
+    await loaded(page, active === 'Warm Up' ? '#warm-up/student/bach-bwv779-slow-1-11' : '');
+    if (active === 'Warm Up') await expect(page.getByRole('timer')).toHaveText('5:00');
+    else {
+      await tile(page);
+      await page.getByRole('button', { name: 'Czerny Op. 821, 2', exact: true }).click();
+      await expect(page.locator('#practice')).toBeVisible();
+    }
+    await page.clock.runFor(2000);
+    settingStatus = 403; settingValue = { code: '42501' };
+    await page.evaluate(() => { window.loseAuthAfterSetting = true; window.dispatchEvent(new Event('online')); });
+    await expect(page.locator('#sync-status')).toContainText('Sign in again');
+    await expect(page.locator('#home')).toBeVisible();
+    await expect(page.locator('#practice')).toBeHidden();
+    await expect(page.locator('#pieces-section')).toBeHidden();
+    await expect(page.locator('#warm-up')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Warm Up', exact: true })).toHaveCount(0);
+    await page.clock.runFor(600000);
+    await expect(page.getByRole('timer')).toHaveCount(0);
+  });
+}

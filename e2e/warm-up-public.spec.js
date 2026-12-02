@@ -153,6 +153,7 @@ test("real public activity pauses on background/portrait overlap and enters cove
   await visibility(page, "hidden");
   await page.setViewportSize({ width: 844, height: 390 });
   await expect(page.locator("#warm-up .rotate-hint")).toBeHidden();
+  await expect(page.locator("#warm-up .rotate-hint")).toHaveJSProperty("hidden", true);
   await page.clock.runFor(30000);
   await expect(page.getByRole("timer")).toHaveText("5:00");
   await visibility(page, "visible"); await card(page, 13);

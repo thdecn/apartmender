@@ -26,9 +26,11 @@ No migration or hosted operation is introduced here. Existing/new settings
 remain default false unless an authorized operator changes the intended row;
 this frontend change does not enable any test or real account.
 
-Each request captures its context generation, verifies the expected current
-actor before and after the RPC, and ignores old/superseded responses. The
-wrapper subscribes to Auth identity changes; logout, account switch or password
+Each request captures its context generation, verifies the expected actor before
+the RPC, and ignores old/superseded responses. Successful results require a
+second actor check. Authoritative 401/403/42501 denial is handled before that
+lookup, so an Auth outage cannot disguise denied access as temporary
+unavailability. The wrapper subscribes to Auth identity changes; logout, account switch or password
 recovery invalidates the old view immediately. Destroy unsubscribes and silences
 pending responses. No enabled flag is saved as offline authority.
 

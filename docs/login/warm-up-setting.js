@@ -21,11 +21,12 @@ export function createWarmUpSetting({ identity, request, expectedActorId, onInva
       if (!expectedActorId || actor.userId !== expectedActorId) { authChanged(actor.userId); return denied(); }
       const result = await request("student_warm_up_v1", {});
       if (stale()) return denied();
+      // Known denial must survive a later Auth outage or timeout.
+      if (result.status === 401 || result.status === 403 || result.error?.code === "42501") return denied();
       const latest = await identity();
       if (stale()) return denied();
       if (latest.outcome !== "authenticated") return latest.outcome === "auth_unavailable" ? unavailable() : denied();
       if (latest.userId !== expectedActorId) { authChanged(latest.userId); return denied(); }
-      if (result.status === 401 || result.status === 403 || result.error?.code === "42501") return denied();
       if (result.error || result.status >= 400) return unavailable();
       const value = result.data;
       if (value === null || value === undefined) return unavailable();

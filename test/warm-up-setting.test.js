@@ -92,3 +92,20 @@ test("timeout fails closed and a late positive reply cannot replace the next rea
   pending.resolve({ data: { enabled: true } });
   await new Promise(setImmediate); view.destroy();
 });
+for (const [label, result] of [['401', { status: 401 }], ['403', { status: 403 }], ['42501', { error: { code: '42501' } }]]) {
+  for (const laterAuth of ['unavailable', 'throws', 'hangs']) {
+    test(`authoritative ${label} denial survives ${laterAuth} follow-up Auth`, async () => {
+      let identities = 0;
+      const view = setting(null, { timeoutMs: 20, request: async () => result,
+        identity: async () => {
+          if (++identities === 1) return authenticated();
+          if (laterAuth === 'throws') throw Error('Auth unavailable');
+          if (laterAuth === 'hangs') return new Promise(() => {});
+          return { outcome: 'auth_unavailable' };
+        } });
+      assert.deepEqual(await view.read(), { outcome: 'warm_up_access_denied' });
+      assert.equal(identities, 1, 'known denial must not depend on another Auth lookup');
+      view.destroy();
+    });
+  }
+}
