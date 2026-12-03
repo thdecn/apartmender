@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phone piano playback spike</title><link rel="stylesheet" href="./style.css">
+<main><h1>Phone piano playback spike</h1><p>Prototype only. No attempts are saved. Audio starts only after Replay or Check. First transcription note is locked. MIDI pitch input is a test control, not the final editor.</p>
+<label>Exercise <select id="kind"><option value="transcription">Transcription</option><option value="correction">Accidental correction</option></select></label>
+<button id="new">New example</button><div id="score" aria-label="Editable answer score"></div>
+<label>Answer position <select id="slot"></select></label><label>MIDI pitch <input id="pitch" type="number" min="60" max="72" step="1"></label>
+<label>Tempo <input id="tempo" type="range" min="60" max="160" value="96"> <output id="bpm">96</output> BPM</label>
+<div class="transport"><button id="original">Replay original + I–V–I</button><button id="check">Check answer</button><button id="stop">Stop</button></div>
+<p id="loading" aria-live="polite"></p><p id="status" role="status">stopped</p><p id="grade"></p>
+<button id="report">Show safe playback report</button><pre id="report-output"></pre><p><a href="./notices/README.md">Sample/player provenance and limits</a></p></main>
+<script type="module" src="./app.mjs"></script></html>
