@@ -1,0 +1,341 @@
+{
+  "date": "2026-12-04",
+  "base": "015ea36ab9af0c7e984e127a62da9212fb31fded",
+  "nodeTests": {
+    "passed": 6,
+    "failed": 0,
+    "command": "npm test",
+    "runtime": "Node.js v26.7.0"
+  },
+  "browserTests": {
+    "chromium": {
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0,
+      "flaky": 0
+    },
+    "webkit": {
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0,
+      "flaky": 0
+    }
+  },
+  "realPinnedSamples": {
+    "date": "2026-12-03T08:18:49.926Z",
+    "files": [
+      {
+        "url": "https://raw.githubusercontent.com/smpldsnds/sfzinstruments-splendid-grand-piano/009793ebf849aee57f9a213aeaf8f2d1e2178f4f/samples/Mp%20G1.m4a",
+        "file": "Mp%20G1.m4a",
+        "bytes": 157312,
+        "sha256": "ff707099a4d9a4b95950d27af4cb5caef9210b76b26dab5237dd8e5f181d1812"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/smpldsnds/sfzinstruments-splendid-grand-piano/009793ebf849aee57f9a213aeaf8f2d1e2178f4f/samples/Mp%20B1.m4a",
+        "file": "Mp%20B1.m4a",
+        "bytes": 150139,
+        "sha256": "a2471625480f04cfa30979fc29310bf0c608555d5a37d893c7ca7e18a03c9eb2"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/smpldsnds/sfzinstruments-splendid-grand-piano/009793ebf849aee57f9a213aeaf8f2d1e2178f4f/samples/Mp%20C2.m4a",
+        "file": "Mp%20C2.m4a",
+        "bytes": 148633,
+        "sha256": "b768d12e83424a8c322ebe93d03ae28b2a7b2baffcb6fb4f7106587a1d954f52"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/smpldsnds/sfzinstruments-splendid-grand-piano/009793ebf849aee57f9a213aeaf8f2d1e2178f4f/samples/Mp%20D2.m4a",
+        "file": "Mp%20D2.m4a",
+        "bytes": 114044,
+        "sha256": "a101535ede9e88f2225f3488f5acc1a6c2c92332d287e483df03b52d9ae124d5"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/smpldsnds/sfzinstruments-splendid-grand-piano/009793ebf849aee57f9a213aeaf8f2d1e2178f4f/samples/Mp%20E2.m4a",
+        "file": "Mp%20E2.m4a",
+        "bytes": 151294,
+        "sha256": "8bbff570781e9e2098f81959f6a815bc50ac97af92e6911b65d718e11eca19fe"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/smpldsnds/sfzinstruments-splendid-grand-piano/009793ebf849aee57f9a213aeaf8f2d1e2178f4f/samples/Mp%20G2.m4a",
+        "file": "Mp%20G2.m4a",
+        "bytes": 155169,
+        "sha256": "070b017ae471eab35865abe754dd19df15966260ca26456acfa7fbe2682104a8"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/smpldsnds/sfzinstruments-splendid-grand-piano/009793ebf849aee57f9a213aeaf8f2d1e2178f4f/samples/Mp%20C3.m4a",
+        "file": "Mp%20C3.m4a",
+        "bytes": 130734,
+        "sha256": "2d45d6a09cb4cf57cf040264beff9a926c08e3fe2516671d06b1d185b9d91cbd"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/smpldsnds/sfzinstruments-splendid-grand-piano/009793ebf849aee57f9a213aeaf8f2d1e2178f4f/samples/Mp%20D3.m4a",
+        "file": "Mp%20D3.m4a",
+        "bytes": 121465,
+        "sha256": "8e965e8b9775da342bbe03afd30f8552ad67ec73baaee349eb32a0a813889978"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/smpldsnds/sfzinstruments-splendid-grand-piano/009793ebf849aee57f9a213aeaf8f2d1e2178f4f/samples/Mp%20E3.m4a",
+        "file": "Mp%20E3.m4a",
+        "bytes": 123105,
+        "sha256": "a820f38506bda8a1169e23400d27192d4e98bc3fd3ee9bd8e398153b29cfcf03"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/smpldsnds/sfzinstruments-splendid-grand-piano/009793ebf849aee57f9a213aeaf8f2d1e2178f4f/samples/Mp%20F3.m4a",
+        "file": "Mp%20F3.m4a",
+        "bytes": 110247,
+        "sha256": "ecc737c994927333e302f23d7f579bff3aea81d5b2c6cc1521514ce3c3577c0d"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/smpldsnds/sfzinstruments-splendid-grand-piano/009793ebf849aee57f9a213aeaf8f2d1e2178f4f/samples/Mp%20G3.m4a",
+        "file": "Mp%20G3.m4a",
+        "bytes": 97582,
+        "sha256": "2fd5bb0aed0662240d46955284cabbf6e2235e24ad7d55bb517af31dbc92e2f5"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/smpldsnds/sfzinstruments-splendid-grand-piano/009793ebf849aee57f9a213aeaf8f2d1e2178f4f/samples/Mp%20A3.m4a",
+        "file": "Mp%20A3.m4a",
+        "bytes": 103563,
+        "sha256": "1a6890dbfc05b642fc60118569ece07a959d1342171e321ad05721402a3b251f"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/smpldsnds/sfzinstruments-splendid-grand-piano/009793ebf849aee57f9a213aeaf8f2d1e2178f4f/samples/Mp%20B3.m4a",
+        "file": "Mp%20B3.m4a",
+        "bytes": 73383,
+        "sha256": "36d85d5d94b657641d66418340984af909b5af6d6e6f499da3eb2d53e92d4e0e"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/smpldsnds/sfzinstruments-splendid-grand-piano/009793ebf849aee57f9a213aeaf8f2d1e2178f4f/samples/Mp%20C4.m4a",
+        "file": "Mp%20C4.m4a",
+        "bytes": 64165,
+        "sha256": "ecc288a15b0f36e2cf6c52c5a25dab56768d5d1028f9648d004b209ccbb2aaf8"
+      }
+    ],
+    "results": [
+      {
+        "engine": "chromium",
+        "decoded": [
+          {
+            "frames": 308876,
+            "sampleRate": 44100,
+            "rms": 0.07818183341048429
+          },
+          {
+            "frames": 333572,
+            "sampleRate": 44100,
+            "rms": 0.087614334451423
+          },
+          {
+            "frames": 354299,
+            "sampleRate": 44100,
+            "rms": 0.06666181005545112
+          },
+          {
+            "frames": 421155,
+            "sampleRate": 44100,
+            "rms": 0.0873929191799156
+          },
+          {
+            "frames": 426138,
+            "sampleRate": 44100,
+            "rms": 0.06354971685508902
+          },
+          {
+            "frames": 402545,
+            "sampleRate": 44100,
+            "rms": 0.07841937817902668
+          },
+          {
+            "frames": 406646,
+            "sampleRate": 44100,
+            "rms": 0.07503981906476803
+          },
+          {
+            "frames": 328766,
+            "sampleRate": 44100,
+            "rms": 0.043514312497785146
+          },
+          {
+            "frames": 410306,
+            "sampleRate": 44100,
+            "rms": 0.08088077616750085
+          },
+          {
+            "frames": 279859,
+            "sampleRate": 44100,
+            "rms": 0.0959281802944046
+          },
+          {
+            "frames": 298689,
+            "sampleRate": 44100,
+            "rms": 0.09475402688989078
+          },
+          {
+            "frames": 172255,
+            "sampleRate": 44100,
+            "rms": 0.11332563212173179
+          },
+          {
+            "frames": 263762,
+            "sampleRate": 44100,
+            "rms": 0.08391975118866461
+          },
+          {
+            "frames": 198009,
+            "sampleRate": 44100,
+            "rms": 0.06438869766617991
+          }
+        ]
+      },
+      {
+        "engine": "webkit",
+        "decoded": [
+          {
+            "frames": 426977,
+            "sampleRate": 44100,
+            "rms": 0.06348725011983872
+          },
+          {
+            "frames": 407532,
+            "sampleRate": 44100,
+            "rms": 0.07495820702279062
+          },
+          {
+            "frames": 403426,
+            "sampleRate": 44100,
+            "rms": 0.07833372549610546
+          },
+          {
+            "frames": 309218,
+            "sampleRate": 44100,
+            "rms": 0.07813879828720686
+          },
+          {
+            "frames": 410593,
+            "sampleRate": 44100,
+            "rms": 0.08085251051882938
+          },
+          {
+            "frames": 421855,
+            "sampleRate": 44100,
+            "rms": 0.08732039641256796
+          },
+          {
+            "frames": 354299,
+            "sampleRate": 44100,
+            "rms": 0.06666180984558653
+          },
+          {
+            "frames": 329711,
+            "sampleRate": 44100,
+            "rms": 0.04345195533791701
+          },
+          {
+            "frames": 333812,
+            "sampleRate": 44100,
+            "rms": 0.0875828375966752
+          },
+          {
+            "frames": 298988,
+            "sampleRate": 44100,
+            "rms": 0.09470666398431792
+          },
+          {
+            "frames": 264166,
+            "sampleRate": 44100,
+            "rms": 0.08385556634126884
+          },
+          {
+            "frames": 280569,
+            "sampleRate": 44100,
+            "rms": 0.09580672700667944
+          },
+          {
+            "frames": 198630,
+            "sampleRate": 44100,
+            "rms": 0.06428797734181026
+          },
+          {
+            "frames": 173045,
+            "sampleRate": 44100,
+            "rms": 0.1130666537576615
+          }
+        ]
+      }
+    ],
+    "physicalPhoneAudio": "NOT RUN; desktop native decode is not heard phone output"
+  },
+  "limitations": [
+    "Browser tests use synthetic WAV responses to test real smplr/Web Audio lifecycle deterministically; the separate native decode probe uses actual pinned AAC bytes.",
+    "Desktop decode of nonzero samples is not actual phone output, audible timing/stop evidence, subjective piano quality or mobile usability acceptance."
+  ],
+  "physicalPhone": {
+    "status": "OWNER_REPORTED_WORKING; exact physical-device metadata and safe report pending",
+    "device": null,
+    "os": null,
+    "browser": null,
+    "ownerAudibleResult": "Owner reports everything works as expected during guided testing, except a local server refresh crash; no per-case audible report or exact phone/OS/browser supplied.",
+    "sourceRevision": "1ce77cd0368c0d593c08a4e4b32442a4a80d6017",
+    "reportedOn": "2026-12-04",
+    "finalAcceptance": "PENDING"
+  },
+  "selectedPath": "Candidate: smplr1.3.0 with public-domain Splendid sample pack009793eb, normalized immutable pitch/beat events and guarded Web Audio scheduling. Production selection awaits actual phone/owner findings.",
+  "discoveredIntegrationGuard": "smplr.ready and loadProgress may resolve/count failed sample attempts. Wrapper validates returned sample-buffer map completeness; failing503 regression now passes and retry succeeds.",
+  "existingFrontendRegression": {
+    "passed": 219,
+    "skipped": 1,
+    "failed": 0,
+    "command": "node --test test/*.test.js from repository root",
+    "catalog": "6 Pieces/157 assets passed",
+    "date": "2026-12-03",
+    "rerunForServerFix": false,
+    "scopeNote": "Historical baseline retained; only the experiment static server, its regression and evidence/docs changed for the4December fix. App/model/transport and root production files are unchanged."
+  },
+  "sourceHashes": {
+    "src/transport.mjs": "d7ec5501619f00aaa3eaab6e89dac2b2a357bd136ae0d694c226d55b3a3fc764",
+    "src/index.html": "447ca5c654e4fc56a95b080f4489d90a881298c4b0761540633cd5d7cc045728",
+    "src/style.css": "7065d28e2cd670caff86f29640e8141ac111cf3eeb4e3c966cd87dd8824c4a4f",
+    "src/app.mjs": "209b90f6a278c9a29e492f5cdd0a5e39b4e72ca5328fe8b54891568c6faf3e0f",
+    "src/model.mjs": "4f707dd8d0c2701e5c59ccf7ba82e4b91f9c2a562b7523a90039ee5c78f0f6cd",
+    "tools/probe-samples.mjs": "0a5a4a9da4852826ca266ed5ad8afd9e1b246b1b31d20fea79ab0803ea41a831",
+    "tools/build.mjs": "a613afd01f3a5fc0c9945a7a05da2d857d7d1b81fc7058bd90f34f5bc11b19dc",
+    "tools/serve.mjs": "8f5d63bca434c1d174d98780558a43e082daf40811e73b77a8409d448a1e2a72",
+    "package-lock.json": "a6e5d8e56cb1d9a5d7b31eb4cafb29dbaedaffc0838853318b25785a61447650",
+    "test/server.test.mjs": "81b1a71296f186bd335d03d388a1e55d01b6acc427eaaa5ec5ad02456a930f87"
+  },
+  "refreshServerRegression": {
+    "reportedOn": "2026-12-04",
+    "error": "ERR_HTTP_HEADERS_SENT at tools/serve.mjs:13, Node.js v26.7.0",
+    "reproducer": "node --test test/server.test.mjs",
+    "beforeFix": {
+      "passed": 0,
+      "failed": 1,
+      "observedError": "ERR_HTTP_HEADERS_SENT; fetch failed/other side closed"
+    },
+    "afterFix": {
+      "passed": 1,
+      "failed": 0
+    },
+    "cause": "Success headers were written before awaiting the file read; a missing file then attempted a second header write for404.",
+    "fix": "Await the file read before writing success headers.",
+    "coverage": [
+      "missing favicon returns404",
+      "missing script returns404",
+      "missing directory index returns404",
+      "page reload after each missing asset remains200 with original body/content-type"
+    ],
+    "httpProbe": "Live trusted-LAN sequence200,404,200,404,200 passed after restart",
+    "browserRerun": {
+      "chromium": {
+        "passed": 5,
+        "failed": 0,
+        "skipped": 0,
+        "flaky": 0
+      },
+      "webkit": {
+        "passed": 5,
+        "failed": 0,
+        "skipped": 0,
+        "flaky": 0
+      }
+    }
+  }
+}
