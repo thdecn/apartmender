@@ -1,6 +1,7 @@
 # Phone piano playback spike — sludge-ri6.2 / Apartmender111
 
-Preparation only. **Actual physical-phone audio and owner acceptance NOT RUN.**
+Preparation only. **Owner reports expected behavior during guided testing;
+exact phone/OS/browser, safe report and final acceptance remain pending.**
 This local-only page is not linked or published as a production Ear Training feature.
 
 ## Run
@@ -74,7 +75,7 @@ incorporation. .3/.4 and production children stay behind their dependency gates.
 
 ## Retained local findings
 
-[Local verification](evidence/local-verification.json) records five Node passes,
+[Local verification](evidence/local-verification.json) records six Node passes,
 five Chromium and five WebKit lifecycle checks. Their deterministic sample
 responses are synthetic WAV, not an assertion about the external AAC content.
 `npm run probe:samples` separately fetched fourteen pinned real AAC assets
@@ -92,3 +93,14 @@ regressions cover stop/disposal during pending loading and immutable snapshots.
 The build/probe scripts and sample selection are reproducible; generated output
 and sample caches remain ignored. No production Home, Auth or persistence file
 is changed, and all later .3/.4/production acceptance gates remain in force.
+
+On 4 December the owner reported expected behavior during the guided checks,
+except a refresh crashed the static server with `ERR_HTTP_HEADERS_SENT` on
+Node26.7.0. A missing asset such as `/favicon.ico` reproduced the same failure:
+the server set success headers before awaiting a file read, then tried to set
+404 headers when it failed. Reading before responding fixes the crash. The new
+real-HTTP regression fails before the fix and passes after it, checking missing
+favicon/script/directory requests and successful subsequent page refreshes.
+All six Node checks and five cases per browser engine passed after the fix.
+The owner's general report is retained without inventing exact device metadata,
+individual audible observations or a completed cold-network failure check.

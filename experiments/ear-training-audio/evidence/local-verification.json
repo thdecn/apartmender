@@ -1,9 +1,11 @@
 {
-  "date": "2026-12-03",
+  "date": "2026-12-04",
   "base": "015ea36ab9af0c7e984e127a62da9212fb31fded",
   "nodeTests": {
-    "passed": 5,
-    "failed": 0
+    "passed": 6,
+    "failed": 0,
+    "command": "npm test",
+    "runtime": "Node.js v26.7.0"
   },
   "browserTests": {
     "chromium": {
@@ -266,11 +268,14 @@
     "Desktop decode of nonzero samples is not actual phone output, audible timing/stop evidence, subjective piano quality or mobile usability acceptance."
   ],
   "physicalPhone": {
-    "status": "NOT RUN",
+    "status": "OWNER_REPORTED_WORKING; exact physical-device metadata and safe report pending",
     "device": null,
     "os": null,
     "browser": null,
-    "ownerAudibleResult": null
+    "ownerAudibleResult": "Owner reports everything works as expected during guided testing, except a local server refresh crash; no per-case audible report or exact phone/OS/browser supplied.",
+    "sourceRevision": "1ce77cd0368c0d593c08a4e4b32442a4a80d6017",
+    "reportedOn": "2026-12-04",
+    "finalAcceptance": "PENDING"
   },
   "selectedPath": "Candidate: smplr1.3.0 with public-domain Splendid sample pack009793eb, normalized immutable pitch/beat events and guarded Web Audio scheduling. Production selection awaits actual phone/owner findings.",
   "discoveredIntegrationGuard": "smplr.ready and loadProgress may resolve/count failed sample attempts. Wrapper validates returned sample-buffer map completeness; failing503 regression now passes and retry succeeds.",
@@ -279,7 +284,10 @@
     "skipped": 1,
     "failed": 0,
     "command": "node --test test/*.test.js from repository root",
-    "catalog": "6 Pieces/157 assets passed"
+    "catalog": "6 Pieces/157 assets passed",
+    "date": "2026-12-03",
+    "rerunForServerFix": false,
+    "scopeNote": "Historical baseline retained; only the experiment static server, its regression and evidence/docs changed for the4December fix. App/model/transport and root production files are unchanged."
   },
   "sourceHashes": {
     "src/transport.mjs": "d7ec5501619f00aaa3eaab6e89dac2b2a357bd136ae0d694c226d55b3a3fc764",
@@ -289,7 +297,45 @@
     "src/model.mjs": "4f707dd8d0c2701e5c59ccf7ba82e4b91f9c2a562b7523a90039ee5c78f0f6cd",
     "tools/probe-samples.mjs": "0a5a4a9da4852826ca266ed5ad8afd9e1b246b1b31d20fea79ab0803ea41a831",
     "tools/build.mjs": "a613afd01f3a5fc0c9945a7a05da2d857d7d1b81fc7058bd90f34f5bc11b19dc",
-    "tools/serve.mjs": "72123c0562000d0f3848bdd59531c3cb28797d79c2a433e8664a41f416f527a8",
-    "package-lock.json": "a6e5d8e56cb1d9a5d7b31eb4cafb29dbaedaffc0838853318b25785a61447650"
+    "tools/serve.mjs": "8f5d63bca434c1d174d98780558a43e082daf40811e73b77a8409d448a1e2a72",
+    "package-lock.json": "a6e5d8e56cb1d9a5d7b31eb4cafb29dbaedaffc0838853318b25785a61447650",
+    "test/server.test.mjs": "81b1a71296f186bd335d03d388a1e55d01b6acc427eaaa5ec5ad02456a930f87"
+  },
+  "refreshServerRegression": {
+    "reportedOn": "2026-12-04",
+    "error": "ERR_HTTP_HEADERS_SENT at tools/serve.mjs:13, Node.js v26.7.0",
+    "reproducer": "node --test test/server.test.mjs",
+    "beforeFix": {
+      "passed": 0,
+      "failed": 1,
+      "observedError": "ERR_HTTP_HEADERS_SENT; fetch failed/other side closed"
+    },
+    "afterFix": {
+      "passed": 1,
+      "failed": 0
+    },
+    "cause": "Success headers were written before awaiting the file read; a missing file then attempted a second header write for404.",
+    "fix": "Await the file read before writing success headers.",
+    "coverage": [
+      "missing favicon returns404",
+      "missing script returns404",
+      "missing directory index returns404",
+      "page reload after each missing asset remains200 with original body/content-type"
+    ],
+    "httpProbe": "Live trusted-LAN sequence200,404,200,404,200 passed after restart",
+    "browserRerun": {
+      "chromium": {
+        "passed": 5,
+        "failed": 0,
+        "skipped": 0,
+        "flaky": 0
+      },
+      "webkit": {
+        "passed": 5,
+        "failed": 0,
+        "skipped": 0,
+        "flaky": 0
+      }
+    }
   }
 }

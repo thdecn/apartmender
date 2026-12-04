@@ -9,6 +9,9 @@ createServer(async (req, res) => {
   const path = new URL(req.url, 'http://localhost').pathname;
   const file = resolve(root, '.' + path, path.endsWith('/') ? 'index.html' : '');
   if (!file.startsWith(resolve(root) + sep)) return res.writeHead(403).end();
-  try { res.writeHead(200, { 'Content-Type': types[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' }).end(await readFile(file)); }
+  try {
+    const body = await readFile(file);
+    res.writeHead(200, { 'Content-Type': types[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' }).end(body);
+  }
   catch { res.writeHead(404).end(); }
 }).listen(port, host, () => console.log(`Playback spike: http://${host}:${port}/ear-training-spike/`));
