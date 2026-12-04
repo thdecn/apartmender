@@ -1,0 +1,184 @@
+{
+  "date": "2026-12-04",
+  "base": "890e190b3e4bdc55911729782d670d6b063642dd",
+  "scope": "sludge-ri6.3 / Apartmender112, bounded local-only mobile editor preparation",
+  "node": {
+    "experimentPassed": 12,
+    "experimentFailed": 0,
+    "frontendPassed": 220,
+    "frontendSkipped": 1,
+    "frontendFailed": 0,
+    "frontendScope": "node --test test/*.test.js; existing opt-in integration skip, rec-demo suite not run"
+  },
+  "browserRuns": {
+    "chromium": {
+      "experiment": {
+        "passed": 11,
+        "failed": 0,
+        "skipped": 0,
+        "flaky": 0,
+        "report": "/private/tmp/ear3-final-chromium.json"
+      },
+      "existingRendererPublicPracticeDescriptor": {
+        "passed": 25,
+        "failed": 0,
+        "skipped": 0,
+        "flaky": 0,
+        "report": "/private/tmp/ear3-final-root-chromium.json"
+      }
+    },
+    "webkit": {
+      "experiment": {
+        "passed": 11,
+        "failed": 0,
+        "skipped": 0,
+        "flaky": 0,
+        "report": "/private/tmp/ear3-final-webkit.json"
+      },
+      "existingRendererPublicPracticeDescriptor": {
+        "passed": 25,
+        "failed": 0,
+        "skipped": 0,
+        "flaky": 0,
+        "report": "/private/tmp/ear3-final-root-webkit.json"
+      }
+    }
+  },
+  "catalogue": {
+    "pieces": 6,
+    "assets": 157,
+    "baseline": "origin/main890e190",
+    "result": "passed"
+  },
+  "earlierFailedRuns": [
+    {
+      "report": "/private/tmp/ear3-first-chromium.json",
+      "passed": 0,
+      "failed": 6,
+      "cause": "Copied .js renderer served as application/octet-stream; fixed MIME support; realHTTP regression failed before/passes after."
+    },
+    {
+      "report": "/private/tmp/ear3-root-node.log",
+      "passed": 216,
+      "failed": 3,
+      "skipped": 1,
+      "cause": "Descriptor still bound old shared-renderer digest; rebuilt descriptor and catalogue bindings."
+    },
+    {
+      "report": "/private/tmp/ear3-cache-chromium.json",
+      "passed": 2,
+      "failed": 11,
+      "cause": "Public pilot remained pinned to old complete-version descriptor; aligned pin and added red/green Node compatibility invariant."
+    }
+  ],
+  "sampleCoverage": {
+    "requiredPitches": [
+      47,
+      48,
+      49,
+      50,
+      51,
+      52,
+      53,
+      54,
+      55,
+      56,
+      57,
+      58,
+      59,
+      60,
+      61,
+      62,
+      63,
+      64,
+      65,
+      66,
+      67,
+      68,
+      69,
+      70,
+      71,
+      72,
+      73,
+      74,
+      75,
+      76,
+      77,
+      78,
+      79,
+      80,
+      81,
+      82,
+      83,
+      84
+    ],
+    "missing": [],
+    "requestedZoneSamples": 27,
+    "samples": [
+      "Mp G1",
+      "Mp B1",
+      "Mp C2",
+      "Mp D2",
+      "Mp E2",
+      "Mp F2",
+      "Mp G2",
+      "Mp G#2",
+      "Mp A2",
+      "Mp A#2",
+      "Mp B2",
+      "Mp C3",
+      "Mp D3",
+      "Mp E3",
+      "Mp F3",
+      "Mp G3",
+      "Mp A3",
+      "Mp B3",
+      "Mp C4",
+      "Mp D4",
+      "Mp E4",
+      "Mp F4",
+      "Mp G4",
+      "Mp G#4",
+      "Mp A4",
+      "Mp A#4",
+      "Mp B4"
+    ],
+    "notes": "Public smplr preset coverage inspected; no new sample downloads or actual phone results claimed."
+  },
+  "manual": {
+    "status": "NOT RUN for new editor",
+    "ownerPhoneUsability": null,
+    "ownerLayoutDecision": null,
+    "ownerAudibleResult": null,
+    "scopeNote": "Accepted PR123 phone evidence is a prerequisite, not evidence for the new editor; no previous versions copied as a fresh editor run."
+  },
+  "visualInspection": {
+    "kind": "390px desktop Chromium emulation",
+    "result": "Inspected both modes; final enlarged generated score, wrapped controls and selection visible",
+    "physicalPhoneClaim": false
+  },
+  "sourceHashes": {
+    "docs/notation/editions/bach-bwv-779-invention-no-8.v1.json": "43e68fe491a0a8908cecc2b40763cd9ed9a02d7d74c5bc138097e4fb8a96dd9b",
+    "docs/notation/public-score-pilot.js": "ddafa2c85fe3b9a7fda8d5347fb0d251972a05f23343ee2acf8721839172c4b1",
+    "docs/notation/score-renderer.js": "20a4397573d1b5b244885e67d50769ae5476dc13e4f8f6b821d988edf313acc2",
+    "docs/notation/score-renderer.md": "35a370a67143c3d9461dd042f029312cba7103387aa1465a461a4fd4402c8467",
+    "docs/pieces.json": "7aa8233afb457b17473e177012b4db9f2cb24ec0461f1126fdd6ddffe4546557",
+    "experiments/ear-training-audio/e2e/audio.spec.mjs": "30f3f35db9b2c11411276832b0df4fc5280fcc4d81c9bb694f216349192a1668",
+    "experiments/ear-training-audio/e2e/editor.spec.mjs": "7d99b76869ed1ba440309bef7aafcf8ece7216ca809bfcee3320577d6a562774",
+    "experiments/ear-training-audio/e2e/samples.mjs": "fe009bc80edfb8c003a3843d5b22e967ea0ea23de5edcd3934afa8783e2432bb",
+    "experiments/ear-training-audio/editor/app.mjs": "7e362b344a746734d7eff5e32cf4c80eb0718e797ad43912faffe39d589ad6d4",
+    "experiments/ear-training-audio/editor/index.html": "a8a5578d52af2e78ce7cc78b9c235042a4cdc91411cde0dc9158a318ce7a5d41",
+    "experiments/ear-training-audio/editor/model.mjs": "b12739b39d07c184ec5d212588a73fbf843273fe075bfdb7989027d11d985f62",
+    "experiments/ear-training-audio/editor/style.css": "fbc0a16750f7b30e6accfd530f575ac1a141493c753745d8dc3d22824dcdcb2c",
+    "experiments/ear-training-audio/package-lock.json": "a6e5d8e56cb1d9a5d7b31eb4cafb29dbaedaffc0838853318b25785a61447650",
+    "experiments/ear-training-audio/src/app.mjs": "35beb47635b49fd59799bb3a56b18a9c1ba5afcdcbd164aaa23124df2b4f5dd2",
+    "experiments/ear-training-audio/src/model.mjs": "3382b4dcd39b9eb39708158eb68c5a39368dadce11667a63f966ea39d8312684",
+    "experiments/ear-training-audio/src/piano.mjs": "ef887092aeaa681b49e03c685799c90e5fa0422ef8d6bc50e1c2463606bfa318",
+    "experiments/ear-training-audio/src/transport.mjs": "ec5fd14edd8b4ce259704bbcb375b01c4ef3acd25a1095235d5ed587f3349640",
+    "experiments/ear-training-audio/test/editor.test.mjs": "8b2a715929ec319de37be2939d66d80ff80c59fe1a68cff78a58335cc97ae6b2",
+    "experiments/ear-training-audio/test/server.test.mjs": "30abda71851ef32fc54797534d0a9fbdf577753aed4d0d566fabef850b858d02",
+    "experiments/ear-training-audio/tools/build.mjs": "02786f3207e9080dd20f934134b0ef75d10d825683cb1f8d1d1e51c9175bcde7",
+    "experiments/ear-training-audio/tools/serve.mjs": "161b418998610187377886802f886d467a9c5f298c860c737e7b3625cf6a55ef",
+    "test/notation-edition.test.js": "60e0789f8f81aeceb5dc3a3d29ff4b4524e651980053447f5d4cd272aab8652e"
+  }
+}

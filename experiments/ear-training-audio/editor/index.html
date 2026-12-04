@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mobile note editor prototype</title><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="/notation/score-renderer.css">
+<main><h1>Mobile note editor prototype</h1><p>Throwaway G-major example. Tap a note or its number, then use the controls below. Edits are silent; only Check plays your answer. No attempts are saved.</p>
+<div class="row"><label>Exercise <select id="kind"><option value="transcription">Transcription</option><option value="correction">Accidental correction</option></select></label><button id="new">New example</button></div>
+<div id="score"></div><div id="positions" class="positions" role="group" aria-label="Select a note"></div>
+<p id="selection" aria-live="polite"></p><fieldset id="pitch-controls"><legend>Pitch</legend><div id="letters" class="letters"></div><div class="row"><button id="down">Octave down</button><button id="up">Octave up</button></div></fieldset>
+<fieldset id="accidentals"><legend>Accidental</legend><div class="accidentals"><button data-accidental="-1">Flat ♭</button><button data-accidental="0">Natural ♮</button><button data-accidental="1">Sharp ♯</button><button data-accidental="key">Follow key signature</button></div></fieldset>
+<p>Natural cancels the signature. Follow key signature restores it, adding a sign if an earlier note requires one. Accidentals carry to later notes of the same letter and octave.</p>
+<label>Tempo <input id="tempo" type="range" min="60" max="160" value="96"> <output id="bpm">96</output> BPM</label>
+<div class="row"><button id="original">Replay original + I–V–I</button><button id="check">Check answer</button><button id="stop">Stop</button></div>
+<p id="grade" aria-live="polite"></p><p id="status" role="status">stopped</p><p id="loading"></p>
+<button id="report">Show safe editor report</button><pre id="report-output"></pre><p><a href="./README.md">Prototype scope and phone checklist</a> · <a href="../notices/README.md">Player provenance</a></p></main>
+<script type="module" src="./app.mjs"></script></html>

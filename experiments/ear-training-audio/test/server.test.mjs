@@ -15,6 +15,7 @@ test('missing browser assets return 404 without crashing subsequent refreshes', 
   await mkdir(join(root, '.build/site/ear-training-spike'), { recursive: true });
   await cp(new URL('../tools/serve.mjs', import.meta.url), join(root, 'tools/serve.mjs'));
   await writeFile(join(root, '.build/site/ear-training-spike/index.html'), '<h1>Playback spike</h1>');
+  await writeFile(join(root, '.build/site/ear-training-spike/renderer.js'), 'export const rendered = true;');
 
   const reservation = createServer().listen(0, '127.0.0.1');
   await once(reservation, 'listening');
@@ -46,6 +47,9 @@ test('missing browser assets return 404 without crashing subsequent refreshes', 
   assert.equal(page.status, 200);
   assert.equal(page.type, 'text/html');
   assert.match(page.body, /Playback spike/);
+  const module = await request('/ear-training-spike/renderer.js');
+  assert.equal(module.status, 200);
+  assert.equal(module.type, 'text/javascript');
   for (const missing of ['/favicon.ico', '/ear-training-spike/missing.mjs', '/ear-training-spike/missing/']) {
     assert.equal((await request(missing)).status, 404);
     assert.deepEqual(await request('/ear-training-spike/'), page);

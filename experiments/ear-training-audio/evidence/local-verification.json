@@ -337,5 +337,7 @@
         "flaky": 0
       }
     }
-  }
+  },
+  "sourceHashesRevision": "c10257e1aa35a347c524d76214e680a0c70f165c",
+  "historicalScope": "Accepted PR123 baseline capture. Later editor integration refactors shared modules; these recorded source hashes refer to this immutable baseline revision, not the current working tree. Current editor checks are recorded separately in editor/evidence.json."
 }

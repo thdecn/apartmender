@@ -3,5 +3,5 @@
 export const publicScorePilot = Object.freeze({
   enabled: true,
   slug: 'bach-bwv-779-invention-no-8',
-  version: 'sha256:e4ddca7dc9f53806e46fc16f6c9327e3e37434229869c1a10985b22bd1edf92a',
+  version: 'sha256:43e68fe491a0a8908cecc2b40763cd9ed9a02d7d74c5bc138097e4fb8a96dd9b',
 });

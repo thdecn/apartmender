@@ -13,8 +13,16 @@ const app = new URL('ear-training-spike/', output);
 await mkdir(new URL('notices/', app), { recursive: true });
 await cp(vendor, new URL('vendor/verovio/', output), { recursive: true });
 for (const name of ['index.html', 'style.css']) await cp(new URL('src/' + name, root), new URL(name, app));
-await build({ absWorkingDir: new URL('.', root).pathname, entryPoints: ['src/app.mjs'], outfile: new URL('app.mjs', app).pathname,
-  bundle: true, format: 'esm', platform: 'browser', target: ['safari16', 'chrome110'], external: ['/vendor/*'], legalComments: 'inline' });
+for (const entry of ['src', 'editor']) {
+  const destination = entry === 'src' ? app : new URL('editor/', app);
+  await mkdir(destination, { recursive: true });
+  if (entry === 'editor') for (const name of ['index.html', 'style.css', 'README.md']) await cp(new URL(`editor/${name}`, root), new URL(name, destination));
+  await build({ absWorkingDir: new URL('.', root).pathname, entryPoints: [`${entry}/app.mjs`], outfile: new URL('app.mjs', destination).pathname,
+    bundle: true, format: 'esm', platform: 'browser', target: ['safari16', 'chrome110'], external: ['/vendor/*', '/notation/*'], legalComments: 'inline' });
+}
+await mkdir(new URL('notation/', output));
+for (const name of ['score-renderer.js', 'score-renderer.css', 'score-preview.js'])
+  await cp(new URL(`../../../docs/notation/${name}`, import.meta.url), new URL(`notation/${name}`, output));
 await cp(new URL('README.md', root), new URL('notices/README.md', app));
 await cp(new URL('node_modules/smplr/README.md', root), new URL('notices/smplr-README.md', app));
 await cp(new URL('node_modules/smplr/package.json', root), new URL('notices/smplr-package.json', app));

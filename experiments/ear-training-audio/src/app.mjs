@@ -1,25 +1,12 @@
-import { SplendidGrandPiano, SampleLoader } from 'smplr';
+import { createPiano } from './piano.mjs';
 import { example, musicXML } from './model.mjs';
 import { createTransport } from './transport.mjs';
 const $ = id => document.getElementById(id);
-const samples = 'https://raw.githubusercontent.com/smpldsnds/sfzinstruments-splendid-grand-piano/009793ebf849aee57f9a213aeaf8f2d1e2178f4f/samples';
 let seed = 0, exercise = example(), submitted = null, renderer = null, rendering = 0;
 const observations = [];
 const transport = createTransport({
   createContext: () => new AudioContext(),
-  createPiano: context => {
-    const source = SampleLoader(context);
-    const loader = { async load(preset, options) {
-      const expected = new Set(preset.groups.flatMap(group => group.regions.map(region => region.sample)));
-      const buffers = await source.load(preset, options);
-      // smplr.ready/progress include failed attempts; require actual buffers.
-      if (!expected.size || buffers.size !== expected.size) throw Error('Piano samples unavailable; restore network and tap again');
-      return buffers;
-    } };
-    return SplendidGrandPiano(context, { loader, baseUrl: samples, formats: ['m4a', 'ogg'], volume: 75, decayTime: .03,
-    notesToLoad: { notes: [43, 47, 48, 50, 52, 55, ...Array.from({ length: 13 }, (_, i) => 60 + i)], velocityRange: [80, 80], fallback: 'none' },
-    onLoadProgress: state => { $('loading').textContent = `Samples checked ${state.loaded}/${state.total}`; } });
-  },
+  createPiano: context => createPiano(context, { onLoadProgress: state => { $('loading').textContent = `Samples checked ${state.loaded}/${state.total}`; } }),
   onState: state => { observations.push(state); $('status').textContent = state.phase === 'error' ? state.message : state.phase; },
 });
 async function render() {

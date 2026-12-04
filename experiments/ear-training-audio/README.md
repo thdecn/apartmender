@@ -1,8 +1,16 @@
 # Phone piano playback spike — sludge-ri6.2 / Apartmender111
 
-Preparation only. **Owner reports expected behavior during guided testing;
-exact phone/OS/browser, safe report and final acceptance remain pending.**
+PR123's bounded playback findings are accepted/incorporated on4December, with
+owner-reconfirmed iPhone14Pro/iOS26.6.1/Safari26.6.1. The exported safe report and
+separate post-fix owner refresh observation were not supplied; those limits remain
+recorded in issue111. This is not broad phone/browser certification.
 This local-only page is not linked or published as a production Ear Training feature.
+
+The next [mobile editor prototype](editor/README.md), at
+`/ear-training-spike/editor/`, is a separate .3/#112 acceptance gate. The original
+page retains its numeric controls, sample subset and default C-major cadence.
+Its historical local-verification source hashes refer to the accepted PR123
+revision, while the editor's separate evidence records current shared-module checks.
 
 ## Run
 
@@ -55,7 +63,7 @@ Potential reuse: normalized event/snapshot and cancellation seams plus findings
 about sample loading and gesture startup. UI, C-major fixtures and numeric edit
 controls are throwaway; .3/.4 and later children retain their accepted scopes.
 
-## Actual phone checklist (pending)
+## Phone reproduction checklist
 
 Record physical model, OS/build, browser/version, date, exact source revision and
 connection. On the first cold Replay, verify audible piano after the cadence and
@@ -70,8 +78,9 @@ load, then restore network and retry. A computer/emulator success is not phone
 or musical-quality approval. Return the safe report plus actual heard/observed
 results, original/corrected-answer distinction and remaining limitations.
 
-This Bead/issue stays OPEN until actual phone evidence, owner approval and
-incorporation. .3/.4 and production children stay behind their dependency gates.
+The owner accepted the bounded .2 findings after the phone report and PR123
+incorporation. The separate .3 editor, .4 generation and production children
+retain their own acceptance/dependency gates.
 
 ## Retained local findings
 
