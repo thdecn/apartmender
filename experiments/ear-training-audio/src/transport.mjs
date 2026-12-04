@@ -1,12 +1,12 @@
 import { plan } from './model.mjs';
 
 // Own one reusable instrument; invalidate asynchronous work before every action.
-export function createTransport({ createContext, createPiano, onState = () => {} }) {
+export function createTransport({ createContext, createPiano, onState = () => {}, cadenceTonic = 48 }) {
   let context = null, piano = null, ready = null, epoch = 0, disposed = false, wanted = false;
   function stop() { if (disposed) return; wanted = false; epoch++; piano?.stop(); onState({ phase: 'stopped' }); }
   async function play(pitches, bpm, cadence) {
     if (disposed) return false;
-    const notes = plan([...pitches], bpm, cadence); // immutable Check/original snapshot before any await
+    const notes = plan([...pitches], bpm, cadence, cadenceTonic); // immutable snapshot before any await
     stop(); wanted = true; const current = epoch;
     try {
       if (!context) { context = createContext(); piano = createPiano(context); ready = piano.ready; }

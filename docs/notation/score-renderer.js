@@ -60,9 +60,9 @@ function workingCopy(score, card, overrides) {
   return { xml: new XMLSerializer().serializeToString(document), ids, model };
 }
 
-function engrave(toolkit, xml) {
+function engrave(toolkit, xml, options = CARD_ENGRAVING_OPTIONS) {
   check(toolkit.getVersion() === VERSION, 'Unexpected Verovio version');
-  toolkit.setOptions(CARD_ENGRAVING_OPTIONS);
+  toolkit.setOptions(options);
   check(toolkit.loadData(xml), `MusicXML import failed: ${toolkit.getLog()}`);
   check(toolkit.getPageCount() === 1, 'Score card does not fit a single page');
   return { svg: toolkit.renderToSVG(1), mei: new DOMParser().parseFromString(toolkit.getMEI(), 'application/xml') };
@@ -106,8 +106,8 @@ function bindNotes(svg, mei, ids, model, onSelect) {
   } };
 }
 
-// The host imports score-renderer.css once. No fetch, Auth, persistence or route activation.
-export function createScoreRenderer(container, { onSelect = () => {} } = {}) {
+// Shared engraving/selection lifecycle; each public adapter owns its input contract.
+function createInteractiveRenderer(container, prepare, { onSelect = () => {} } = {}) {
   container.classList.add('score-renderer');
   const status = document.createElement('p'), viewport = document.createElement('div');
   status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
@@ -121,7 +121,8 @@ export function createScoreRenderer(container, { onSelect = () => {} } = {}) {
   }
   return {
     select,
-    async render({ score, card, overrides = {}, selectedNoteId, signal } = {}) {
+    async render(input = {}) {
+      const { selectedNoteId, signal } = input;
       const request = ++generation, selectionRevisionAtStart = selectionRevision;
       const stale = () => destroyed || request !== generation;
       let stage, toolkit;
@@ -133,12 +134,12 @@ export function createScoreRenderer(container, { onSelect = () => {} } = {}) {
       try {
         if (destroyed) return { outcome: 'cancelled' };
         container.setAttribute('aria-busy', 'true'); status.textContent = 'Rendering score…';
-        const working = workingCopy(score, card, overrides);
+        const working = prepare(input);
         check(selectedNoteId == null || working.ids.includes(selectedNoteId), 'Selected note is outside this projection');
         const { module, VerovioToolkit } = await engine();
         let ignored = cancelled(); if (ignored) return ignored;
         toolkit = new VerovioToolkit(module);
-        const engraved = engrave(toolkit, working.xml);
+        const engraved = engrave(toolkit, working.xml, working.engraving);
         toolkit.destroy(); toolkit = null;
         stage = document.createElement('div'); stage.className = 'score-staging';
         stage.innerHTML = engraved.svg; container.append(stage);
@@ -150,8 +151,8 @@ export function createScoreRenderer(container, { onSelect = () => {} } = {}) {
         });
         await document.fonts.ready;
         ignored = cancelled(); if (ignored) return ignored;
-        if (card.previewMeasureId) compactPreview(svg);
-        const context = `${card.slug}|${card.editionId}|${card.currentMeasureId}`;
+        if (working.compact) compactPreview(svg);
+        const context = working.context;
         const same = current?.context === context;
         // A selection captured by the host cannot replace a later user action.
         const retainSelection = same && (selectedNoteId === undefined || selectionRevision !== selectionRevisionAtStart);
@@ -178,6 +179,27 @@ export function createScoreRenderer(container, { onSelect = () => {} } = {}) {
       container.replaceChildren(); container.removeAttribute('aria-busy');
     },
   };
+}
+
+// Existing registered-edition/fingering interface is unchanged.
+export function createScoreRenderer(container, options) {
+  return createInteractiveRenderer(container, ({ score, card, overrides = {} }) => ({
+    ...workingCopy(score, card, overrides), compact: !!card.previewMeasureId,
+    context: `${card.slug}|${card.editionId}|${card.currentMeasureId}`,
+  }), options);
+}
+
+// Trusted, generated single-measure input; no registered edition or fingering writes.
+export function createGeneratedMeasureRenderer(container, options) {
+  return createInteractiveRenderer(container, ({ xml, notes, context }) => {
+    check(typeof xml === 'string' && xml.length < 64000 && typeof context === 'string' && context.length > 0, 'Invalid generated score');
+    const document = new DOMParser().parseFromString(xml, 'application/xml');
+    check(!document.querySelector('parsererror') && document.querySelectorAll('measure').length === 1, 'Expected one generated measure');
+    check(Array.isArray(notes) && notes.length === 8 && notes.every(n => n.noteId && n.pitch), 'Expected eight generated notes');
+    const ids = notes.map(n => n.noteId), model = new Map(notes.map(n => [n.noteId, n]));
+    check(model.size === ids.length, 'Duplicate generated note identity');
+    return { xml, ids, model, context, compact: false, engraving: { ...CARD_ENGRAVING_OPTIONS, pageWidth: 1000 } };
+  }, options);
 }
 
 // Full-score presentation for the Teacher host (#64). No Auth or Practice state.

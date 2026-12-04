@@ -222,7 +222,7 @@
     },
     {
       "url": "notation/score-renderer.js",
-      "sha256": "ecb5493e88903e247a826e53503f1139114de1f3e7c7608596d86dca6a18d9a6"
+      "sha256": "20a4397573d1b5b244885e67d50769ae5476dc13e4f8f6b821d988edf313acc2"
     },
     {
       "url": "notation/score-preview.js",

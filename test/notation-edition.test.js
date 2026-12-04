@@ -8,6 +8,7 @@ import { validateCatalogFiles } from '../tools/validate-catalog.mjs';
 import { verifyNotationDescriptor, PILOT_SLUG, PILOT_EDITION } from '../docs/notation/edition-descriptor.js';
 import { generalPracticePieces } from '../docs/piece-catalog.js';
 import { buildAssignmentHome } from '../docs/login/practice/student-home.js';
+import { publicScorePilot } from '../docs/notation/public-score-pilot.js';
 
 const root=fileURLToPath(new URL('../docs/',import.meta.url));
 const readBytes=path=>readFile(resolve(root,path));
@@ -15,6 +16,10 @@ const catalog=JSON.parse(await readBytes('pieces.json')),piece=catalog.find(p=>p
 const descriptor=JSON.parse(await readBytes(piece.notation.descriptor.url));
 const index=JSON.parse(await readBytes(descriptor.manifest.url));
 const runtime=JSON.parse(await readBytes(descriptor.renderer.assetsManifestUrl));
+
+test('enabled public pilot follows the exact complete notation version served by its catalogue',()=>{
+  if(publicScorePilot.enabled){assert.equal(publicScorePilot.slug,piece.id);assert.equal(publicScorePilot.version,piece.notation.version);}
+});
 
 test('one complete notation representation binds all exact public dependencies and preserves six PNG declarations',async()=>{
   const result=await validateNotationFiles(piece,{root});

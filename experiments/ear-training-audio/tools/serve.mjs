@@ -4,7 +4,7 @@ import { resolve, extname, sep } from 'node:path';
 const args = process.argv.slice(2), host = args[args.indexOf('--host') + 1] || '127.0.0.1';
 const root = new URL('../.build/site/', import.meta.url).pathname;
 const port = Number(process.env.EAR_SPIKE_PORT || 8780);
-const types = { '.html': 'text/html', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
 createServer(async (req, res) => {
   const path = new URL(req.url, 'http://localhost').pathname;
   const file = resolve(root, '.' + path, path.endsWith('/') ? 'index.html' : '');

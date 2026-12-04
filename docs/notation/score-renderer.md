@@ -59,6 +59,21 @@ applies when no later selection has been made.
 
 ## Render lifecycle and failures
 
+The generated-measure adapter `createGeneratedMeasureRenderer(container, options)`
+reuses the same engraving, hit binding, selection/focus and request lifecycle.
+Its `render({xml, notes, context, selectedNoteId, signal})` accepts trusted generated
+single-measure MusicXML (under64KB), exactly eight unique `{noteId, pitch}` entries,
+and a nonempty exercise identity in `context`. `pitch` has `step`, `alter`, `octave`.
+Its1000-unit page width enlarges single-measure notation at phone widths.
+It does not register a Piece/index or process fingering overrides. Keep the same
+context across pitch revisions and change it for a new example. The local-only
+[editor prototype](../../experiments/ear-training-audio/editor/README.md) exercises
+this seam; production entry, generation and private configuration remain later
+work. The registered-edition `createScoreRenderer` and Teacher interfaces retain
+their existing contracts. Changes to the shared source require rebuilding the
+complete-version descriptor and aligning the public pilot pin; score/index/PNG
+identities and previously archived cache cohorts are not replaced.
+
 `render()` resolves to `{outcome:'rendered', context, selectedNoteId}`, or one
 of `superseded`, `cancelled`, `error`. Only a newer request/destroy supersedes
 an older result; an active failed load/import/layout reports `error` with its
