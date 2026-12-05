@@ -7,7 +7,9 @@
     "serve": "node tools/serve.mjs",
     "test": "node --test test/*.test.mjs",
     "test:browser": "npm run build && playwright test",
-    "probe:samples": "npm run build && node tools/probe-samples.mjs"
+    "probe:samples": "npm run build && node tools/probe-samples.mjs",
+    "probe:melodies": "npm run build && node tools/probe-samples.mjs --review-melodies",
+    "review:pack": "node tools/review-pack.mjs"
   },
   "dependencies": {
     "smplr": "1.3.0"

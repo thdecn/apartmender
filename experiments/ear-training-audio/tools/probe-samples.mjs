@@ -5,11 +5,13 @@ import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 const base = 'https://raw.githubusercontent.com/smpldsnds/sfzinstruments-splendid-grand-piano/009793ebf849aee57f9a213aeaf8f2d1e2178f4f/samples/';
-const wanted = [43, 47, 48, 50, 52, 55, ...Array.from({ length: 13 }, (_, i) => 60 + i)];
+const reviewing = process.argv[2] === '--review-melodies';
+if (process.argv.length > 3 || (process.argv.length === 3 && !reviewing)) throw Error('Expected optional --review-melodies');
+const wanted = reviewing ? Array.from({ length: 50 }, (_, i) => 35 + i) : [43, 47, 48, 50, 52, 55, ...Array.from({ length: 13 }, (_, i) => 60 + i)];
 const preset = pianoToPreset({ baseUrl: base, formats: ['m4a'], detune: 0, decayTime: .03 });
 const names = [...new Set(preset.groups.filter(g => g.velRange[0] <= 80 && g.velRange[1] >= 80)
   .flatMap(g => g.regions.filter(r => wanted.some(n => n >= r.keyRange[0] && n <= r.keyRange[1])).map(r => r.sample)))];
-const cache = new URL('../.build/sample-probe/', import.meta.url); await mkdir(cache, { recursive: true });
+const cache = new URL(`../.build/sample-probe${reviewing ? '-melodies' : ''}/`, import.meta.url); await mkdir(cache, { recursive: true });
 const files = [], buffers = new Map();
 for (const name of names) {
   const url = new URL(encodeURIComponent(name) + '.m4a', base).href;
@@ -19,7 +21,7 @@ for (const name of names) {
   const file = encodeURIComponent(name) + '.m4a'; await writeFile(new URL(file, cache), data);
   files.push({ url, file, bytes: data.length, sha256: createHash('sha256').update(data).digest('hex') });
 }
-const port = '8793';
+const port = process.env.EAR_SAMPLE_PROBE_PORT || '8793';
 const server = spawn(process.execPath, ['tools/serve.mjs'], { env: { ...process.env, EAR_SPIKE_PORT: port }, stdio: ['ignore', 'pipe', 'pipe'] });
 const results = [];
 try {
@@ -41,7 +43,7 @@ try {
         const data = buffers.get(route.request().url());
         return route.fulfill({ status: data ? 200 : 404, contentType: 'audio/mp4', body: data || '', headers: { 'Access-Control-Allow-Origin': '*' } });
       });
-      await page.goto(`http://127.0.0.1:${port}/ear-training-spike/`);
+      await page.goto(`http://127.0.0.1:${port}/ear-training-spike/${reviewing ? 'editor/?review=melodies' : ''}`);
       await page.getByRole('button', { name: 'Replay original + I–V–I' }).click();
       await page.waitForFunction(() => document.getElementById('status').textContent === 'scheduled');
       const decoded = await page.evaluate(() => decodedSamples);
