@@ -7,14 +7,16 @@ export function example(seed = 0, kind = 'transcription') {
   return { kind, canonical, answer };
 }
 export function events(pitches) {
-  if (pitches.length !== 8 || pitches.some(n => !Number.isInteger(n) || n < 36 || n > 96)) throw Error('Expected eight C2–C7 MIDI pitches');
+  if (pitches.length !== 8 || pitches.some(n => !Number.isInteger(n) || n < 24 || n > 108)) throw Error('Expected eight C1–C8 MIDI pitches');
   return Object.freeze(pitches.map((midi, i) => Object.freeze({ midi, beat: i / 2, beats: .5 })));
 }
-export function plan(pitches, bpm, cadence, cadenceTonic = 48) {
+export function plan(pitches, bpm, cadence, cadenceTonic = 48, cadenceMode = 'major') {
   if (!Number.isFinite(bpm) || bpm < 60 || bpm > 160) throw Error('Tempo must be 60–160');
-  if (!Number.isInteger(cadenceTonic) || cadenceTonic < 36 || cadenceTonic > 72) throw Error('Invalid major cadence tonic');
+  if (!Number.isInteger(cadenceTonic) || cadenceTonic < 36 || cadenceTonic > 72) throw Error('Invalid cadence tonic');
+  if (!['major', 'minor'].includes(cadenceMode)) throw Error('Invalid cadence mode');
   const melody = events(pitches).map(n => ({ ...n, beat: n.beat + (cadence ? 3 : 0) }));
-  const chords = cadence ? [[48, 52, 55], [43, 47, 50], [48, 52, 55]].flatMap((chord, i) =>
+  const third = cadenceMode === 'minor' ? 51 : 52;
+  const chords = cadence ? [[48, third, 55], [43, 47, 50], [48, third, 55]].flatMap((chord, i) =>
     chord.map(midi => ({ midi: midi + cadenceTonic - 48, beat: i, beats: .8 }))) : [];
   return Object.freeze([...chords, ...melody].map(n => Object.freeze({ note: n.midi, offset: n.beat * 60 / bpm, duration: n.beats * 60 / bpm, velocity: 80 })));
 }

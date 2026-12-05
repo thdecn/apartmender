@@ -12,6 +12,12 @@ page retains its numeric controls, sample subset and default C-major cadence.
 Its historical local-verification source hashes refer to the accepted PR123
 revision, while the editor's separate evidence records current shared-module checks.
 
+PR124's bounded editor/layout findings were accepted/incorporated on4December.
+The next [seeded melody review](melody/README.md), at
+`/ear-training-spike/editor/?review=melodies`, keeps actual musical-quality
+approval separate. Historical editor evidence hashes stay pinned to PR124;
+current generation checks and raw-sample findings live with that new review.
+
 ## Run
 
 From this directory: `npm ci --ignore-scripts`, `npm run build`, `npm run serve`.

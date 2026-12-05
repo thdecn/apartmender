@@ -180,5 +180,7 @@
     "experiments/ear-training-audio/tools/build.mjs": "02786f3207e9080dd20f934134b0ef75d10d825683cb1f8d1d1e51c9175bcde7",
     "experiments/ear-training-audio/tools/serve.mjs": "161b418998610187377886802f886d467a9c5f298c860c737e7b3625cf6a55ef",
     "test/notation-edition.test.js": "60e0789f8f81aeceb5dc3a3d29ff4b4524e651980053447f5d4cd272aab8652e"
-  }
+  },
+  "sourceHashesRevision": "adbbd85b687223aa0529921e6cc59518445c10b2",
+  "historicalScope": "Accepted PR124 editor baseline capture. Subsequent melody-review integration extends shared prototype modules; these hashes refer to the immutable baseline commit. Current melody checks are retained separately in melody/evidence.json."
 }
