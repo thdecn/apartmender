@@ -1,8 +1,16 @@
 # Seeded melody-quality review — sludge-ri6.4 / Apartmender113
 
-Bounded generation experiment. **Owner musical-quality approval is PENDING.**
-The accepted .2 audio and .3 touch/layout findings do not approve these melodies.
+Bounded generation experiment. **The owner provisionally accepts the current
+mechanically valid melodies and waives the up-front listening gate (5 December).**
+No completed listening audit or validated musical-quality result is claimed.
 No production Home entry, Student configuration, saved attempts or audio files.
+
+Future [post-correct-answer melody-quality feedback](https://github.com/thdecn/apartmender/issues/126)
+is tracked separately as `sludge-0xr`: offer a rating after a correct submission
+and store feedback through separately scoped Sludge support. Rating scale,
+payload, identity/privacy and retention still need design. This epic adds no
+rating UI or database feedback writes. Its current no-attempt/history persistence
+boundary and all mechanical generation/grading checks remain in force.
 
 ## Reproduce and inspect
 
@@ -30,7 +38,7 @@ Each corpus specimen pins both seed and context: reproduce it with
 `generate(specimen.seed, specimen)`. A bare seed instead chooses its own random
 key/clef/type/form and is a different generation request.
 
-## Proposed generation rules (not owner-approved numerical requirements)
+## Proposed generation rules (provisionally accepted baseline)
 
 Unsigned32 seeds drive an LCG; default generation samples uniformly from ten
 keys and two clefs. Opening degree is tonic/third/fifth/upper tonic, with the
@@ -62,9 +70,14 @@ that author corpus is separate from wrong-note-only learner feedback.
 The natural/raised distinction and minor-tonic/major-dominant cadence follow
 [Open Music Theory's minor-triad explanation](https://viva.pressbooks.pub/openmusictheory/chapter/triads/).
 The concrete weights, phrase filter and inflections are our proposed experiment,
-not quotations or standards from that source. Musical plausibility awaits ears.
+not quotations or standards from that source. The owner accepts them provisionally
+for this epic without claiming their musical quality was independently assessed.
 
-## Owner review needed
+## Optional listening review
+
+The owner replaced this mandatory listening review with provisional acceptance.
+The protocol below remains available for diagnostics; completing all60 examples
+is not a current merge/closure requirement. Future feedback is outside this epic.
 
 Listen through the corpus across all ten keys, treble/bass and minor forms.
 For each sample or group, retain its ID/seed and say whether tonal center,
@@ -107,7 +120,9 @@ device memory. The old14-sample probe remains historical. Current proof is in
 ignored. A first browser attempt hit a test-fixture timeout; the corrected
 visibility assertion passes in final runs and that earlier result is retained.
 
-Keep .4/#113 OPEN until actual owner musical findings/decisions and incorporation.
+The corpus's PENDING quality field records its pre-decision generation snapshot;
+current owner policy is recorded here, in evidence.json, issue113 and Beads.
+Keep .4/#113 OPEN until fresh review of this handoff revision and incorporation.
 Production models/UI, public/Student entry, backend configuration and operator
 rollout remain separate gated children. Rhythm dictation, adaptive learning,
 full-piece playback and saved learning history remain deferred.

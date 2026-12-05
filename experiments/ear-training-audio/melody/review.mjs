@@ -17,7 +17,7 @@ export function prepareReview() {
   next.onclick = () => { select.selectedIndex = (select.selectedIndex + 1) % cases.length; select.onchange(); };
   return { create() {
     const c = current(), x = generate(c.seed, c); document.getElementById('kind').value = c.kind;
-    description.textContent = `${c.id} · seed${c.seed} · ${x.keyLabel} · ${x.clef} · ${x.minorForm ?? 'major context'}. Musical quality awaits owner review.`;
+    description.textContent = `${c.id} · seed${c.seed} · ${x.keyLabel} · ${x.clef} · ${x.minorForm ?? 'major context'}. Current baseline provisionally accepted; listening is optional.`;
     return x;
-  }, report: () => ({ ...current(), musicalQuality: 'NOT PROVIDED: owner must report verdict separately' }) };
+  }, report: () => ({ ...current(), musicalQuality: 'Not separately assessed; owner waived the listening gate on 5 December 2026' }) };
 }

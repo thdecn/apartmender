@@ -11,4 +11,4 @@ const bytes = '{"packVersion":1,"generator":"sludge-ri6.4-v1","ownerMusicalQuali
 const path = new URL('../melody/review-pack.json', import.meta.url);
 if (process.argv[2] === '--write' && process.argv.length === 3) await writeFile(path, bytes);
 else if (process.argv.length !== 2 || await readFile(path, 'utf8') !== bytes) throw Error('Review pack drift; regenerate explicitly with --write');
-console.log(`Verified${examples.length} deterministic musical-review examples; owner musical quality PENDING`);
+console.log(`Verified ${examples.length} deterministic examples; see melody/README.md for current owner acceptance policy`);

@@ -601,13 +601,20 @@
     "physicalPhoneAudio": "NOT RUN; desktop native decode is not heard phone output"
   },
   "manual": {
-    "ownerMusicalQuality": "PENDING",
-    "ownerGenerationHeuristicApproval": "PENDING",
-    "actualNewPhoneListening": "NOT RUN",
+    "ownerMusicalQuality": "Not separately assessed; owner waived up-front listening gate",
+    "ownerGenerationHeuristicApproval": "Provisionally accepted for current epic by explicit owner decision5December2026",
+    "actualNewPhoneListening": "NOT RUN; no fabricated listening results",
     "device": null,
     "os": null,
     "browser": null,
-    "note": "Accepted .2/.3 phone evidence is a prerequisite, not a new melody-quality review."
+    "note": "Accepted .2/.3 phone evidence is a prerequisite, not a new melody-quality review.",
+    "ownerDecision": {
+      "date": "2026-12-05",
+      "statement": "Rather than evaluate these now, offer a quality rating after a correct answer and store database feedback in a future improvement; assume melodies okay for now.",
+      "futureBead": "sludge-0xr",
+      "futureIssue": "https://github.com/thdecn/apartmender/issues/126",
+      "currentScope": "Mechanical checks and ephemeral exercises retained; no ratings/database feedback implementation in this epic"
+    }
   },
   "visualInspection": {
     "kind": "390px desktop Chromium emulation",
@@ -619,9 +626,9 @@
   },
   "sourceHashes": {
     "melody/generate.mjs": "b693451e7c424aa6519c30ac1e3e7cd9a08ce3944e2640303f58245056aaab2c",
-    "melody/review.mjs": "1179cb94bc3fce54b91425c346c6fae2ab9c8b7f592d3a8019b63436a9f6a60f",
+    "melody/review.mjs": "b5f2000317d1a56a55d22584fa61b4843fce97717ae9ef91f1301c102bfa1b0f",
     "melody/review-pack.json": "4d78d370477802356ccb65dd90f6766eb59eca0a1cb62e4e8860d1889d3bb53f",
-    "melody/README.md": "927ce9d163561e6e4772f464185f2494a6b0f59bb978ad70c9813c5b7628c62c",
+    "melody/README.md": "71240a3b3d2aa49d333dd9f12af2c0b622de34f88694b7f7019c130496fe0f24",
     "editor/model.mjs": "77a641871d768f983c3f8bc82dc134fc95f3a820f7552918e8f5d559fbf70fab",
     "editor/app.mjs": "0f20fc49b9c5e75ff3c82089a8f2ee8f7ec6709458bbc19ff807ae620d2976c9",
     "src/model.mjs": "0bcd346bf283b4ea3abc835264e541991cd1a770f468efd6b5240c8a86f91293",
@@ -629,7 +636,7 @@
     "src/piano.mjs": "ef887092aeaa681b49e03c685799c90e5fa0422ef8d6bc50e1c2463606bfa318",
     "tools/build.mjs": "596e309daea6d65bb3f425ac9deab704a402cc28f210631e9c34080455b89f2b",
     "tools/probe-samples.mjs": "dc9291393684b094d5a0bce065ae2641fa791b7f0516495c5802ba510395b3a8",
-    "tools/review-pack.mjs": "97b3bcdb06f4f5e206504bc152d3efa9a8aa5b2679b3bbd33115215fbd189cb3",
+    "tools/review-pack.mjs": "f49f143ba28146bc2106d3872d56ab2f9d61142798f855bb7f4659e01f61a9b8",
     "package.json": "c7f9766759f859e7baf08064fabda997b69a1dbbb5f1f278c00d498acea98bba",
     "package-lock.json": "a6e5d8e56cb1d9a5d7b31eb4cafb29dbaedaffc0838853318b25785a61447650",
     "test/melody.test.mjs": "cc0371791e3f145c58fbb148418a39ccdb6432ef42baa55b9251a863c9ea1fc7",
