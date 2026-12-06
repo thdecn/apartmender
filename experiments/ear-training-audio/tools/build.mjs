@@ -23,6 +23,9 @@ for (const entry of ['src', 'editor']) {
 await mkdir(new URL('notation/', output));
 for (const name of ['score-renderer.js', 'score-renderer.css', 'score-preview.js'])
   await cp(new URL(`../../../docs/notation/${name}`, import.meta.url), new URL(`notation/${name}`, output));
+await mkdir(new URL('melody/', app));
+for (const name of ['README.md', 'review-pack.json', 'generate.mjs']) await cp(new URL(`melody/${name}`, root), new URL(`melody/${name}`, app));
+await cp(new URL('editor/model.mjs', root), new URL('editor/model.mjs', app));
 await cp(new URL('README.md', root), new URL('notices/README.md', app));
 await cp(new URL('node_modules/smplr/README.md', root), new URL('notices/smplr-README.md', app));
 await cp(new URL('node_modules/smplr/package.json', root), new URL('notices/smplr-package.json', app));
