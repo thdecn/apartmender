@@ -1,5 +1,9 @@
 # Apartmender
 
+The [Ear Training MVP requirements and spike decisions](docs/ear-training-mvp.md)
+retain the agreed generated-exercise scope for epic `sludge-ri6`. The accepted
+audio/editor/generator experiments do not yet enable a production entry.
+
 The [Warm Up MVP specification](docs/focused-practice-mvp.md) and
 [asset incorporation report](docs/warm-up-asset-incorporation.md) describe the
 dependency-gated feature in epic `sludge-5l8`. Retained Mozart/Chopin source
