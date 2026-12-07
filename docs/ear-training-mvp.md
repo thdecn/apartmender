@@ -175,6 +175,9 @@ Derive MusicXML and playback events from the same model, rather than recovering
 canonical answers from edited notation. MIDI conversion was a candidate, not a
 requirement: the accepted spike schedules normalized events directly.
 
+The [pure exercise model](ear-training/exercise-model.md) retains the production
+data/answer boundary for #115; it does not activate a player, generator or entry.
+
 The accepted piano path uses `smplr` 1.3.0 and commit-pinned Splendid Grand Piano
 samples. Preserve [source pins, licenses, notices and loader limitations](../experiments/ear-training-audio/README.md#candidate-decision-and-provenance).
 Verovio 6.3.0 modules, source, fonts and notices remain together under the existing
