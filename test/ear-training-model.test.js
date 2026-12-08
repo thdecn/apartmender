@@ -10,6 +10,21 @@ function fixture(kind = 'correction', options = {}) {
 }
 const answer = (steps, octave = 4) => steps.map((step, i) => ({ noteId: `n${i}`, step, octave, accidental: null }));
 
+test('opening references inherit their signature unless genuinely chromatic, without changing any sounding answer', () => {
+  for (const [fifths, step, alter, glyph] of [[1, 'G', 0, null], [2, 'F', 1, null],
+    [-2, 'B', -1, null], [0, 'C', 1, 'sharp'], [-2, 'B', 0, 'natural']]) {
+    const spec = fixture('transcription', { key: key(fifths) });
+    spec.notes[0] = { noteId: 'n0', step, alter, octave: 4 };
+    const exercise = createExercise(spec), resolved = resolveNotes(exercise.answer, exercise.key);
+    assert.equal(resolved[0].glyph, glyph);
+    assert.equal((displayMusicXML(exercise).match(/<accidental>/g) || []).length, glyph ? 1 : 0);
+    assert.ok(resolved.every(n => n.midi === exercise.canonical[0].midi));
+    assert.equal(exercise.editableNoteIds.includes('n0'), false);
+    assert.equal(editAnswer(exercise, 'n0', 'accidental', 0), exercise);
+    assert.equal(submitAnswer(exercise).wrongNoteIds.includes('n0'), false);
+  }
+});
+
 test('key signatures and explicit natural/reset resolve their sounding pitches, with carry per letter and octave', () => {
   for (const fifths of [-2, -1, 0, 1, 2]) {
     const notes = resolveNotes(answer(['B', 'E', 'F', 'C']), key(fifths));
