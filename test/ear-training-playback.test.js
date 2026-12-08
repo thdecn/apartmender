@@ -8,13 +8,13 @@ const deferred = () => {
   const promise = new Promise((a, b) => { resolve = a; reject = b; });
   return { promise, resolve, reject };
 };
-function fixture(readiness = []) {
+function fixture(readiness = [], resumes = []) {
   const states = [], sessions = [];
   const transport = createTransport({
     createContext() {
       const active = { notes: [], stops: 0, closed: 0, disposed: false, resumes: 0 };
       active.context = { currentTime: 10, state: 'running',
-        resume: async () => { active.resumes++; }, close: async () => { active.closed++; } };
+        resume: async () => { active.resumes++; await resumes.shift(); }, close: async () => { active.closed++; } };
       sessions.push(active);
       return active.context;
     },
@@ -102,15 +102,14 @@ test('failed sample loading after Stop cleans up and the first retry gets a fres
   assert.equal(f.sessions.length, 2); f.transport.dispose();
 });
 
-test('a late rejection from a disposed session cannot close a new session', async () => {
-  const resume = deferred(), f = fixture();
-  const first = f.transport.play(events());
-  f.sessions[0].context.resume = () => resume.promise;
+test('a superseded resume rejection cannot release the shared session after a newer play succeeds', async () => {
+  const resume = deferred(), f = fixture([], [resume.promise, Promise.resolve()]);
   const stale = f.transport.play(events());
-  // Fail the newer request first, then start a replacement instrument.
-  resume.reject(Error('suspended')); assert.equal(await stale, false); await first;
   assert.equal(await f.transport.play(events()), true);
-  assert.equal(f.sessions[1].closed, 0); assert.equal(f.sessions[1].notes.length, 8);
+  resume.reject(Error('superseded resume failed')); assert.equal(await stale, false);
+  assert.equal(f.sessions[0].closed, 0); assert.equal(f.sessions[0].disposed, false);
+  assert.equal(f.sessions[0].notes.length, 8);
+  assert.equal(f.states.at(-1).phase, 'scheduled');
   f.transport.dispose();
 });
 

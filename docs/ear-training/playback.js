@@ -58,11 +58,19 @@ export function createTransport({ createContext, createPiano, onState = () => {}
         active = { context: createContext(), piano: null };
         active.piano = createPiano(active.context);
         session = active;
+        const loading = active;
+        active.ready = Promise.resolve(active.piano.ready).then(() => true, error => {
+          loading.loadError = error;
+          // A shared load failure invalidates this instrument even after Stop.
+          if (session === loading) { session = null; release(loading); }
+          return false;
+        });
       } else active = session;
       // Start resume in the gesture's call stack, before waiting for sample loading.
       const resumed = active.context.resume();
       onState({ phase: 'loading' });
-      await Promise.all([resumed, active.piano.ready]);
+      const [, loaded] = await Promise.all([resumed, active.ready]);
+      if (!loaded) throw active.loadError;
       if (disposed || current !== epoch) return false;
       if (active.context.state !== 'running') throw Error('Audio is suspended; tap again');
       const start = active.context.currentTime + .08;
@@ -71,7 +79,7 @@ export function createTransport({ createContext, createPiano, onState = () => {}
       onState({ phase: 'scheduled', count: notes.length });
       return true;
     } catch (error) {
-      if (active && (session === active || !active.piano)) {
+      if (active && ((session === active && current === epoch) || !active.piano)) {
         if (session === active) session = null;
         release(active);
       }
