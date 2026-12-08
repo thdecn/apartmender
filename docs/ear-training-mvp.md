@@ -190,6 +190,9 @@ throwaway diagnostics, not the production exercise interface or generator.
 
 ### Generator baseline and evidence limits
 
+The [seeded transcription generator](ear-training/transcription-generator.md)
+integrates the accepted melodic baseline for #117 without adding a live entry.
+
 The [generator findings](../experiments/ear-training-audio/melody/README.md)
 retain the deterministic 60-case seed-plus-context corpus, generation weights,
 256-attempt bound, register/span/interval/recovery filters, natural/raised minor
