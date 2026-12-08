@@ -1,0 +1,34 @@
+name: Build Ear Training player artifact
+on:
+  pull_request:
+    paths: ['docs/ear-training/**', 'tools/ear-training/**', 'test/ear-training-*.test.js', '.github/workflows/ear-training-build.yml']
+  push:
+    branches: [main]
+    paths: ['docs/ear-training/**', 'tools/ear-training/**', 'test/ear-training-*.test.js', '.github/workflows/ear-training-build.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: tools/ear-training/package-lock.json
+      - run: npm ci --ignore-scripts --prefix tools/ear-training
+      - run: node --test test/ear-training-*.test.js
+      - run: npm run ear-training:build
+      - run: git diff --exit-code
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ear-training-player-${{ github.sha }}
+          path: tools/ear-training/.build/site/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
