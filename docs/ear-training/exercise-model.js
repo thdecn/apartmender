@@ -83,7 +83,8 @@ export function createExercise({ kind, key, clef, notes, seed = null, bpm = 96, 
   const answer = freezeNotes(canonical.map((note, i) => ({ noteId: note.noteId,
     step: kind === 'transcription' ? first.step : note.step,
     octave: kind === 'transcription' ? first.octave : note.octave,
-    accidental: kind === 'transcription' && i === 0 ? first.alter : null })));
+    accidental: kind === 'transcription' && i === 0 && first.alter !== signature(first.step, key)
+      ? first.alter : null })));
   return Object.freeze({ kind, key: Object.freeze({ fifths: key.fifths, mode: key.mode }), clef,
     meter: Object.freeze({ beats: 4, beatType: 4 }), bpm, seed, octaveBounds,
     canonical, answer, intro: introEvents(intro),

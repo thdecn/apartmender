@@ -18,6 +18,7 @@ test('model XML engraves all allowed key/mode/clef/type contexts, preserving edi
             const octave = clef === 'bass' ? 3 : 4;
             const notes = ['G', 'A', 'F', 'F', 'G', 'A', 'B', 'G'].map((step, i) => ({ noteId: `n${i}`, step, octave, alter: 0 }));
             const exercise = createExercise({ kind, key: { fifths, mode }, clef, notes });
+            if (displayMusicXML(exercise).includes('<accidental>')) throw Error('Redundant initial reference accidental');
             const context = `${fifths}-${mode}-${clef}-${kind}`;
             const render = async value => {
               const sounding = resolveNotes(value.answer, value.key), xml = displayMusicXML(value);
@@ -35,6 +36,7 @@ test('model XML engraves all allowed key/mode/clef/type contexts, preserving edi
               rendered++;
             };
             await render(exercise);
+            if (host.querySelector('g.note g.accid use')) throw Error('Redundant initial engraved accidental');
             const before = submitAnswer(exercise), original = originalEvents(exercise);
             const changed = editAnswer(exercise, 'n2', 'accidental', 0);
             await render(changed);
