@@ -177,6 +177,8 @@ requirement: the accepted spike schedules normalized events directly.
 
 The [pure exercise model](ear-training/exercise-model.md) retains the production
 data/answer boundary for #115; it does not activate a player, generator or entry.
+The [sampled-piano transport](ear-training/playback.md) extracts the accepted
+playback path for #116 without activating a production entry.
 
 The accepted piano path uses `smplr` 1.3.0 and commit-pinned Splendid Grand Piano
 samples. Preserve [source pins, licenses, notices and loader limitations](../experiments/ear-training-audio/README.md#candidate-decision-and-provenance).

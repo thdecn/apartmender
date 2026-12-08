@@ -1,0 +1,8 @@
+{
+  "name": "apartmender-ear-training-player",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": { "smplr": "1.3.0" },
+  "devDependencies": { "esbuild": "0.28.2" }
+}
