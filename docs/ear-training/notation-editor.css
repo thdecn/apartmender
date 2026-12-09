@@ -1,0 +1,14 @@
+.ear-training-editor { min-width: 0; max-width: 100%; }
+.ear-training-editor *, .ear-training-editor *::before, .ear-training-editor *::after { box-sizing: border-box; }
+.ear-training-editor button { min-width: 44px; min-height: 44px; padding: 8px; font: inherit;
+  border: 1px solid #736555; border-radius: 6px; background: white; color: #24211e; }
+.ear-training-editor button[aria-pressed=true] { background: #f5dec5; border: 2px solid #a54208; }
+.ear-training-editor button:disabled { opacity: .55; }
+.ear-training-editor button:focus-visible { outline: 3px dashed #005a9c; outline-offset: 2px; }
+.ear-training-editor .ear-positions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.ear-training-editor .ear-letters { display: grid; grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); gap: 4px; }
+.ear-training-editor .ear-octaves { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.ear-training-editor .ear-accidentals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ear-training-editor fieldset { min-width: 0; margin: 8px 0; padding: 8px; }
+.ear-training-editor fieldset[hidden] { display: none; }
+.ear-training-editor [data-selection] { min-height: 3em; }
