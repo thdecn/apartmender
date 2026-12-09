@@ -177,6 +177,8 @@ requirement: the accepted spike schedules normalized events directly.
 
 The [pure exercise model](ear-training/exercise-model.md) retains the production
 data/answer boundary for #115; it does not activate a player, generator or entry.
+The [controlled mobile editor](ear-training/notation-editor.md) integrates
+selection and silent pitch controls for #119 without adding a live entry.
 The [sampled-piano transport](ear-training/playback.md) extracts the accepted
 playback path for #116 without activating a production entry.
 
