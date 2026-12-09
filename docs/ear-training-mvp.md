@@ -192,6 +192,8 @@ throwaway diagnostics, not the production exercise interface or generator.
 
 The [seeded transcription generator](ear-training/transcription-generator.md)
 integrates the accepted melodic baseline for #117 without adding a live entry.
+The [accidental-correction generator](ear-training/correction-generator.md)
+shares those phrase heuristics and validates sounding mismatches and repair.
 
 The [generator findings](../experiments/ear-training-audio/melody/README.md)
 retain the deterministic 60-case seed-plus-context corpus, generation weights,
