@@ -215,12 +215,12 @@ test('missing runtime offers Home and retry without breaking existing public Pra
   await button(page, 'Home').click(); await home(page); await button(page, 'Czerny Op. 821, 2').click();
   await expect(page.locator('#practice')).toBeVisible();
 });
-test('public and Student entry layouts fit portrait and landscape with accessible controls', async ({ page, browserName }) => {
+test('public and Student entry layouts fit portrait and landscape with accessible controls', async ({ page }, testInfo) => {
   for (const student of [false, true]) {
     await page.setViewportSize({ width: 390, height: 844 });
     if (student) await loaded(page); else await page.goto(url());
     await expect(button(page, 'Ear Training')).toBeVisible();
-    await page.screenshot({ path: `/private/tmp/ear13-${browserName}-${student ? 'student' : 'public'}-home.png`, fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath(`${student ? 'student' : 'public'}-home.png`), fullPage: true });
     await button(page, 'Ear Training').click(); await exercise(page);
     for (const [width, height] of [[320, 740], [390, 844], [844, 390]]) {
       await page.setViewportSize({ width, height });
@@ -257,4 +257,20 @@ test('Warm Up can supersede pending Ear Training without stranding a disabled ti
   await button(page, 'Warm Up').click(); await expect(page.getByRole('heading', { name: 'Warm Up', exact: true })).toBeVisible();
   hold = false; release(); await button(page, 'Home').click(); await home(page, true);
   await expect(button(page, 'Ear Training')).toBeEnabled(); await button(page, 'Ear Training').click(); await exercise(page);
+});
+
+test('a positive refresh resumes an imported runtime without resetting an already active exercise', async ({ page }) => {
+  let done, entered; const pending = new Promise(resolve => { done = resolve; }), waiting = new Promise(resolve => { entered = resolve; });
+  await page.route('**/ear-training/flow.js', async route => { entered(); await pending; await route.continue(); });
+  await loaded(page); await button(page, 'Ear Training').click(); await waiting;
+  hold = true; await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(() => Boolean(release)).toBe(true); done();
+  await page.evaluate(async () => { await import('/apartmender/ear-training/flow.js'); });
+  hold = false; release(); await exercise(page);
+  const score = await page.locator('[data-score]').innerHTML();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(button(page, 'Ear Training')).toHaveCount(0); // Home remains hidden during the exercise.
+  await expect(page.locator('[data-score]')).toHaveAttribute('aria-busy', 'false');
+  expect(await page.locator('[data-score]').innerHTML()).toBe(score);
+  await button(page, 'Home').click(); await home(page, true);
 });

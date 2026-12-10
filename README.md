@@ -57,9 +57,11 @@ Sludge retains the specification and Beads implementation tracking.
 
 ## Tests
 
-Run the JavaScript tests with Node.js:
+Run the JavaScript tests with Node.js, including the on-demand build checks:
 
 ```sh
+npm ci --ignore-scripts --prefix experiments/rec-demo
+npm ci --ignore-scripts --prefix tools/ear-training
 npm test
 ```
 

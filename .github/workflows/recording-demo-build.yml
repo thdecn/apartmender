@@ -33,6 +33,7 @@ jobs:
           cache: npm
           cache-dependency-path: experiments/rec-demo/package-lock.json
       - run: npm ci --prefix experiments/rec-demo
+      - run: npm ci --ignore-scripts --prefix tools/ear-training
       - run: npm test
       - run: npm run validate:catalog
       - run: npm run rec-demo:build
