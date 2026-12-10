@@ -13,7 +13,7 @@ const collection = (...slugs) => ({collectionVersion:1,slugs});
 const fixture = () => { const piece=makePiece();piece.version=pieceVersion(piece);return piece; };
 
 test('the actual deployed public catalogue, collection, ledger and every card validate',async()=>{
-  assert.deepEqual(await validateCatalogFiles(),{pieces:6,general:6,assets:157,metadataOnly:0});
+  assert.deepEqual(await validateCatalogFiles(),{pieces:7,general:7,assets:183,metadataOnly:0});
 });
 
 test('public selection/order and Assignment eligibility are independent, with no copied definitions',()=>{

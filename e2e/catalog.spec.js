@@ -8,12 +8,17 @@ test.beforeEach(async({page})=>{
 });
 test.afterEach(async({page})=>{await page.close();await site.close();});
 
-test('the real root retains its six Piece picker and opens the shared PNG card through the additive catalogue',async({page})=>{
+test('the signed-out public picker opens the Chopin Prelude cards',async({page})=>{
   const requests=[];page.on('request',r=>requests.push(r.url()));
-  await page.goto(site.origin+'/');await expect(page.locator('#piece-list .piece-btn:not([data-warm-up])')).toHaveCount(6);
-  await page.getByRole('button',{name:'Czerny Op. 821, 2',exact:true}).click();
-  await expect(page.locator('#card-image')).toHaveAttribute('src',/cards\/czerny-op-821-no-2\/01-m8.png$/);
+  await page.goto(site.origin+'/');await expect(page.locator('#piece-list .piece-btn:not([data-warm-up])')).toHaveCount(7);
+  const buttons = page.locator('#piece-list button');
+  await expect(buttons.nth(0)).toHaveText('Warm Up');
+  await expect(buttons.nth(1)).toHaveText('Chopin Prelude in E minor, Op. 28 No. 4');
+  await buttons.nth(1).click();
+  await expect(page.locator('#card-image')).toHaveAttribute('src',/cards\/chopin-op28-no4-prelude\/01-m25\.png$/);
   await expect(page.locator('#practice')).toBeVisible();
+  await expect(page.locator('#card-meta')).toContainText('1 / 26');
+  await expect.poll(() => page.locator('#card-image').evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
   expect(requests.some(url=>/supabase|\/auth\/|\/rest\/v1/.test(url))).toBe(false);
 });
 
@@ -37,7 +42,7 @@ test('previous public entry module remains compatible with the expanded catalogu
     if(!response.ok)throw Error('Failed to load pieces.json');
     mountPractice({pieces:await response.json()});
   `}));
-  await page.goto(site.origin+'/');await expect(page.locator('.piece-btn')).toHaveCount(6);
+  await page.goto(site.origin+'/');await expect(page.locator('.piece-btn')).toHaveCount(7);
   await page.getByRole('button',{name:'Czerny Op. 821, 2',exact:true}).click();
   await expect(page.locator('#card-image')).toHaveAttribute('src',/01-m8.png$/);
 });
