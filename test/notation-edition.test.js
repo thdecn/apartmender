@@ -21,7 +21,7 @@ test('enabled public pilot follows the exact complete notation version served by
   if(publicScorePilot.enabled){assert.equal(publicScorePilot.slug,piece.id);assert.equal(publicScorePilot.version,piece.notation.version);}
 });
 
-test('one complete notation representation binds all exact public dependencies and preserves six PNG declarations',async()=>{
+test('one complete notation representation binds all exact public dependencies and preserves the PNG declarations',async()=>{
   const result=await validateNotationFiles(piece,{root});
   assert.equal(result.version,piece.notation.version);assert.equal(descriptor.editionId,PILOT_EDITION);
   assert.equal(catalog.filter(p=>p.notation).length,1);assert.equal(index.measures.length,34);
@@ -29,7 +29,7 @@ test('one complete notation representation binds all exact public dependencies a
   assert.deepEqual(descriptor.cards.at(-1),{cardId:'m000001',measureId:'m000001',previewMeasureId:'m000002'});
   assert.deepEqual(index.measures.at(-1).notes.map(n=>n.sourceNoteOrdinal),[1,2,3,6]);
   assert.equal(piece.version,'sha256:2edfa7cadb60c76444f26fe7907c907cf57740463482b619cfe164cdd86634ad');
-  assert.equal((await validateCatalogFiles()).assets,157);
+  assert.equal((await validateCatalogFiles()).assets,183);
   const collection=JSON.parse(await readBytes('general-practice-collection.json'));
   assert.equal(generalPracticePieces(catalog,collection).find(p=>p.id===piece.id).notation,piece.notation);
   const assigned=buildAssignmentHome([{slug:piece.id,assignmentId:'durable-assignment'}],catalog).pieces[0];

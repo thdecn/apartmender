@@ -864,5 +864,147 @@
         "sha256": "01aa80ff538e8b08e5c105648398c52113c51da7041e2d62f77b4b82366ae189"
       }
     ]
+  },
+  {
+    "id": "chopin-op28-no4-prelude",
+    "label": "Chopin Prelude in E minor, Op. 28 No. 4",
+    "cards": [
+      "01-m25.png",
+      "02-m24-plus-m25-onsets.png",
+      "03-m23-plus-m24-onsets.png",
+      "04-m22-plus-m23-onsets.png",
+      "05-m21-plus-m22-onsets.png",
+      "06-m20-plus-m21-onsets.png",
+      "07-m19-plus-m20-onsets.png",
+      "08-m18-plus-m19-onsets.png",
+      "09-m17-plus-m18-onsets.png",
+      "10-m16-plus-m17-onsets.png",
+      "11-m15-plus-m16-onsets.png",
+      "12-m14-plus-m15-onsets.png",
+      "13-m13-plus-m14-onsets.png",
+      "14-m12-plus-m13-onsets.png",
+      "15-m11-plus-m12-onsets.png",
+      "16-m10-plus-m11-onsets.png",
+      "17-m9-plus-m10-onsets.png",
+      "18-m8-plus-m9-onsets.png",
+      "19-m7-plus-m8-onsets.png",
+      "20-m6-plus-m7-onsets.png",
+      "21-m5-plus-m6-onsets.png",
+      "22-m4-plus-m5-onsets.png",
+      "23-m3-plus-m4-onsets.png",
+      "24-m2-plus-m3-onsets.png",
+      "25-m1-plus-m2-onsets.png",
+      "26-m0-plus-m1-onsets.png"
+    ],
+    "catalogVersion": 1,
+    "status": "supported",
+    "assetsAvailable": true,
+    "cardAssets": [
+      {
+        "path": "cards/chopin-op28-no4-prelude/01-m25.png",
+        "sha256": "cac72a789dc3109aef2f1c2d504f8881ff5586bc77a94546baa5f854e5914ca7"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/02-m24-plus-m25-onsets.png",
+        "sha256": "1d09e0ed92f46a134893fc4d9b65e0bc78c4197a72cc63ce7d0f9b7413502bcc"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/03-m23-plus-m24-onsets.png",
+        "sha256": "0276cbd2a72f7c9142f6253f0352363da583c0e6a430339c1ff8945e43201c21"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/04-m22-plus-m23-onsets.png",
+        "sha256": "ccabbff83b4e102b2d3f69e55d73885bf22267831873e91374edc93e11d81978"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/05-m21-plus-m22-onsets.png",
+        "sha256": "d7391d368dbaf90b52a4d6b836f6d88417ee5c90cc033fd720a62c4277c91b84"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/06-m20-plus-m21-onsets.png",
+        "sha256": "3f4867e9e3c72265a78b5e2fdd7604a0fe0b8d1d1fb44d9c2983c5e0c9ac034d"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/07-m19-plus-m20-onsets.png",
+        "sha256": "66a65204713a663f96a6e75f8872f4ebf2d5d51bb6e157eed362f0825c0c8713"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/08-m18-plus-m19-onsets.png",
+        "sha256": "34dd1cbbbc30eaee9f0cbc40bfa12c17bcf1a6428832af5932650e937acf5629"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/09-m17-plus-m18-onsets.png",
+        "sha256": "89a97a98a7ede9f4bdc76eb4559bc993b1f2106e9ab8d507acccee54061c373d"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/10-m16-plus-m17-onsets.png",
+        "sha256": "ac09c6c54d19b4353579750e7a75d0a83c908655c6aae22a338cf1c05d641539"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/11-m15-plus-m16-onsets.png",
+        "sha256": "109106e699b6a03b444a55aa8738bc69efc00071671f3ec3531b8605b21c58f3"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/12-m14-plus-m15-onsets.png",
+        "sha256": "73fe991e920356309707af318d8274422543bcb8ecb500f944ed9fc50f30e2bb"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/13-m13-plus-m14-onsets.png",
+        "sha256": "a16e340f275af43af575ae4765e50d619a1860d83416aa4d48411d30adbefa8a"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/14-m12-plus-m13-onsets.png",
+        "sha256": "1a8b55872a9a22a568996daf4b1489a3087829d543b39ee80ee1191e22cd07f3"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/15-m11-plus-m12-onsets.png",
+        "sha256": "6f7e646c4ca0fa3e598522ec0327ff0c25c45830b91d6cf65869483ec83ef9f7"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/16-m10-plus-m11-onsets.png",
+        "sha256": "287c8a4484fb3be37d717075d07c6d46fa7668657982979ea86651dafaa5a757"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/17-m9-plus-m10-onsets.png",
+        "sha256": "b8edf96af3bbced88fbe0d2f43e53fa1b91d835dc969675210caf81f135d7294"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/18-m8-plus-m9-onsets.png",
+        "sha256": "0b6f8b20e0e11ad7235a7f215951effd59a547017196d0a5409e25036c76a444"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/19-m7-plus-m8-onsets.png",
+        "sha256": "29c5702c9581aeffb502c5b1b128b3f435079a34d4a34fa28ca8a956a4e0a815"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/20-m6-plus-m7-onsets.png",
+        "sha256": "28294ce18682e0579d35bd9164378c226618be8b0b2a341a1ec09e50fb3e8268"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/21-m5-plus-m6-onsets.png",
+        "sha256": "19f5b9613c9e83f2c3ed08b65e672a575661f05dd3b6ebfeaa3fb21c8ece1936"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/22-m4-plus-m5-onsets.png",
+        "sha256": "dac07bdfddef3273d52bd4e64fe3cb112328fd56b19fba81c36a225d036cccee"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/23-m3-plus-m4-onsets.png",
+        "sha256": "c98b44796f72177b787f48ba9ff2218a58250ca179cab132362a116d64bc7b5c"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/24-m2-plus-m3-onsets.png",
+        "sha256": "ad517bee5b8e0310f2293b5361469da4468a81b52d3ed303b394c279d535e448"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/25-m1-plus-m2-onsets.png",
+        "sha256": "5851d0ccc5d19fceb8db815738352288a24221a1abf0769c755d3e15be8a8210"
+      },
+      {
+        "path": "cards/chopin-op28-no4-prelude/26-m0-plus-m1-onsets.png",
+        "sha256": "4f7c2a26a56803e577eeec9e71605956292d30db102e068ccf45a846af519038"
+      }
+    ],
+    "version": "sha256:480e8cfb0813e187527fe4faa61e0cc3062c5d1427c797fe19e3a18ca0067e4b"
   }
 ]
