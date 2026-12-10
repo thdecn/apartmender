@@ -2,7 +2,7 @@ import { decodeTeacherPractice } from "./teacher/teacher-practice.js";
 import { decodeTeacherNotes, decodeNotePublication } from "./teacher/teacher-notes.js";
 import { createRecoveryProgress } from "./recovery-progress.js?auth=operator-onboarding-v1";
 import { createFingeringAdapter } from "./fingerings.js";
-import { createWarmUpSetting as warmUpSetting } from "./warm-up-setting.js";
+import { createWarmUpSetting as warmUpSetting, createEarTrainingSetting as earTrainingSetting } from "./student-visibility-setting.js";
 
 const authRedirectKeys = ["type", "access_token", "refresh_token", "error", "error_code"];
 const defaultStorageKey = "apartmender-auth-session";
@@ -90,10 +90,14 @@ export function createBrowserData({
     validateCurrentUser,
     createFingerings,
     createWarmUpSetting,
+    createEarTrainingSetting,
   });
 
-  function createWarmUpSetting(options = {}) {
-    const view = warmUpSetting({ ...options, request: (name, args) => client.rpc(name, args),
+  function createWarmUpSetting(options = {}) { return visibilitySetting(warmUpSetting, options); }
+  function createEarTrainingSetting(options = {}) { return visibilitySetting(earTrainingSetting, options); }
+
+  function visibilitySetting(factory, options) {
+    const view = factory({ ...options, request: (name, args) => client.rpc(name, args),
       identity: validateCurrentUser });
     const subscription = client.auth.onAuthStateChange((event, session) => view.authChanged(event === "PASSWORD_RECOVERY" ? null : session?.user?.id ?? null));
     return { ...view, destroy() { view.destroy(); subscription?.data?.subscription?.unsubscribe(); } };
@@ -721,5 +725,6 @@ function failedAdapter(outcome, { history, location, redirect }) {
     validateCurrentUser: failure,
     createFingerings: (options = {}) => createFingeringAdapter({ ...options, identity: failure, request: failure }),
     createWarmUpSetting: (options = {}) => warmUpSetting({ ...options, identity: failure, request: failure }),
+    createEarTrainingSetting: (options = {}) => earTrainingSetting({ ...options, identity: failure, request: failure }),
   });
 }

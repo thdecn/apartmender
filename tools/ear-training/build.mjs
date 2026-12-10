@@ -3,6 +3,8 @@ import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 const root = new URL('./', import.meta.url), output = new URL('.build/site/ear-training/', root);
 await rm(new URL('.build/', root), { recursive: true, force: true });
+// A complete reviewable site; deployment remains an owner-controlled action.
+await cp(new URL('../../docs/', root), new URL('.build/site/', root), { recursive: true });
 await mkdir(new URL('notices/', output), { recursive: true });
 for (const [entry, name] of [['player-entry.js', 'player.js'], ['flow-entry.js', 'flow.js']]) {
   await build({ absWorkingDir: root.pathname, entryPoints: [entry],
@@ -24,4 +26,4 @@ await writeFile(new URL('build.json', output), JSON.stringify({ smplr: '1.3.0',
   sampleCommit: '009793ebf849aee57f9a213aeaf8f2d1e2178f4f', bytes: bytes.length,
   sha256: createHash('sha256').update(bytes).digest('hex'),
   flow: { bytes: flow.length, sha256: createHash('sha256').update(flow).digest('hex') } }, null, 2));
-console.log('Built ignored tools/ear-training/.build/site/ear-training player and flow modules with notices');
+console.log('Built complete ignored tools/ear-training/.build/site with shared Ear Training runtime and notices');

@@ -8,6 +8,7 @@ import { createPracticeStart } from "./practice-start.js";
 import { safeLocalStorage, summarySnapshot } from "./weekly-summary-cache.js";
 import { createFingeringCard } from './fingering-card.js';
 import { notationPilot, legacyFingeringNotice } from '../notation-pilot.js';
+import { mountStudentEarTraining } from "./ear-training-entry.js";
 import { mountStudentWarmUp } from "./warm-up-entry.js";
 
 // A 401 is this tab's session state; it must not stop another tab with valid Auth.
@@ -36,7 +37,7 @@ async function initialize() {
   let accessBlocked = false;
   let practiceHost;
   let currentUserId = null;
-  let warmUp;
+  let warmUp, earTraining;
   const fingeringCard = createFingeringCard({ browserData });
   if (!notationPilot.student) {
     const notice = document.createElement('p');
@@ -47,6 +48,7 @@ async function initialize() {
   function blockPracticeAccess() {
     accessBlocked = true;
     warmUp?.dispose();
+    earTraining?.dispose();
     fingeringCard.clear();
     summarySnapshot(safeLocalStorage(), currentUserId, null);
     piecesSection.hidden = true;
@@ -68,6 +70,7 @@ async function initialize() {
     if (leaving) return;
     leaving = true;
     warmUp?.dispose();
+    earTraining?.dispose();
     fingeringCard.clear();
     logout.setAttribute("aria-disabled", "true");
     commentsSection.hidden = true;
@@ -315,8 +318,15 @@ async function initialize() {
   piecesSection.hidden = false;
   modePicker.hidden = false;
   summaryLink.hidden = false;
+  earTraining = mountStudentEarTraining({ browserData, actorId: current.userId,
+    home: document.querySelector("#home"), pieceList,
+    canOpen: () => !leaving && !accessBlocked && practiceHost.isHome() && document.querySelector("#warm-up")?.hidden !== false,
+    onAccessLost(outcome) {
+      if (outcome === "identity_changed") syncStatus.textContent = "Account has changed. Reload to use Ear Training.";
+      else onRecorderStatus(outcome);
+    } });
   warmUp = mountStudentWarmUp({ browserData, actorId: current.userId,
-    home: document.querySelector("#home"), pieceList, canOpen: () => practiceHost.isHome(),
+    home: document.querySelector("#home"), pieceList, canOpen: () => practiceHost.isHome() && !earTraining?.isOpen(),
     onAccessLost(outcome) {
       if (outcome === "identity_changed") {
         // Warm Up's old actor view is disposed. Existing Practice/fingering

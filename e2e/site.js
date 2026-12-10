@@ -2,8 +2,8 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 
-export async function serveSite({ port = 0, basePath = "" } = {}) {
-  const root = resolve("docs");
+export async function serveSite({ port = 0, basePath = "", directory = "docs" } = {}) {
+  const root = resolve(directory);
   const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css",
     ".json": "application/json", ".png": "image/png" };
   const server = createServer(async (request, response) => {
@@ -23,5 +23,9 @@ export async function serveSite({ port = 0, basePath = "" } = {}) {
     server.listen(port, "127.0.0.1", done);
   });
   return { origin: `http://127.0.0.1:${server.address().port}`,
-    close: () => new Promise((done) => server.close(done)) };
+    close: () => new Promise((done) => {
+      server.close(done);
+      // A closed page's browser context may still own partial HTTP requests.
+      server.closeAllConnections();
+    }) };
 }
