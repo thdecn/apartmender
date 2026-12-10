@@ -1,0 +1,14 @@
+.ear-training-flow { box-sizing: border-box; max-width: 740px; margin: auto; padding: 16px;
+  background: #faf8f2; color: #24211e; font: 16px/1.45 system-ui; }
+.ear-training-flow h1 { font-size: 1.45rem; }
+.ear-training-flow button { font: inherit; min-width: 44px; min-height: 44px; padding: 8px;
+  border: 1px solid #736555; border-radius: 6px; background: white; color: inherit; }
+.ear-training-flow button:focus-visible { outline: 3px dashed #005a9c; outline-offset: 2px; }
+.ear-training-flow [data-chooser] { display: grid; gap: 12px; }
+.ear-training-flow [hidden] { display: none; }
+.ear-training-flow [data-error]:empty, .ear-training-flow [data-audio]:empty { display: none; }
+.ear-flow-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.ear-flow-tempo { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 16px 0; }
+.ear-flow-tempo input { max-width: 60%; min-height: 44px; }
+.ear-training-flow [data-wrong] { border-color: #a40000 !important; }
+.ear-training-flow .score-renderer [data-note-targets] > rect[data-wrong] { stroke: #a40000 !important; stroke-width: 2; }
