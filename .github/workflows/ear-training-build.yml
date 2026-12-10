@@ -1,10 +1,10 @@
 name: Build Ear Training site artifact
 on:
   pull_request:
-    paths: ['docs/**', 'tools/ear-training/**', 'test/ear-training-*.test.js', 'e2e/ear-training-entry.spec.js', 'e2e/site.js', 'playwright.ear-training.config.mjs', 'package*.json', '.github/workflows/ear-training-build.yml']
+    paths: ['docs/**', 'tools/ear-training/**', 'test/ear-training-*.test.js', 'test/site-server.test.js', 'e2e/ear-training-entry.spec.js', 'e2e/site.js', 'playwright.ear-training.config.mjs', 'package*.json', '.github/workflows/ear-training-build.yml']
   push:
     branches: [main]
-    paths: ['docs/**', 'tools/ear-training/**', 'test/ear-training-*.test.js', 'e2e/ear-training-entry.spec.js', 'e2e/site.js', 'playwright.ear-training.config.mjs', 'package*.json', '.github/workflows/ear-training-build.yml']
+    paths: ['docs/**', 'tools/ear-training/**', 'test/ear-training-*.test.js', 'test/site-server.test.js', 'e2e/ear-training-entry.spec.js', 'e2e/site.js', 'playwright.ear-training.config.mjs', 'package*.json', '.github/workflows/ear-training-build.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,7 +23,7 @@ jobs:
           cache-dependency-path: tools/ear-training/package-lock.json
       - run: npm ci --ignore-scripts
       - run: npm ci --ignore-scripts --prefix tools/ear-training
-      - run: node --test test/ear-training-*.test.js
+      - run: node --test test/ear-training-*.test.js test/site-server.test.js
       - run: npm run ear-training:build
       - run: npx playwright install --with-deps chromium webkit
       - run: npx playwright test --config=playwright.ear-training.config.mjs
