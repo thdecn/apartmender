@@ -18,7 +18,7 @@ test('the signed-out public picker opens the Chopin Prelude cards',async({page})
   await expect(page.locator('#card-image')).toHaveAttribute('src',/cards\/chopin-op28-no4-prelude\/01-m25\.png$/);
   await expect(page.locator('#practice')).toBeVisible();
   await expect(page.locator('#card-meta')).toContainText('1 / 26');
-  await expect.poll(() => page.locator('#card-image').evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
+  await expect.poll(() => page.locator('#card-image').evaluate(image => image.naturalWidth / image.naturalHeight)).toBeGreaterThan(1);
   expect(requests.some(url=>/supabase|\/auth\/|\/rest\/v1/.test(url))).toBe(false);
 });
 

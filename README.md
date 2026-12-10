@@ -25,6 +25,8 @@ The verified built-in catalog currently contains:
 - J. S. Bach, Invention No. 1, BWV 772: 22 measures/cards
 - J. S. Bach, Invention No. 13 in A minor, BWV 784: 25 measures/cards
 
+The public Prelude cards trim blank paper to a 24-pixel margin around the notation for landscape practice. The [full-size Chopin originals](artmended/chopin-op28-no4-prelude/README.md) include the editable score and source attribution.
+
 BWV 784 uses the [public-domain Mutopia edition](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=59),
 rendered with Artmender's generated, parenthesized first-onset fingering suggestions.
 Its [source record](docs/cards/bach-bwv-784-invention-no-13/source.json) and
