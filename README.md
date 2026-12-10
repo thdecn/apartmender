@@ -39,6 +39,12 @@ The shared [Piece Catalog and independent General Practice Collection](docs/piec
 retain permanent slugs, complete versions and public assets. Before merging
 catalogue/asset changes for deployment, run `npm run validate:catalog -- --baseline origin/main`.
 
+The [Ear Training entries](docs/ear-training/entries.md) use the shared generated
+exercise flow. `npm run ear-training:build` prepares a complete static site under
+`tools/ear-training/.build/site/`, including the pinned piano runtime. Merge alone
+does not publish this generated runtime through the existing `main:/docs` Pages
+configuration; owner-controlled publication and integrated acceptance remain required.
+
 The separate [recording demo frontend](experiments/rec-demo/README.md) is published
 at `/apartmender/rec-demo/`. It provides meter/tap-tempo setup, a timed count-in
 and local note-event transcription. New demo releases are generated on demand

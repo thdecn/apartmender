@@ -180,7 +180,8 @@ data/answer boundary for #115; it does not activate a player, generator or entry
 The [controlled mobile editor](ear-training/notation-editor.md) integrates
 selection and silent pitch controls for #119 without adding a live entry.
 The [shared exercise flow](ear-training/exercise-flow.md) connects generation,
-silent editing, original replay and Check for #120; entry hosts remain separate.
+silent editing, original replay and Check for #120. The [entry hosts](ear-training/entries.md)
+wire the public Home and default-off Student tile to that same flow for #121.
 The [sampled-piano transport](ear-training/playback.md) extracts the accepted
 playback path for #116 without activating a production entry.
 

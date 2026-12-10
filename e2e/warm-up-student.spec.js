@@ -13,7 +13,7 @@ test.beforeEach(async ({ page, context }) => {
   observe(page); context.on("page", observe);
   context.on("request", request => {
     if (request.method() !== "GET" && !(request.method() === "POST"
-      && new URL(request.url()).pathname === "/apartmender/login/practice/fixture-rpc/student_warm_up_v1")) {
+      && new URL(request.url()).pathname  .match(/^\/apartmender\/login\/practice\/fixture-rpc\/student_(warm_up|ear_training)_v1$/))) {
       unexpectedWrites.push({ method: request.method(), url: request.url() });
     }
   });
@@ -43,6 +43,7 @@ test.beforeEach(async ({ page, context }) => {
       signOut:async()=>{changeActor(null);return {outcome:'signed_out'}}};
   ` }));
   await context.route('**/fixture-rpc/*', async route => {
+    if (route.request().url().endsWith('/student_ear_training_v1')) return route.fulfill({ json: { enabled: false } });
     calls.push({ name: route.request().url().split('/').at(-1), args: route.request().postDataJSON() });
     expect(calls.at(-1)).toEqual({ name: 'student_warm_up_v1', args: {} });
     // Capture the original response, including when a later request supersedes it.

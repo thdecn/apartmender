@@ -3,8 +3,8 @@
 `createEarTrainingFlow({root, origin, onHome})` in the on-demand `flow.js`
 artifact mounts the same flow for `public` or `student` launch tokens. Home
 disposes the view/audio before returning that token to the owner callback;
-the later entry host owns actual routes and visibility. This PR adds no Home
-tile, Student flag consumption, automatic publication or live entry.
+the [entry host](entries.md) owns actual routes and Student visibility.
+The shared flow itself knows no Auth, route URLs or backend client.
 
 The chooser starts no audio or generation. Selecting either exercise generates
 one example from an unsigned32 browser-crypto seed. Only New example/choosing a
@@ -29,7 +29,8 @@ existing `player.js`, editor/flow CSS, pins/hashes and notices. Flow keeps the
 accepted sibling `../notation/score-renderer.js` as an external module: any
 later publication must retain that renderer, CSS and complete Verovio vendor
 cohort. It neither changes their bytes/pins nor bundles a competing renderer.
-Both application entries remain gated on .13 and actual owner incorporation.
+The complete on-demand site now contains both entry hosts; publication and
+actual integrated acceptance remain owner-controlled gates.
 
 Source-only hosts/tests may call `createExerciseFlow` with the accepted player
 factory; `nextSeed` is a deterministic reproduction seam, not a learner picker.

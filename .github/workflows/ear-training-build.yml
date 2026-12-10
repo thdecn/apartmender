@@ -1,10 +1,10 @@
-name: Build Ear Training player artifact
+name: Build Ear Training site artifact
 on:
   pull_request:
-    paths: ['docs/ear-training/**', 'tools/ear-training/**', 'test/ear-training-*.test.js', '.github/workflows/ear-training-build.yml']
+    paths: ['docs/**', 'tools/ear-training/**', 'test/ear-training-*.test.js', 'e2e/ear-training-entry.spec.js', 'e2e/site.js', 'playwright.ear-training.config.mjs', 'package*.json', '.github/workflows/ear-training-build.yml']
   push:
     branches: [main]
-    paths: ['docs/ear-training/**', 'tools/ear-training/**', 'test/ear-training-*.test.js', '.github/workflows/ear-training-build.yml']
+    paths: ['docs/**', 'tools/ear-training/**', 'test/ear-training-*.test.js', 'e2e/ear-training-entry.spec.js', 'e2e/site.js', 'playwright.ear-training.config.mjs', 'package*.json', '.github/workflows/ear-training-build.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,13 +21,16 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: tools/ear-training/package-lock.json
+      - run: npm ci --ignore-scripts
       - run: npm ci --ignore-scripts --prefix tools/ear-training
       - run: node --test test/ear-training-*.test.js
       - run: npm run ear-training:build
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npx playwright test --config=playwright.ear-training.config.mjs
       - run: git diff --exit-code
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ear-training-player-${{ github.sha }}
+          name: ear-training-site-${{ github.sha }}
           path: tools/ear-training/.build/site/
           include-hidden-files: true
           if-no-files-found: error
