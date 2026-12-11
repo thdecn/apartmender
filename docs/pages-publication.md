@@ -76,9 +76,19 @@ claiming Ear Training acceptance. Never delete newer cohort files during rollbac
 An upload failure stays a draft release and prevents deployment. A completed
 archive followed by failed deployment remains a valid recovery candidate, not
 proof that the site changed. Read the actual live marker before retrying. Do not
-reuse an archive tag or overwrite release assets. If first deployment never
-completed and no marker is live, a new bootstrap run is allowed only while its
-live-baseline checks still pass and no additional immutable URLs have been published.
+reuse an archive tag or overwrite release assets. Bootstrap is permitted only
+when there is no non-draft candidate publication archive in release history and
+the live-baseline checks pass. Baseline-only archives or incomplete draft uploads
+can therefore retry a demonstrably pre-deployment bootstrap.
+
+If an archive completed but the first deployment failed, or a marker unexpectedly
+vanishes after cutover, inspect the release history. Set **both** `previous_release`
+and `rollback_to` to the newest non-draft `pages-site-<run-id>-<attempt>` archive
+(exclude `-baseline`). Missing-marker recovery accepts only that explicit newest
+cumulative archive; older tags, ordinary updates and bootstrap fail closed. The
+complete archive is verified before use, and all its retained URLs are republished.
+If the release archive is missing/corrupt, stop and repair recovery availability;
+never replace it with tracked `docs/`. History API failures also stop publication.
 
 **Before the first successful generated-site publication only**, the owner may
 restore **Deploy from a branch → main → /docs** if the live site is still the

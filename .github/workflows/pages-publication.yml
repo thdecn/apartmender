@@ -94,8 +94,10 @@ jobs:
           path: tools/pages/.build/archives/
       - name: Recheck live checkpoint after any environment approval wait
         env:
+          GH_TOKEN: ${{ github.token }}
           PREVIOUS: ${{ inputs.previous_release }}
-        run: python3 -B tools/pages/publication.py check-live --previous "$PREVIOUS"
+          ROLLBACK: ${{ inputs.rollback_to }}
+        run: python3 -B tools/pages/publication.py check-live --previous "$PREVIOUS" --rollback "$ROLLBACK"
       - name: Retain verified durable recovery archives before deployment
         env:
           GH_TOKEN: ${{ github.token }}

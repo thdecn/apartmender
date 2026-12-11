@@ -31,8 +31,11 @@ class PublicationTests(unittest.TestCase):
         self.write('rec-demo/asset-manifest.json', json.dumps({'assets': [self.asset('old-runtime.js', b'rec-demo/old-runtime.js')]}).encode())
         self.cohort('1111111111111111', b'first')
         self.point('1111111111111111')
+        self.history_patch = patch('subprocess.check_output', return_value=b'[]')
+        self.history_patch.start()
 
     def tearDown(self):
+        self.history_patch.stop()
         self.temp.cleanup()
 
     def write(self, name, data):
@@ -216,3 +219,39 @@ class PublicationTests(unittest.TestCase):
         with patch.object(publication, 'gh') as gh, self.assertRaises(ValueError):
             publication.archive_release(source)
         gh.assert_not_called()
+
+    def test_missing_post_cutover_marker_cannot_restart_bootstrap(self):
+        previous = {'tag_name': 'pages-site-12-1', 'draft': False,
+            'published_at': '2026-12-11T09:00:00Z', 'id': 12}
+        def read(name):
+            return None if name == archive.MARKER else (self.site / name).read_bytes()
+        with patch('subprocess.check_output', return_value=json.dumps([[previous]]).encode()):
+            with self.assertRaisesRegex(ValueError, 'history'):
+                publication.check_live('bootstrap', self.site, read)
+
+    def history(self, *tags):
+        return json.dumps([[{'tag_name': tag, 'draft': False,
+            'published_at': f'2026-12-11T09:00:{i:02}Z', 'id': i}
+            for i, tag in enumerate(tags)]]).encode()
+
+    def test_missing_marker_requires_explicit_newest_cumulative_archive_recovery(self):
+        with patch('subprocess.check_output', return_value=self.history('pages-site-10-1', 'pages-site-11-1')):
+            publication.check_live('pages-site-11-1', read=lambda _: None, recovery='pages-site-11-1')
+            for expected, restore in [('pages-site-10-1', 'pages-site-10-1'),
+                ('pages-site-11-1', ''), ('pages-site-11-1', 'pages-site-10-1')]:
+                with self.assertRaisesRegex(ValueError, 'missing'):
+                    publication.check_live(expected, read=lambda _: None, recovery=restore)
+
+    def test_incomplete_upload_or_baseline_only_can_retry_first_bootstrap(self):
+        history = [[{'tag_name': 'pages-site-10-1-baseline', 'draft': False,
+            'published_at': '2026-12-11T09:00:00Z', 'id': 1},
+            {'tag_name': 'pages-site-10-1', 'draft': True, 'published_at': None, 'id': 2}]]
+        def read(name):
+            return None if name == archive.MARKER else (self.site / name).read_bytes()
+        with patch('subprocess.check_output', return_value=json.dumps(history).encode()):
+            publication.check_live('bootstrap', self.site, read)
+
+    def test_history_read_failure_cannot_authorize_bootstrap(self):
+        with patch('subprocess.check_output', side_effect=RuntimeError('API unavailable')):
+            with self.assertRaisesRegex(RuntimeError, 'API unavailable'):
+                publication.check_live('bootstrap', self.site, lambda _: None)

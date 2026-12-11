@@ -32,15 +32,39 @@ def live_bytes(name):
         raise
 
 
-def check_live(expected, baseline="docs", read=live_bytes):
+def publication_history():
+    pages = json.loads(subprocess.check_output(["gh", "api", "--paginate", "--slurp",
+        f"repos/{REPO}/releases"]))
+    candidates = [release for page in pages for release in page
+        if not release.get("draft") and TAG.fullmatch(release.get("tag_name", ""))
+        and not release["tag_name"].endswith("-baseline")]
+    if any(not r.get("published_at") for r in candidates):
+        raise ValueError("Invalid publication history")
+    candidates.sort(key=lambda r: (r["published_at"], r["id"]), reverse=True)
+    return [r["tag_name"] for r in candidates]
+
+
+def check_live(expected, baseline="docs", read=live_bytes, recovery=""):
     current = read(MARKER)
     if expected == "bootstrap":
         if current is not None:
             raise ValueError("Site already has a publication marker; use its current release")
+        if publication_history():
+            raise ValueError("Publication history exists; use archived recovery instead of bootstrap")
         for name in ("rec-demo/index.html", "rec-demo/release.json"):
             if read(name) != (Path(baseline) / name).read_bytes():
                 raise ValueError("Bootstrap baseline differs from the live recording demo")
-    elif not TAG.fullmatch(expected) or current is None or json.loads(current).get("release") != expected:
+        return
+    if not TAG.fullmatch(expected):
+        raise ValueError("Invalid live release tag")
+    if current is None:
+        history = publication_history()
+        # Explicit recovery restores the newest complete cumulative archive, never tracked docs.
+        if recovery == expected and history and history[0] == expected:
+            return
+        raise ValueError("Live marker missing; only explicit newest-archive recovery is allowed")
+    marker = json.loads(current)
+    if not isinstance(marker, dict) or marker.get("release") != expected:
         raise ValueError("Live release changed or is unavailable; stop and inspect before publication")
 
 
@@ -59,8 +83,10 @@ def download(tag, cache):
 def prepare(args):
     if not TAG.fullmatch(args.tag) or not REVISION.fullmatch(args.revision):
         raise ValueError("Invalid candidate identity")
+    if args.rollback and not TAG.fullmatch(args.rollback):
+        raise ValueError("Invalid rollback archive tag")
     if args.command != "preview":
-        check_live(args.previous)
+        check_live(args.previous, recovery=args.rollback)
     archive_root = Path(args.archives)
     with tempfile.TemporaryDirectory(prefix="pages-previous-") as temp:
         previous, rollback, restored = None, None, None
@@ -71,9 +97,12 @@ def prepare(args):
             parent = args.tag + "-baseline"
             seal(previous, archive_root / parent, parent, args.revision, kind="legacy")
         else:
-            previous, _ = download(args.previous, temp)
+            previous, previous_metadata = download(args.previous, temp)
         if args.rollback:
-            rollback, restored = download(args.rollback, Path(temp) / "rollback")
+            if args.rollback == args.previous:
+                rollback, restored = previous, previous_metadata
+            else:
+                rollback, restored = download(args.rollback, Path(temp) / "rollback")
         stage(args.source, args.output, previous, rollback)
         seal(args.output, archive_root / args.tag, args.tag,
             restored["source_revision"] if restored else args.revision,
@@ -115,7 +144,7 @@ def main():
     if args.command in ("prepare", "preview"):
         prepare(args)
     elif args.command == "check-live":
-        check_live(args.previous)
+        check_live(args.previous, recovery=args.rollback)
     else:
         expected = f"pages-site-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
         folders = list(Path(args.archives).iterdir())
