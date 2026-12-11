@@ -274,3 +274,31 @@ test('a positive refresh resumes an imported runtime without resetting an alread
   expect(await page.locator('[data-score]').innerHTML()).toBe(score);
   await button(page, 'Home').click(); await home(page, true);
 });
+
+for (const student of [false, true]) test(`${student ? 'Student' : 'public'} scrolls overflowing exercises to the lower controls`, async ({ page }) => {
+  if (student) await loaded(page); else await page.goto(url());
+  await button(page, 'Ear Training').click();
+  for (const kind of ['Melodic transcription', 'Accidental correction']) {
+    await exercise(page, kind);
+    const screen = page.locator('#ear-training');
+    const choose = button(page, 'Choose exercise');
+    for (const [width, height] of [[390, 844], [390, 600], [844, 390], [768, 600], [1280, 600]]) {
+      await page.setViewportSize({ width, height });
+      await screen.evaluate(element => { element.scrollTop = 0; });
+      await page.mouse.move(width - 24, Math.floor(height / 2));
+      await page.mouse.wheel(0, 2000);
+      await expect.poll(async () => {
+        const box = await choose.boundingBox();
+        return !!box && box.y >= 0 && box.y + box.height <= height;
+      }).toBe(true);
+      expect(await page.evaluate(() => scrollY)).toBe(0);
+      expect(await screen.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+      await page.mouse.wheel(0, -2000);
+      await expect.poll(() => screen.evaluate(element => element.scrollTop)).toBe(0);
+    }
+    await page.mouse.wheel(0, 2000);
+    await choose.click();
+  }
+  await button(page, 'Home').click(); await home(page, student);
+  await expect(button(page, 'Ear Training')).toBeFocused();
+});

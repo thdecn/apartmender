@@ -45,3 +45,10 @@ spike. Synthetic browser samples/tests establish lifecycle behavior only;
 integrated phone audio, cold loading/memory, mute policy and owner release
 acceptance remain later gates. No Auth, Supabase, private state, Practice,
 attempt/rating persistence or production entry is added here.
+
+## iPhone Silent Mode
+
+During integrated rollout, the owner confirmed that playback reported started
+but remained inaudible with iPhone Silent Mode on; turning Silent Mode off
+restored audible playback. If this occurs, turn Silent Mode off and check media
+volume before replaying. A scheduled state alone does not establish audibility.
