@@ -78,9 +78,20 @@ archive followed by failed deployment remains a valid recovery candidate, not
 proof that the site changed. Read the actual live marker before retrying. Do not
 reuse an archive tag or overwrite release assets. If first deployment never
 completed and no marker is live, a new bootstrap run is allowed only while its
-live-baseline checks still pass. If Actions publication is unavailable, the owner
-can restore **Deploy from a branch → main → /docs** to return to the existing
-source-only baseline; generated Ear Training will be unavailable there.
+live-baseline checks still pass and no additional immutable URLs have been published.
+
+**Before the first successful generated-site publication only**, the owner may
+restore **Deploy from a branch → main → /docs** if the live site is still the
+verified tracked baseline and no additional immutable cohort/vendor URLs exist.
+Generated Ear Training is unavailable on that source-only baseline.
+
+**After any generated-site publication**, keep the cumulative archive-based
+publication/rollback path. Switching to tracked `docs/` can remove older published
+URLs absent from Git, and must not be used as recovery. If Actions is unavailable,
+restore its availability and then republish the verified cumulative recovery
+archive, retaining newer immutable URLs. Leave the existing site in place meanwhile.
+An unexpectedly missing live marker after cutover requires investigation of the
+release/deployment history; do not treat it as permission for a fresh bootstrap.
 
 ## Local verification and evidence limits
 
