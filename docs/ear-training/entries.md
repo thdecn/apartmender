@@ -64,7 +64,8 @@ The current Pages setup serves `main:/docs`. Merging source alone does not add
 `flow.js` to that directory. On that source-only deployment the entry reports
 unavailability and still offers Home; Practice/Warm Up remain usable. Working
 Ear Training publication therefore requires an explicit owner-controlled hosting
-step to serve the complete artifact, while retaining every previously published
+step to serve the complete artifact via the [manual publication workflow](../pages-publication.md),
+while retaining every previously published
 cohort and the existing Auth origin/redirect configuration. Do not copy bundles
 into tracked `docs/` or change Pages configuration as part of this PR. Do not
 replace a later recording-demo release with this artifact's older baseline.

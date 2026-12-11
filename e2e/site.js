@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 
-export async function serveSite({ port = 0, basePath = "", directory = "docs" } = {}) {
+export async function serveSite({ port = 0, basePath = "", directory = "docs", cacheControl = "no-store" } = {}) {
   const root = resolve(directory);
   const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css",
     ".json": "application/json", ".png": "image/png" };
@@ -15,7 +15,7 @@ export async function serveSite({ port = 0, basePath = "", directory = "docs" } 
     try {
       const bytes = await readFile(path);
       response.writeHead(200, { "Content-Type": types[extname(path)] ?? "application/octet-stream",
-        "Cache-Control": "no-store" }).end(bytes);
+        "Cache-Control": cacheControl }).end(bytes);
     } catch { response.writeHead(404).end(); }
   });
   await new Promise((done, reject) => {

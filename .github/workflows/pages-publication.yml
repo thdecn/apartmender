@@ -1,0 +1,107 @@
+name: Publish generated Pages site
+on:
+  pull_request:
+    paths: ['docs/**', 'tools/pages/**', 'tools/ear-training/**', 'test/pages-publication.test.js', 'e2e/pages-publication.spec.js', 'e2e/ear-training-entry.spec.js', 'e2e/site.js', 'package*.json', 'playwright.pages.config.mjs', '.github/workflows/pages-publication.yml']
+  workflow_dispatch:
+    inputs:
+      previous_release:
+        description: 'Current live pages-release.json release; bootstrap only for the first cutover'
+        type: string
+        required: true
+        default: bootstrap
+      rollback_to:
+        description: 'Optional archived pages-site-* release to restore; blank builds accepted main'
+        type: string
+        required: false
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: pages-publication-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'deploy' }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require accepted main for manual publication
+        if: github.event_name == 'workflow_dispatch'
+        run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: tools/ear-training/package-lock.json
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - run: npm ci --ignore-scripts
+      - run: npm ci --ignore-scripts --prefix tools/ear-training
+      - run: npm ci --ignore-scripts --prefix experiments/rec-demo
+      - run: npm test
+      - run: npm run validate:catalog
+      - run: npm run ear-training:build
+      - name: Prepare read-only PR preview
+        if: github.event_name == 'pull_request'
+        run: python3 -B tools/pages/publication.py preview --revision "$GITHUB_SHA"
+      - name: Prepare verified publication or rollback
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ inputs.previous_release }}
+          ROLLBACK: ${{ inputs.rollback_to }}
+        run: >-
+          python3 -B tools/pages/publication.py prepare --revision "$GITHUB_SHA"
+          --tag "pages-site-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          --previous "$PREVIOUS" --rollback "$ROLLBACK"
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npx playwright test --config=playwright.pages.config.mjs
+      - run: git diff --exit-code
+      - name: Upload recoverable candidate archives
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pages-recovery-candidate
+          path: tools/pages/.build/archives/
+          retention-days: 7
+      - name: Package complete Pages site
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        with:
+          path: tools/pages/.build/site/
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pages-recovery-candidate
+          path: tools/pages/.build/archives/
+      - name: Recheck live checkpoint after any environment approval wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ inputs.previous_release }}
+          ROLLBACK: ${{ inputs.rollback_to }}
+        run: python3 -B tools/pages/publication.py check-live --previous "$PREVIOUS" --rollback "$ROLLBACK"
+      - name: Retain verified durable recovery archives before deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/pages/publication.py archive
+      - name: Deploy reviewed site
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

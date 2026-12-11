@@ -42,6 +42,10 @@ The shared [Piece Catalog and independent General Practice Collection](docs/piec
 retain permanent slugs, complete versions and public assets. Before merging
 catalogue/asset changes for deployment, run `npm run validate:catalog -- --baseline origin/main`.
 
+The [manual Pages publication workflow](docs/pages-publication.md) prepares a
+complete generated site with durable recovery archives and retention-safe rollback.
+The owner controls the one-time Pages source switch and every deployment.
+
 The [Ear Training entries](docs/ear-training/entries.md) use the shared generated
 exercise flow. `npm run ear-training:build` prepares a complete static site under
 `tools/ear-training/.build/site/`, including the pinned piano runtime. Merge alone

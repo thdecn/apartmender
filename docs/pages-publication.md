@@ -1,0 +1,122 @@
+# Manual generated-site publication — sludge-akg / #138
+
+The existing host serves `main:/docs`; generated bundles are not committed.
+The **Publish generated Pages site** workflow prepares and deploys a complete
+site to the same `https://thdecn.github.io/apartmender/` URL. Only a deliberate
+manual run from `main` can create recovery releases or deploy. PR runs have
+read-only permissions, build/test a local preview, and cannot publish.
+Merging this PR does not change Pages settings or deploy anything.
+
+This cutover builds Ear Training from pinned source/lockfiles and preserves the
+currently published recording demo, including its legacy graph and all immutable
+cohorts. It does not publish new recording-demo or MIDI-laboratory source work.
+Public/Auth/Student/Teacher routes, catalogue ordering, Warm Up, existing Practice,
+Auth origin and Supabase configuration stay as authored in accepted main.
+No database migration, hosted flag/account change or additional secret is needed.
+The workflow uses its scoped `GITHUB_TOKEN` only for repository archives/Pages;
+no token is sent to the public site.
+
+## First cutover — owner actions after review and merge
+
+1. Confirm the accepted `main` revision and retain access to repository Settings
+   and Actions. Review green CI and the generated-site tests before publication.
+2. In **Settings → Pages → Build and deployment → Source**, select **GitHub
+   Actions**. Keep the existing hostname/path; do not introduce a custom domain.
+   Protect the `github-pages` environment to allow only `main`; add an approval
+   reviewer if desired. The workflow itself permits manual `main` runs only.
+3. In **Actions → Publish generated Pages site → Run workflow**, select `main`,
+   set `previous_release` to `bootstrap`, leave `rollback_to` blank, and run.
+   Bootstrap requires the live site to have no publication marker and the live
+   recording-demo HTML/pointer to match the accepted tracked baseline. A mismatch
+   stops the run; investigate instead of bypassing it.
+4. Approve the environment deployment if configured. The workflow rechecks the
+   live checkpoint, stores the baseline and complete candidate in durable GitHub
+   Releases, then deploys. Never change/delete an existing archive to force it.
+5. After success, open `/apartmender/pages-release.json` and confirm its release
+   tag and source revision match the run. Open Ear Training signed out and
+   complete the Proton-enabled / Student C-off entry checks under `.14`.
+   Final integrated phone/audio/editor acceptance remains `.15`.
+
+## Subsequent publications
+
+Read `release` from the live `pages-release.json`. Run the same workflow from
+accepted `main` with that exact tag as `previous_release` and blank `rollback_to`.
+A stale/missing live checkpoint fails closed, including after an approval wait.
+Manual deployments share one concurrency group; PR checks use separate groups.
+There is no automatic deployment on push or PR merge.
+
+The previous complete archive supplies the actual recording-demo graph/pointer
+and every old immutable cohort/vendor URL. Fresh source stages ordinary site
+files anew, so removed pages do not linger. An existing immutable path with
+changed bytes aborts instead of overwriting history. An independently authorized
+recording-demo publication needs an explicit workflow/source change; this
+cutover deliberately retains its live version.
+
+## Durable recovery and rollback
+
+Each manual run uses a unique `pages-site-<run-id>-<attempt>` GitHub prerelease,
+marked **not Latest**, containing `site.zip` and `publication.json`. Initial
+cutover also archives `pages-site-<run-id>-<attempt>-baseline` for pre-cutover
+recovery. Every ZIP member has a byte count and SHA-256, with a complete-archive
+SHA-256 and source/workflow revisions. Archives reject changed/missing members,
+unsafe paths, links, duplicate paths and sites over 1 GiB. Keep every publication
+release and asset: the seven-day Actions artifacts and local caches are transport,
+not the durable recovery archive. Each successful candidate cumulatively retains
+all previously published immutable URLs, so a clean runner needs only the live
+complete archive plus an optional rollback target.
+
+To roll back, run from `main` with the **current live** tag as `previous_release`
+and the chosen archived tag as `rollback_to`. The selected ordinary site is
+restored while newer immutable URLs are retained. The rollback is itself archived
+under a new run tag before deployment; `pages-release.json` names the rollback
+run and the restored source revision. Restoring the baseline intentionally removes
+the generated piano feature; tests expect its unavailable entry rather than
+claiming Ear Training acceptance. Never delete newer cohort files during rollback.
+
+An upload failure stays a draft release and prevents deployment. A completed
+archive followed by failed deployment remains a valid recovery candidate, not
+proof that the site changed. Read the actual live marker before retrying. Do not
+reuse an archive tag or overwrite release assets. Bootstrap is permitted only
+when there is no non-draft candidate publication archive in release history and
+the live-baseline checks pass. Baseline-only archives or incomplete draft uploads
+can therefore retry a demonstrably pre-deployment bootstrap.
+
+If an archive completed but the first deployment failed, or a marker unexpectedly
+vanishes after cutover, inspect the release history. Set **both** `previous_release`
+and `rollback_to` to the newest non-draft `pages-site-<run-id>-<attempt>` archive
+(exclude `-baseline`). Missing-marker recovery accepts only that explicit newest
+cumulative archive; older tags, ordinary updates and bootstrap fail closed. The
+complete archive is verified before use, and all its retained URLs are republished.
+If the release archive is missing/corrupt, stop and repair recovery availability;
+never replace it with tracked `docs/`. History API failures also stop publication.
+
+**Before the first successful generated-site publication only**, the owner may
+restore **Deploy from a branch → main → /docs** if the live site is still the
+verified tracked baseline and no additional immutable cohort/vendor URLs exist.
+Generated Ear Training is unavailable on that source-only baseline.
+
+**After any generated-site publication**, keep the cumulative archive-based
+publication/rollback path. Switching to tracked `docs/` can remove older published
+URLs absent from Git, and must not be used as recovery. If Actions is unavailable,
+restore its availability and then republish the verified cumulative recovery
+archive, retaining newer immutable URLs. Leave the existing site in place meanwhile.
+An unexpectedly missing live marker after cutover requires investigation of the
+release/deployment history; do not treat it as permission for a fresh bootstrap.
+
+## Local verification and evidence limits
+
+Install pinned root/recording-demo/Ear Training dependencies, then run `npm test`
+and `npm run ear-training:build`. Remove only ignored `tools/pages/.build/` before
+restaging, then run:
+
+```sh
+python3 -B tools/pages/publication.py preview --revision "$(git rev-parse HEAD)"
+npx playwright test --config=playwright.pages.config.mjs
+```
+
+Preview creates only local archives. Python regression tests cover carry-forward,
+rollback, live checkpoints and malformed archives; the browser suite serves the
+assembled site at `/apartmender/` in Chromium/WebKit, verifies routes and pinned
+runtime/notices, and exercises the shared flow with synthetic Auth/sample data.
+This is not evidence of an actual Pages cutover, real account flags or heard
+phone audio. Actual publication/rollback observations remain owner-operated.
