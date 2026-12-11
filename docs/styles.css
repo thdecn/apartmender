@@ -61,6 +61,12 @@ button {
   display: none !important;
 }
 
+#ear-training {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
 .home {
   display: flex;
   flex-direction: column;
