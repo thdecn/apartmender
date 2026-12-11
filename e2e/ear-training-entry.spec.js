@@ -8,7 +8,7 @@ const button = (page, name) => page.getByRole('button', { name, exact: true });
 let site, errors, calls, setting, status, hold, release, warmEnabled;
 test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
 test.beforeEach(async ({ page, context }) => {
-  site = await serveSite({ basePath: '/apartmender', directory: 'tools/ear-training/.build/site' });
+  site = await serveSite({ basePath: '/apartmender', directory: process.env.EAR_TRAINING_SITE || 'tools/ear-training/.build/site' });
   errors = []; calls = []; setting = { enabled: true }; status = 200; hold = false; release = null; warmEnabled = true;
   page.on('pageerror', error => errors.push(error.message));
   await context.route(/https:\/\/fonts\./, route => route.abort());
