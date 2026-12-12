@@ -25,7 +25,7 @@ test('compare every starter pair from the demo without preparing recording engin
     await selectPair(page, fixture.id);
     await expect(page.getByRole('heading', { name: 'Generated score' })).toBeHidden();
     await page.getByRole('button', { name: 'Compare scores' }).click();
-    await expect(page.locator('#lab-status')).toHaveText('Both scores are ready.');
+    await expect(page.locator('#lab-status')).toHaveText('Loaded the first page of each score.');
     await expect(page.locator('#timing')).toContainText('60 quarter-note BPM · 4/4 meter · Score starts at MIDI tick 0');
     await expect(page.locator('#timing')).toContainText(fixture.midi.notes.length + ' note events');
     const rows = page.locator('#events tr');
@@ -55,6 +55,7 @@ test('compare every starter pair from the demo without preparing recording engin
   }
   await expect(page.getByRole('button', { name: 'Prepare local engines' })).toBeEnabled();
   await page.getByRole('button', { name: 'Tap tempo' }).click();
+  await expect(page.locator('#tempo')).toContainText('Tap again');
 });
 
 test('invalid input and a failed engraving can be corrected or retried', async ({ page }) => {
@@ -75,8 +76,12 @@ test('invalid input and a failed engraving can be corrected or retried', async (
   });
   await compare.click();
   await expect(page.locator('#lab-error')).toContainText('Image decode interrupted');
-  await expect(page.locator('#lab-result')).toBeHidden();
+  await expect(page.locator('#lab-status')).toBeEmpty();
+  await expect(page.locator('#events tr')).toHaveCount(8);
+  expect(await page.locator('#generated-xml').textContent()).toContain('<staves>2</staves>');
+  expect(await page.locator('#reference-xml').textContent()).toBe(readFileSync(fixturePath('c-major-eighths.musicxml'), 'utf8'));
+  await expect(page.locator('#lab-result img')).toHaveCount(1);
   await compare.click();
-  await expect(page.locator('#lab-status')).toHaveText('Both scores are ready.');
+  await expect(page.locator('#lab-status')).toHaveText('Loaded the first page of each score.');
   await expect(page.locator('#events tr')).toHaveCount(8);
 });

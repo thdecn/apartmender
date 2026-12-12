@@ -1,4 +1,4 @@
-import { localScoreXML } from './local-score-xml.mjs';
+import { prepareMusicXMLForLocalParsing } from './local-score-xml.mjs';
 import { createScoreToolkit } from './runtime.mjs';
 
 const PAGE_OPTIONS = Object.freeze({ pageWidth: 2100, pageHeight: 2970, scale: 40,
@@ -85,7 +85,7 @@ export function createScoreViewer(container) {
   function failure(error) {
     const message = error?.message ?? String(error);
     clear(); status.setAttribute('role', 'alert');
-    status.textContent = `Unable to display this score. ${message} Try loading the score again.`;
+    status.textContent = `Unable to display this score. ${message} Try loading the score again. If the engine failed to load, reload the page.`;
     return { outcome: 'error', error: message };
   }
 
@@ -117,7 +117,7 @@ export function createScoreViewer(container) {
       let toolkit;
       try {
         if (typeof musicXML !== 'string' || !musicXML.trim()) throw new Error('No MusicXML was provided.');
-        musicXML = localScoreXML(musicXML);
+        musicXML = prepareMusicXMLForLocalParsing(musicXML);
         const documentXML = new DOMParser().parseFromString(musicXML, 'application/xml');
         if (documentXML.querySelector('parsererror') || documentXML.documentElement.localName !== 'score-partwise'
           || !documentXML.querySelector('part > measure')) throw new Error('MusicXML is malformed or has no measures.');

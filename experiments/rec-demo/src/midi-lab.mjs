@@ -57,6 +57,10 @@ compare.addEventListener('click', async () => {
     const pair = await importMidiPair({ midiFile: midi.files[0], musicXMLFile: reference.files[0] });
     if (request !== generation) return;
     const score = buildStraightScore(pair.handoff, { durationPolicy: 'infer-short-release' });
+    showEvents(pair.handoff);
+    element('generated-xml').textContent = score.musicXML;
+    element('reference-xml').textContent = pair.referenceMusicXML;
+    result.hidden = false;
     // The source timeline gives silence a real score containing measure rests.
     const drawings = await Promise.all([
       generatedView.render({ musicXML: score.musicXML }),
@@ -66,14 +70,10 @@ compare.addEventListener('click', async () => {
     for (const drawing of drawings) {
       if (drawing.outcome !== 'rendered') throw new Error(drawing.error || 'Score rendering did not finish.');
     }
-    showEvents(pair.handoff);
-    element('generated-xml').textContent = score.musicXML;
-    element('reference-xml').textContent = pair.referenceMusicXML;
-    result.hidden = false;
-    status.textContent = 'Both scores are ready.';
+    status.textContent = 'Loaded the first page of each score.';
   } catch (cause) {
     if (request !== generation) return;
-    reset();
+    status.textContent = '';
     error.textContent = `Unable to compare scores. ${cause.message || cause} Check the files and try again.`;
   } finally {
     if (request === generation) compare.disabled = false;
