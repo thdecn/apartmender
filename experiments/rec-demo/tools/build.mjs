@@ -162,6 +162,7 @@ try {
   const release = path.join(publicRoot, basePath);
   const html = await readFile(path.join(out, 'index.html'), 'utf8');
   await writeFile(path.join(publicRoot, 'index.html'), html.replaceAll('./app.mjs', `./${basePath}app.mjs`)
+    .replaceAll('./midi-lab.html', `./${basePath}midi-lab.html`)
     .replaceAll('./style.css', `./${basePath}style.css`).replaceAll('./notices/', `./${basePath}notices/`)
     .replaceAll('./asset-manifest.json', `./${basePath}asset-manifest.json`));
   await writeFile(path.join(publicRoot, 'release.json'), JSON.stringify({ buildId, basePath, manifest: `${basePath}asset-manifest.json` }, null, 2) + '\n');

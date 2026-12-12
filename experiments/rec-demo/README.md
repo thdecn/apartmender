@@ -188,9 +188,7 @@ scores, measured playback expectations and reproduction/inspection commands.
 The silent pair preserves a complete four-second MIDI timeline using a
 non-pitched marker in its authored source; its exports remain untouched.
 
-The laboratory's first slice is an import module, not a new UI. Its tab,
-MuseScore corpus, notation integration and portable bundle controls are
-separate work. `midi-import.mjs` exports:
+The laboratory uses the paired importer in `midi-import.mjs`:
 
 ```js
 const { sources, referenceMusicXML, handoff } = await importMidiPair({
@@ -285,8 +283,7 @@ The caller's raw events, timings and velocity/strength provenance stay intact.
 Silence uses source duration, and the final bar receives rests. Existing staff,
 voice, tie and beaming heuristics still apply. Straight constant 2/4, 3/4 or
 4/4 timing is supported. Ambiguous articulation, triplets, pedal, automatic
-dynamics and tempo inference remain outside this slice. No acoustic engine,
-worker, backend, lab UI or portable bundle host is added.
+dynamics and tempo inference remain outside this slice.
 
 `node --test test/midi-score.test.mjs` checks all five original corpus pairs and
 policy boundaries. After `npm run build`, run
@@ -296,6 +293,19 @@ complete generated measures with the untouched references, render both with
 pinned Verovio, preserve the raw handoff and demonstrate that altered reference
 pitches/types do not influence output. Browser passes establish renderability
 and structural equivalence, not owner readability acceptance.
+
+## Comparing files in the MIDI laboratory
+
+From the recording demo choose **Open MIDI laboratory**, select the two files
+from a starter pair under `fixtures/notation-lab/`, then choose **Compare scores**.
+The table reports the MIDI timeline in seconds from score zero and the source of
+each available velocity or strength value. A silent performance has zero rows
+and still renders its rest measures. Both scores have independent page and zoom
+controls, with the original and generated MusicXML available below each viewer.
+Changing either file clears the old comparison. After a file or engraving error,
+correct the selection or retry the same pair. **Back to recording demo** returns
+to the recording engines. Run `npx playwright test e2e/midi-lab.spec.mjs` after
+building to exercise the view with Chromium and WebKit.
 
 ## Straight-rhythm MusicXML
 

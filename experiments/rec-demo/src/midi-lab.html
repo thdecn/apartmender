@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'">
+  <title>MIDI laboratory · Piano recording demo</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./midi-lab.mjs"></script>
+</head>
+<body>
+  <main class="midi-lab">
+    <a href="../../">Back to recording demo</a>
+    <h1>MIDI laboratory</h1>
+    <p>Select the MIDI and uncompressed MusicXML exported from the same score. Both files stay on this device.</p>
+    <section class="controls" aria-label="Score files">
+      <label for="midi-file">MIDI performance</label>
+      <input id="midi-file" type="file" accept=".mid,.midi">
+      <label for="reference-file">Reference MusicXML</label>
+      <input id="reference-file" type="file" accept=".musicxml,.xml">
+      <button id="compare" disabled>Compare scores</button>
+    </section>
+    <p role="status" id="lab-status"></p>
+    <p role="alert" id="lab-error"></p>
+    <div id="lab-result" hidden>
+      <h2>Imported timing and events</h2>
+      <p id="timing"></p>
+      <div class="table-scroll"><table aria-label="Reduced note events"><thead><tr>
+        <th>MIDI pitch</th><th>Start (s)</th><th>End (s)</th><th>Velocity (source)</th><th>Strength (source)</th>
+      </tr></thead><tbody id="events"></tbody></table></div>
+      <div class="score-comparison">
+        <section aria-labelledby="generated-heading">
+          <h2 id="generated-heading">Generated score</h2>
+          <div id="generated-view"></div>
+          <details><summary>Generated MusicXML</summary><pre id="generated-xml"></pre></details>
+        </section>
+        <section aria-labelledby="reference-heading">
+          <h2 id="reference-heading">Reference score</h2>
+          <div id="reference-view"></div>
+          <details><summary>Original MusicXML</summary><pre id="reference-xml"></pre></details>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
