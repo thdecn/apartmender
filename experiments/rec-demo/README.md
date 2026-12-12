@@ -257,6 +257,46 @@ renderer, audio context or inference worker. The parser is pinned directly as
 The build emits a self-contained browser ESM import module and retains its
 license notice in the immutable release cohort.
 
+## MIDI reconstruction with known timing
+
+The same `buildStraightScore` builder accepts the importer's reduced
+`score-start` handoff. Pass only `imported.handoff`, never the source MusicXML
+or its voices, staves, spelling, articulation or written durations:
+
+```js
+const score = buildStraightScore(imported.handoff, {
+  durationPolicy: 'infer-short-release',
+});
+```
+
+The default `nearest-grid` policy preserves recording behavior. The optional
+lab interpretation addresses MuseScore's deliberately shortened MIDI note
+releases, which otherwise split the isolated whole-note fixtures. An attack
+must already be on the sixteenth grid. An off-grid release within 6.25% of a
+metric-aligned whole/dotted/shorter written value may extend to that value's
+end, bounded by the next same-staff attack and the existing final bar. Exact
+grid releases keep their rests. This is a declared interpretation of performed
+release times, not articulation detection or a general expressive-MIDI solution.
+The builder neither reads the fixture manifest nor detects a piece by pitch.
+
+`quantization` retains the chosen `timeOrigin`, `durationPolicy`, inference
+assumptions, `inferredReleaseNoteIds` and actual maximum onset/offset errors.
+The caller's raw events, timings and velocity/strength provenance stay intact.
+Silence uses source duration, and the final bar receives rests. Existing staff,
+voice, tie and beaming heuristics still apply. Straight constant 2/4, 3/4 or
+4/4 timing is supported. Ambiguous articulation, triplets, pedal, automatic
+dynamics and tempo inference remain outside this slice. No acoustic engine,
+worker, backend, lab UI or portable bundle host is added.
+
+`node --test test/midi-score.test.mjs` checks all five original corpus pairs and
+policy boundaries. After `npm run build`, run
+`npx playwright test e2e/midi-score.spec.mjs e2e/score.spec.mjs e2e/notation-fixtures.spec.mjs`.
+The browser checks independently compare written pitch/onset/duration and
+complete generated measures with the untouched references, render both with
+pinned Verovio, preserve the raw handoff and demonstrate that altered reference
+pitches/types do not influence output. Browser passes establish renderability
+and structural equivalence, not owner readability acceptance.
+
 ## Straight-rhythm MusicXML
 
 `buildStraightScore(take.transcription)` returns `take.score`, containing

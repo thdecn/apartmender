@@ -15,7 +15,7 @@ const fraction = ticks => {
 };
 
 function quantize(take) {
-  if (take?.schemaVersion !== 1 || take.timeOrigin !== 'count-in-end' || take.timeUnit !== 'seconds'
+  if (take?.schemaVersion !== 1 || !['count-in-end', 'score-start'].includes(take.timeOrigin) || take.timeUnit !== 'seconds'
     || ![2, 3, 4].includes(take.meter?.beats) || take.meter.beatType !== QUARTER_BEAT_TYPE
     || !Number.isFinite(take.tempoBPM) || take.tempoBPM <= 0
     || !Number.isFinite(take.durationSeconds) || take.durationSeconds <= 0 || !Array.isArray(take.notes)) {
@@ -35,6 +35,34 @@ function quantize(take) {
       onsetQuarters: fraction(start), durationQuarters: fraction(end - start) };
   });
   return { notes, ticksPerSecond };
+}
+
+// Only the opt-in lab interpretation treats near-full, off-grid MIDI releases
+// as shortened playback of an aligned written value. Raw events never change.
+function inferShortReleases(take, notes, ticksPerSecond) {
+  const measureTicks = take.meter.beats * DIVISIONS;
+  const finalBarEnd = Math.ceil(take.durationSeconds * ticksPerSecond / measureTicks) * measureTicks;
+  const inferred = [];
+  for (const note of notes) {
+    const raw = take.notes[note.id - 1];
+    const onset = raw.onsetSeconds * ticksPerSecond;
+    const offset = raw.offsetSeconds * ticksPerSecond;
+    // An exact grid release may intentionally leave a rest. Likewise, an
+    // unaligned attack is ambiguous, so retain nearest-grid behavior.
+    if (Math.abs(onset - note.start) > 1e-7 || Math.abs(offset - Math.round(offset)) < 1e-7) continue;
+    const nextAttack = notes.reduce((next, other) => other.staff === note.staff && other.start > note.start
+      ? Math.min(next, other.start) : next, finalBarEnd);
+    const value = VALUES.find(value => {
+      const end = note.start + value.ticks;
+      return note.start % measureTicks % value.alignment === 0 && end <= nextAttack
+        && offset < end && end - offset <= value.ticks / 16 + 1e-7;
+    });
+    if (!value || note.start + value.ticks === note.end) continue;
+    note.end = note.start + value.ticks;
+    note.durationQuarters = fraction(note.end - note.start);
+    inferred.push(note.id);
+  }
+  return inferred;
 }
 
 function voicesFor(notes) {
@@ -145,8 +173,11 @@ function noteXML(segment, voice, accidentals) {
   }).join('');
 }
 
-export function buildStraightScore(take) {
-  const { notes, ticksPerSecond } = quantize(take), voices = voicesFor(notes);
+export function buildStraightScore(take, { durationPolicy = 'nearest-grid' } = {}) {
+  if (!['nearest-grid', 'infer-short-release'].includes(durationPolicy)) throw new Error('Unsupported score duration policy.');
+  const { notes, ticksPerSecond } = quantize(take);
+  const inferredReleaseNoteIds = durationPolicy === 'infer-short-release' ? inferShortReleases(take, notes, ticksPerSecond) : [];
+  const voices = voicesFor(notes);
   const measureTicks = take.meter.beats * DIVISIONS;
   const end = notes.reduce((end, note) => Math.max(end, note.end), Math.max(SIXTEENTH_TICKS,
     Math.round(take.durationSeconds * ticksPerSecond / SIXTEENTH_TICKS) * SIXTEENTH_TICKS));
@@ -178,7 +209,11 @@ export function buildStraightScore(take) {
   const musicXML = `<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1">${measures.join('')}</part></score-partwise>`;
   return { schemaVersion: 1, rhythm: 'straight', divisions: DIVISIONS, meter: { ...take.meter }, tempoBPM: take.tempoBPM,
     measureCount, voiceCount: voices.length, noteCount: notes.length, notes, musicXML,
-    quantization: { gridQuarterNotes: fraction(SIXTEENTH_TICKS), policy: 'Nearest sixteenth from count-in zero; minimum one sixteenth; final measure padded with rests.',
+    quantization: { gridQuarterNotes: fraction(SIXTEENTH_TICKS), timeOrigin: take.timeOrigin, durationPolicy,
+      inferredReleaseNoteIds, assumptions: durationPolicy === 'infer-short-release'
+        ? ['Aligned off-grid releases within 6.25% of a written value may extend to its end, bounded by the next same-staff attack and final bar.',
+          'Short release may also mean articulation. Ambiguous articulation and arbitrary expressive rhythms remain unsupported.'] : [],
+      policy: `Nearest sixteenth from ${take.timeOrigin === 'score-start' ? 'score' : 'count-in'} zero; minimum one sixteenth; final measure padded with rests.`,
       maxOnsetErrorSeconds: notes.reduce((max, note) => Math.max(max, Math.abs(note.start / ticksPerSecond - take.notes[note.id - 1].onsetSeconds)), 0),
       maxOffsetErrorSeconds: notes.reduce((max, note) => Math.max(max, Math.abs(note.end / ticksPerSecond - take.notes[note.id - 1].offsetSeconds)), 0) } };
 }
