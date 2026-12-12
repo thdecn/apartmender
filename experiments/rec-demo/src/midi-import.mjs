@@ -1,3 +1,4 @@
+import { prepareMusicXMLForLocalParsing } from './local-score-xml.mjs';
 import { parseMidi } from 'midi-file';
 import { normalizeNoteEvents } from './events.mjs';
 
@@ -24,7 +25,7 @@ function isAtScoreOrigin(element) {
 // The browser parser is deliberately used only for timing; the DOM never
 // becomes input to reconstruction. The original XML is returned separately.
 export function readReferenceTiming(xml) {
-  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  const doc = new DOMParser().parseFromString(prepareMusicXMLForLocalParsing(xml), 'application/xml');
   if (doc.querySelector('parsererror') || doc.documentElement.localName !== 'score-partwise') {
     fail('provide uncompressed, well-formed score-partwise MusicXML.');
   }
