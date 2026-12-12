@@ -197,7 +197,11 @@ const { sources, referenceMusicXML, handoff } = await importMidiPair({
 ```
 
 Inputs are browser `File`/`Blob` objects: an uncompressed MIDI file and its
-uncompressed UTF-8 score-partwise MusicXML reference. `sources.midi` and
+uncompressed UTF-8 score-partwise MusicXML reference. The importer accepts files
+without a DOCTYPE and the exact single-line MusicXML 4.0 partwise DOCTYPE in
+the MuseScore starter exports, omitting that declaration during local parsing.
+Other DOCTYPE spellings and entity declarations produce an import error.
+`sources.midi` and
 `sources.musicXML` retain the original immutable objects and bytes.
 `referenceMusicXML` is reserved for reference rendering/evaluation, separate
 from `handoff`. The generated-score path must receive only `handoff`.
