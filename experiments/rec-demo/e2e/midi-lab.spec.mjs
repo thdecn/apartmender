@@ -165,28 +165,28 @@ test('bad bundle version, damaged source and changed evidence fail visibly, then
   await selectPair(page, 'c-major-eighths');
   await page.getByRole('button', { name: 'Compare scores' }).click();
   const original = await saveBundle(page);
-  const missingList = original.result.musicXML.replace(/<part-list>.*?<\/part-list>/s, '');
-  const orphanPart = original.result.musicXML.replace('<part id="P1">', '<part id="unknown">');
-  const changedPitch = original.result.musicXML.replace('<step>C</step>', '<step>G</step>');
-  const changedAlteration = original.result.musicXML.replace('<alter>0</alter>', '<alter>1</alter>');
-  const changedDuration = original.result.musicXML.replace('<duration>2</duration>', '<duration>4</duration>');
-  const pedal = original.result.musicXML.replace('<direction-type>', '<direction-type><pedal type="start"/></direction-type><direction-type>');
-  const articulation = original.result.musicXML.replace('</note>', '<notations><articulations><staccato/></articulations></notations></note>');
-  const changedPlayback = original.result.musicXML.replace('<sound tempo=', '<sound damper-pedal="yes" tempo=');
+  const xml = original.result.musicXML;
+  const inconsistentScores = [
+    'different',
+    xml.replace(/<part-list>.*?<\/part-list>/s, ''),
+    xml.replace('<part id="P1">', '<part id="unknown">'),
+    xml.replace('<step>C</step>', '<step>G</step>'),
+    xml.replace('<alter>0</alter>', '<alter>1</alter>'),
+    xml.replace('<duration>2</duration>', '<duration>4</duration>'),
+    xml.replace('</note>', '<notations><articulations><staccato/></articulations></notations></note>'),
+    xml.replace('<direction-type>', '<direction-type><pedal type="start"/></direction-type><direction-type>'),
+    xml.replace('<sound tempo=', '<sound damper-pedal="yes" tempo='),
+    xml.replace('<beat-unit>quarter</beat-unit>', '<beat-unit>half</beat-unit>'),
+    xml.replace(/<direction-type>.*?<\/direction-type>/s, ''),
+  ];
   const changedSource = structuredClone(original);
   changedSource.sources.midi.sha256 = '0'.repeat(64);
   for (const [file, message] of [
     [{ ...original, version: 2 }, 'Unsupported MIDI laboratory bundle version'],
     [changedSource, 'MIDI checksum mismatch'],
-    [{ ...original, result: { ...original.result, musicXML: 'different' } }, 'differs from the saved bundle'],
-    [{ ...original, result: { ...original.result, musicXML: missingList } }, 'differs from the saved bundle'],
-    [{ ...original, result: { ...original.result, musicXML: orphanPart } }, 'differs from the saved bundle'],
-    [{ ...original, result: { ...original.result, musicXML: changedPitch } }, 'differs from the saved bundle'],
-    [{ ...original, result: { ...original.result, musicXML: changedAlteration } }, 'differs from the saved bundle'],
-    [{ ...original, result: { ...original.result, musicXML: changedDuration } }, 'differs from the saved bundle'],
-    [{ ...original, result: { ...original.result, musicXML: articulation } }, 'differs from the saved bundle'],
-    [{ ...original, result: { ...original.result, musicXML: pedal } }, 'differs from the saved bundle'],
-    [{ ...original, result: { ...original.result, musicXML: changedPlayback } }, 'differs from the saved bundle'],
+    ...inconsistentScores.map(musicXML => [
+      { ...original, result: { ...original.result, musicXML } }, 'differs from the saved bundle',
+    ]),
     [{ ...original, configuration: {} }, 'Unsupported bundle configuration'],
   ]) {
     await openBundleFile(page, file);

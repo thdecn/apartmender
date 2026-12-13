@@ -8,11 +8,18 @@ function isTempoDirection(direction) {
     'direction-type': ['metronome'],
     metronome: ['beat-unit', 'per-minute'],
   };
+  const metronomes = direction.querySelectorAll(':scope > direction-type > metronome');
+  const units = direction.querySelectorAll('metronome > beat-unit');
+  const rates = direction.querySelectorAll('metronome > per-minute');
+  const sounds = direction.querySelectorAll(':scope > sound[tempo]');
+  if (metronomes.length !== 1 || units.length !== 1 || rates.length !== 1 || sounds.length !== 1 ||
+      units[0].textContent.trim() !== 'quarter' ||
+      Number(rates[0].textContent) !== Number(sounds[0].getAttribute('tempo'))) return false;
   return [...direction.querySelectorAll('*')].every(node => {
     if (!allowedChildren[node.parentElement.localName]?.includes(node.localName)) return false;
     return node.localName !== 'sound' || (node.hasAttribute('tempo') &&
       [...node.attributes].every(attribute => ['tempo', 'id', 'xml:id'].includes(attribute.name)));
-  }) && Boolean(direction.querySelector('metronome, sound[tempo]'));
+  });
 }
 
 // The caller has already checked the known tempo/meter. The shared piano index
@@ -26,10 +33,11 @@ export async function generatedMeasures(doc) {
   if (doc.querySelector('note > notations > :not(tied), note[dynamics], note[end-dynamics], note[attack], note[release], note[pizzicato]')) {
     throw new Error('Unsupported expression in saved score.');
   }
-  for (const direction of doc.querySelectorAll('part > measure > direction')) {
-    if (!isTempoDirection(direction)) throw new Error('Unsupported musical direction in saved score.');
-    direction.remove();
+  const directions = doc.querySelectorAll('part > measure > direction');
+  if (directions.length !== 1 || !isTempoDirection(directions[0])) {
+    throw new Error('Expected the generated quarter-note tempo marking and matching playback tempo.');
   }
+  directions[0].remove();
   const bytes = new TextEncoder().encode(new XMLSerializer().serializeToString(doc));
   const { index } = await indexScore(bytes, { slug: 'midi-lab', editionId: await scoreEditionId(bytes) });
   const measures = doc.querySelectorAll('part > measure');
