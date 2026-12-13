@@ -1,3 +1,4 @@
+import { musicalStructure } from './musical-structure.mjs';
 import { test, expect } from '@playwright/test';
 import { midiBytes, noteOn, noteOff, end, referenceXML } from '../fixtures/midi-import-samples.mjs';
 import { createHash } from 'node:crypto';
@@ -106,23 +107,6 @@ async function openBundleFile(page, data) {
     name: 'experiment.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)),
   });
   await page.getByRole('button', { name: 'Open bundle' }).click();
-}
-
-// The existing notation index resolves measure-relative onsets, durations,
-// rests, ties and independent voices without relying on generated XML IDs.
-async function musicalStructure(page, xml) {
-  return page.evaluate(async musicXML => {
-    const { indexScore, scoreEditionId } = await import('../../../notation/score-index.js');
-    const doc = new DOMParser().parseFromString(musicXML, 'application/xml');
-    const tempo = doc.querySelector('direction sound')?.getAttribute('tempo');
-    doc.querySelectorAll('direction').forEach(direction => direction.remove());
-    const bytes = new TextEncoder().encode(new XMLSerializer().serializeToString(doc));
-    const { index } = await indexScore(bytes, { slug: 'midi-lab', editionId: await scoreEditionId(bytes) });
-    const musicalEvent = ({ pitch, onset, duration, staff, voice, chord, tieStart, tieStop, beams, accidental }) =>
-      ({ pitch, onset, duration, staff, voice, chord, tieStart, tieStop, beams, accidental });
-    return { tempo, measures: index.measures.map(({ duration, notes, rests }) =>
-      ({ duration, notes: notes.map(musicalEvent), rests: rests.map(musicalEvent) })) };
-  }, xml);
 }
 
 test('portable bundles reproduce the starter corpus in a fresh browser context', async ({ page, browser }) => {

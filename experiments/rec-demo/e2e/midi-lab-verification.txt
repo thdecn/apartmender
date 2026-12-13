@@ -1,5 +1,0 @@
-notation-fixtures.spec.mjs
-midi-import.spec.mjs
-midi-score.spec.mjs
-midi-lab.spec.mjs
-magenta.spec.mjs › one captured take compares both real engines with independently selectable scores and no uploads

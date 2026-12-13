@@ -18,7 +18,7 @@ npm run lab:verify
 npx playwright show-report
 ```
 
-The command builds the demo, checks the original files and runs the browser tests listed in [the suite](../e2e/midi-lab-verification.txt). In the HTML report, open **compare every starter pair** for five labelled desktop screenshots from the actual lab. Under each **MIDI reconstruction** result, `structure.json` contains independent reference and generated pitch, onset and duration values, bar and voice durations, and the silence false-positive count where applicable.
+The command builds the demo, checks the original files and runs a required recording control on both browsers before the [four lab suites](../package.json). The recording result appears in the terminal. In the HTML report, open **compare every starter pair** for five labelled desktop screenshots from the actual lab. Under each **MIDI reconstruction** result, `structure.json` contains independent reference and generated pitch, onset, duration, written note type and dot count, bar and voice durations, and the silence false-positive count where applicable.
 
 ## Starter results
 
@@ -30,7 +30,7 @@ The 13 December 2026 run used the demo from Apartmender main `9f21867` with thes
 | Isolated C3, C4 and C5 | 1 event per pair, MIDI 48, 60 and 72 respectively. Attack at 4 s and release at 3743/480 s | 1 full rest bar, then 1 whole note at the matching pitch |
 | C-major eighths | MIDI 60, 62, 64, 65, 67, 69, 71, 72. Attacks every 0.5 s starting at zero, each held for 227/480 s | 8 eighth notes from C4 to C5 in 1 bar |
 
-Every generated bar and each voice in it spans four quarters. The comparison uses sounding pitch, onset and duration read independently from the reference and generated notation. Original file identities are checked separately. For export provenance and the short-release convention see the [fixture notes](../fixtures/notation-lab/README.md).
+Every generated bar and each voice in it spans four quarters. The comparison uses sounding pitch, onset, duration and the written type and dots of every pitched note read independently from the reference and generated notation. Original file identities are checked separately. For export provenance and the short-release convention see the [fixture notes](../fixtures/notation-lab/README.md).
 
 The bypass check changes reference voice, staff, spelling/pitch and written duration while keeping the MIDI and known timing fixed. It compares the reduced generator input and the resulting indexed measures. The file-picker run inspects events and both labelled engravings, retries bad input and a renderer failure, and observes no model worker or model download. Reopening a saved bundle in a fresh browser context reproduces the source files and musical structure. The recording control takes one synthetic microphone recording through both local engines and displays each result.
 
