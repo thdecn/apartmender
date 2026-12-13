@@ -300,6 +300,8 @@ and structural equivalence, not owner readability acceptance.
 
 ## Comparing files in the MIDI laboratory
 
+The [starter regression report and owner review guide](evidence/midi-lab-verification.md) covers the original pairs, score comparison and bundle round-trip.
+
 From the recording demo choose **Open MIDI laboratory**, select the two files
 from a starter pair under `fixtures/notation-lab/`, then choose **Compare scores**.
 The table reports the MIDI timeline in seconds from score zero and the source of

@@ -18,7 +18,7 @@ async function selectPair(page, id) {
   await page.getByLabel('Reference MusicXML').setInputFiles(fixturePath(id + '.musicxml'));
 }
 
-test('compare every starter pair from the demo without preparing recording engines', async ({ page }) => {
+test('compare every starter pair from the demo without preparing recording engines', async ({ page }, testInfo) => {
   const requests = [], workers = [];
   page.on('request', request => requests.push(request.url()));
   page.on('worker', worker => workers.push(worker.url()));
@@ -42,8 +42,15 @@ test('compare every starter pair from the demo without preparing recording engin
     for (const name of ['Generated score', 'Reference score']) {
       const region = page.getByRole('region', { name, exact: true });
       await expect(region.getByRole('img')).toBeVisible();
-      await region.getByLabel('Score zoom').selectOption('150');
+      await region.getByLabel('Score zoom').selectOption('200');
     }
+    // Keep the mobile interaction checks above; capture a zoomed desktop pair for the owner.
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ width: 1440, height: 510 });
+    const capture = testInfo.outputPath(fixture.id + '.png');
+    await page.locator('.score-comparison').screenshot({ path: capture });
+    await testInfo.attach(fixture.id, { path: capture, contentType: 'image/png' });
+    await page.setViewportSize(viewport);
     expect(await page.locator('#reference-xml').textContent()).toBe(readFileSync(fixturePath(fixture.id + '.musicxml'), 'utf8'));
     expect(await page.locator('#generated-xml').textContent()).toContain('<staves>2</staves>');
   }

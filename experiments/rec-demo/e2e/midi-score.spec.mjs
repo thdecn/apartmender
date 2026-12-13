@@ -25,7 +25,10 @@ for (const fixture of manifest.fixtures) {
       const pair = await imported(xml), before = JSON.stringify(pair.handoff);
       const score = buildStraightScore(pair.handoff, { durationPolicy: 'infer-short-release' });
       // A timing-preserving but deliberately false reference must not affect reconstruction.
-      const poisoned = xml.replaceAll('<step>C</step>', '<step>F</step>').replaceAll('<type>eighth</type>', '<type>whole</type>');
+      const poisoned = xml.replaceAll('<step>C</step>', '<step>F</step>')
+        .replaceAll('<voice>1</voice>', '<voice>2</voice>')
+        .replace(/<duration>\d+<\/duration>/g, '<duration>7</duration>')
+        .replace(/<type>[^<]+<\/type>/g, '<type>half</type><staff>2</staff>');
       const other = await imported(poisoned);
       const reference = new DOMParser().parseFromString(xml, 'application/xml');
       let divisions, cursor = 0;
@@ -43,12 +46,18 @@ for (const fixture of manifest.fixtures) {
           cursor += duration;
         }
       }
-      const doc = new DOMParser().parseFromString(score.musicXML, 'application/xml');
-      doc.querySelectorAll('direction').forEach(direction => direction.remove());
-      const bytes = new TextEncoder().encode(new XMLSerializer().serializeToString(doc));
-      const { index } = await indexScore(bytes, { slug: 'midi-lab', editionId: await scoreEditionId(bytes) });
+      async function measuresOf(musicXML) {
+        const doc = new DOMParser().parseFromString(musicXML, 'application/xml');
+        doc.querySelectorAll('direction').forEach(direction => direction.remove());
+        const bytes = new TextEncoder().encode(new XMLSerializer().serializeToString(doc));
+        const { index } = await indexScore(bytes, { slug: 'midi-lab', editionId: await scoreEditionId(bytes) });
+        return index.measures;
+      }
+      const measures = await measuresOf(score.musicXML);
+      const otherScore = buildStraightScore(other.handoff, { durationPolicy: 'infer-short-release' });
+      const sameMeasures = JSON.stringify(measures) === JSON.stringify(await measuresOf(otherScore.musicXML));
       const number = rational => rational.numerator / rational.denominator;
-      const actual = index.measures.flatMap((measure, i) => measure.notes.map(note => ({
+      const actual = measures.flatMap((measure, i) => measure.notes.map(note => ({
         pitchMidi: (note.pitch.octave + 1) * 12 + { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[note.pitch.step] + note.pitch.alter,
         onset: i * pair.handoff.meter.beats + number(note.onset), duration: number(note.duration),
       })));
@@ -63,14 +72,16 @@ for (const fixture of manifest.fixtures) {
           rendered.push(pages);
         }
       } finally { toolkit.destroy(); }
-      return { expected, actual, totalReferenceQuarters: cursor, measureDurations: index.measures.map(m => number(m.duration)),
-        voiceDurations: index.measures.map(m => [...new Set([...m.notes, ...m.rests].map(n => n.voice))].map(voice =>
+      return { expected, actual, totalReferenceQuarters: cursor, measureDurations: measures.map(m => number(m.duration)),
+        voiceDurations: measures.map(m => [...new Set([...m.notes, ...m.rests].map(n => n.voice))].map(voice =>
           [...m.notes, ...m.rests].filter(n => n.voice === voice && !n.chord).reduce((sum,n) => sum + number(n.duration), 0))),
-        staves: [...new Set(index.measures.flatMap(m => [...m.notes, ...m.rests].map(n => n.staff)))],
-        unchanged: before === JSON.stringify(pair.handoff), noReferenceHints: score.musicXML === buildStraightScore(other.handoff, { durationPolicy: 'infer-short-release' }).musicXML,
+        staves: [...new Set(measures.flatMap(m => [...m.notes, ...m.rests].map(n => n.staff)))],
+        unchanged: before === JSON.stringify(pair.handoff), noReferenceHints: before === JSON.stringify(other.handoff) && sameMeasures,
         sourceXML: await pair.sources.musicXML.text(), workers, xml: score.musicXML, rendered, quantization: score.quantization };
     }, { midi: [...readFileSync(new URL(`${fixture.id}.mid`, root))], xml: readFileSync(new URL(`${fixture.id}.musicxml`, root), 'utf8'),
       importURL: moduleURL('midi-import.mjs'), scoreURL: moduleURL('score.mjs') });
+    const silenceFalsePositives = fixture.id === 'silence' ? result.actual.length : null;
+    if (fixture.id === 'silence') expect(silenceFalsePositives).toBe(0);
     expect(result.actual).toEqual(result.expected);
     expect(result.measureDurations).toEqual(Array(fixture.reference.measureCount).fill(4));
     expect(result.voiceDurations.flat().every(duration => duration === 4)).toBe(true);
@@ -80,6 +91,6 @@ for (const fixture of manifest.fixtures) {
     expect(requests.some(url => /inference-worker|magenta-worker|model\.json|weights\.bin|supabase/i.test(url))).toBe(false);
     await testInfo.attach('generated.musicxml', { body: result.xml, contentType: 'application/xml' });
     await testInfo.attach('generated.svg', { body: result.rendered[1][0], contentType: 'image/svg+xml' });
-    await testInfo.attach('structure.json', { body: JSON.stringify({ ...result, xml: undefined, rendered: undefined, sourceXML: undefined }, null, 2), contentType: 'application/json' });
+    await testInfo.attach('structure.json', { body: JSON.stringify({ ...result, silenceFalsePositives, xml: undefined, rendered: undefined, sourceXML: undefined }, null, 2), contentType: 'application/json' });
   });
 }
