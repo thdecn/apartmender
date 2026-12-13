@@ -170,6 +170,9 @@ test('bad bundle version, damaged source and changed evidence fail visibly, then
   const changedPitch = original.result.musicXML.replace('<step>C</step>', '<step>G</step>');
   const changedAlteration = original.result.musicXML.replace('<alter>0</alter>', '<alter>1</alter>');
   const changedDuration = original.result.musicXML.replace('<duration>2</duration>', '<duration>4</duration>');
+  const pedal = original.result.musicXML.replace('<direction-type>', '<direction-type><pedal type="start"/></direction-type><direction-type>');
+  const articulation = original.result.musicXML.replace('</note>', '<notations><articulations><staccato/></articulations></notations></note>');
+  const changedPlayback = original.result.musicXML.replace('<sound tempo=', '<sound damper-pedal="yes" tempo=');
   const changedSource = structuredClone(original);
   changedSource.sources.midi.sha256 = '0'.repeat(64);
   for (const [file, message] of [
@@ -181,6 +184,9 @@ test('bad bundle version, damaged source and changed evidence fail visibly, then
     [{ ...original, result: { ...original.result, musicXML: changedPitch } }, 'differs from the saved bundle'],
     [{ ...original, result: { ...original.result, musicXML: changedAlteration } }, 'differs from the saved bundle'],
     [{ ...original, result: { ...original.result, musicXML: changedDuration } }, 'differs from the saved bundle'],
+    [{ ...original, result: { ...original.result, musicXML: articulation } }, 'differs from the saved bundle'],
+    [{ ...original, result: { ...original.result, musicXML: pedal } }, 'differs from the saved bundle'],
+    [{ ...original, result: { ...original.result, musicXML: changedPlayback } }, 'differs from the saved bundle'],
     [{ ...original, configuration: {} }, 'Unsupported bundle configuration'],
   ]) {
     await openBundleFile(page, file);
@@ -194,4 +200,16 @@ test('bad bundle version, damaged source and changed evidence fail visibly, then
     .replace(/<duration>(\d+)<\/duration>/g, (_, ticks) => `<duration>${Number(ticks) * 2}</duration>`);
   await openBundleFile(page, { ...original, result: { ...original.result, musicXML: equivalentXML } });
   await expect(page.locator('#lab-status')).toContainText('Loaded the first page');
+});
+
+test('silent bundle accepts independent staff voices serialized in reverse order', async ({ page }) => {
+  await openLab(page);
+  await selectPair(page, 'silence');
+  await page.getByRole('button', { name: 'Compare scores' }).click();
+  const saved = await saveBundle(page);
+  const swapped = saved.result.musicXML.replace(/(<note>.*?<\/note>)(<backup>.*?<\/backup>)(<note>.*?<\/note>)/s, '$3$2$1');
+  expect(swapped).not.toBe(saved.result.musicXML);
+  await openBundleFile(page, { ...saved, result: { ...saved.result, musicXML: swapped } });
+  await expect(page.locator('#lab-status')).toContainText('Loaded the first page');
+  await expect(page.locator('#events tr')).toHaveCount(0);
 });

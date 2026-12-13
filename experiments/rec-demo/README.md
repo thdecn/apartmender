@@ -331,7 +331,9 @@ recomputed result with the saved evidence. When generated XML differs in seriali
 the declared piano part and compares tempo and indexed musical events, including
 measure durations, written rhythms, pitches, voices, staves, rests and ties.
 Layout coordinates, print directives and generated note IDs do not affect that
-comparison. Original file checksums remain byte-exact.
+comparison. The generated straight-rhythm format supports tempo directions and
+ties. Reopening rejects unsupported expressive notation such as pedal or
+articulation changes. Original file checksums remain byte-exact.
 An unsupported or inconsistent file
 displays an error and can be replaced. The browser does not keep a history.
 
