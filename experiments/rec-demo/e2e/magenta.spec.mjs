@@ -56,7 +56,7 @@ async function reportDownload(page, testInfo, filename) {
   return JSON.parse(await readFile(output, 'utf8'));
 }
 
-test('one captured take compares both real engines with independently selectable scores and no uploads', async ({ page, context }, testInfo) => {
+test('one captured take compares both real engines with independently selectable scores and no uploads', { tag: '@lab-recording-control' }, async ({ page, context }, testInfo) => {
   const requests = [], errors = [];
   context.on('request', request => requests.push({ url: request.url(), method: request.method(), body: request.postData() }));
   page.on('pageerror', error => errors.push(error.message));

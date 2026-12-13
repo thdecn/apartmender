@@ -1,3 +1,4 @@
+import { musicalStructure } from './musical-structure.mjs';
 import { test, expect } from '@playwright/test';
 import { midiBytes, noteOn, noteOff, end, referenceXML } from '../fixtures/midi-import-samples.mjs';
 import { createHash } from 'node:crypto';
@@ -18,7 +19,7 @@ async function selectPair(page, id) {
   await page.getByLabel('Reference MusicXML').setInputFiles(fixturePath(id + '.musicxml'));
 }
 
-test('compare every starter pair from the demo without preparing recording engines', async ({ page }) => {
+test('compare every starter pair from the demo without preparing recording engines', async ({ page }, testInfo) => {
   const requests = [], workers = [];
   page.on('request', request => requests.push(request.url()));
   page.on('worker', worker => workers.push(worker.url()));
@@ -42,8 +43,15 @@ test('compare every starter pair from the demo without preparing recording engin
     for (const name of ['Generated score', 'Reference score']) {
       const region = page.getByRole('region', { name, exact: true });
       await expect(region.getByRole('img')).toBeVisible();
-      await region.getByLabel('Score zoom').selectOption('150');
+      await region.getByLabel('Score zoom').selectOption('200');
     }
+    // Keep the mobile interaction checks above; capture a zoomed desktop pair for the owner.
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ width: 1440, height: 510 });
+    const capture = testInfo.outputPath(fixture.id + '.png');
+    await page.locator('.score-comparison').screenshot({ path: capture });
+    await testInfo.attach(fixture.id, { path: capture, contentType: 'image/png' });
+    await page.setViewportSize(viewport);
     expect(await page.locator('#reference-xml').textContent()).toBe(readFileSync(fixturePath(fixture.id + '.musicxml'), 'utf8'));
     expect(await page.locator('#generated-xml').textContent()).toContain('<staves>2</staves>');
   }
@@ -99,23 +107,6 @@ async function openBundleFile(page, data) {
     name: 'experiment.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)),
   });
   await page.getByRole('button', { name: 'Open bundle' }).click();
-}
-
-// The existing notation index resolves measure-relative onsets, durations,
-// rests, ties and independent voices without relying on generated XML IDs.
-async function musicalStructure(page, xml) {
-  return page.evaluate(async musicXML => {
-    const { indexScore, scoreEditionId } = await import('../../../notation/score-index.js');
-    const doc = new DOMParser().parseFromString(musicXML, 'application/xml');
-    const tempo = doc.querySelector('direction sound')?.getAttribute('tempo');
-    doc.querySelectorAll('direction').forEach(direction => direction.remove());
-    const bytes = new TextEncoder().encode(new XMLSerializer().serializeToString(doc));
-    const { index } = await indexScore(bytes, { slug: 'midi-lab', editionId: await scoreEditionId(bytes) });
-    const musicalEvent = ({ pitch, onset, duration, staff, voice, chord, tieStart, tieStop, beams, accidental }) =>
-      ({ pitch, onset, duration, staff, voice, chord, tieStart, tieStop, beams, accidental });
-    return { tempo, measures: index.measures.map(({ duration, notes, rests }) =>
-      ({ duration, notes: notes.map(musicalEvent), rests: rests.map(musicalEvent) })) };
-  }, xml);
 }
 
 test('portable bundles reproduce the starter corpus in a fresh browser context', async ({ page, browser }) => {

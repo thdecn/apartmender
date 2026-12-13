@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { musicalStructure } from './musical-structure.mjs';
 import { moduleURL } from './release.mjs';
 
 const root = new URL('../fixtures/notation-lab/', import.meta.url);
@@ -14,7 +15,6 @@ for (const fixture of manifest.fixtures) {
       window.Worker = class { constructor() { workers++; throw new Error('Reconstruction must not start an acoustic worker.'); } };
       const { importMidiPair } = await import(importURL);
       const { buildStraightScore } = await import(scoreURL);
-      const { indexScore, scoreEditionId } = await import('../notation/score-index.js');
       const [{ default: createModule }, { VerovioToolkit }] = await Promise.all([
         import('../vendor/verovio/verovio-module.mjs'), import('../vendor/verovio/verovio.mjs'),
       ]);
@@ -25,8 +25,11 @@ for (const fixture of manifest.fixtures) {
       const pair = await imported(xml), before = JSON.stringify(pair.handoff);
       const score = buildStraightScore(pair.handoff, { durationPolicy: 'infer-short-release' });
       // A timing-preserving but deliberately false reference must not affect reconstruction.
-      const poisoned = xml.replaceAll('<step>C</step>', '<step>F</step>').replaceAll('<type>eighth</type>', '<type>whole</type>');
-      const other = await imported(poisoned);
+      const poisoned = xml.replaceAll('<step>C</step>', '<step>F</step>')
+        .replaceAll('<voice>1</voice>', '<voice>2</voice>')
+        .replace(/<duration>\d+<\/duration>/g, '<duration>7</duration>')
+        .replace(/<type>[^<]+<\/type>/g, '<type>half</type><staff>2</staff>');
+      const alteredPair = await imported(poisoned);
       const reference = new DOMParser().parseFromString(xml, 'application/xml');
       let divisions, cursor = 0;
       const expected = [];
@@ -39,19 +42,12 @@ for (const fixture of manifest.fixtures) {
           const pitch = note.querySelector('pitch');
           if (pitch) expected.push({ pitchMidi: (Number(pitch.querySelector('octave').textContent) + 1) * 12
             + { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[pitch.querySelector('step').textContent]
-            + Number(pitch.querySelector('alter')?.textContent ?? 0), onset: cursor, duration });
+            + Number(pitch.querySelector('alter')?.textContent ?? 0), onset: cursor, duration,
+            type: note.querySelector(':scope > type')?.textContent ?? null, dots: note.querySelectorAll(':scope > dot').length });
           cursor += duration;
         }
       }
-      const doc = new DOMParser().parseFromString(score.musicXML, 'application/xml');
-      doc.querySelectorAll('direction').forEach(direction => direction.remove());
-      const bytes = new TextEncoder().encode(new XMLSerializer().serializeToString(doc));
-      const { index } = await indexScore(bytes, { slug: 'midi-lab', editionId: await scoreEditionId(bytes) });
-      const number = rational => rational.numerator / rational.denominator;
-      const actual = index.measures.flatMap((measure, i) => measure.notes.map(note => ({
-        pitchMidi: (note.pitch.octave + 1) * 12 + { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[note.pitch.step] + note.pitch.alter,
-        onset: i * pair.handoff.meter.beats + number(note.onset), duration: number(note.duration),
-      })));
+      const scoreFromAlteredReference = buildStraightScore(alteredPair.handoff, { durationPolicy: 'infer-short-release' });
       const module = await createModule(), toolkit = new VerovioToolkit(module);
       const rendered = [];
       try {
@@ -63,23 +59,40 @@ for (const fixture of manifest.fixtures) {
           rendered.push(pages);
         }
       } finally { toolkit.destroy(); }
-      return { expected, actual, totalReferenceQuarters: cursor, measureDurations: index.measures.map(m => number(m.duration)),
-        voiceDurations: index.measures.map(m => [...new Set([...m.notes, ...m.rests].map(n => n.voice))].map(voice =>
-          [...m.notes, ...m.rests].filter(n => n.voice === voice && !n.chord).reduce((sum,n) => sum + number(n.duration), 0))),
-        staves: [...new Set(index.measures.flatMap(m => [...m.notes, ...m.rests].map(n => n.staff)))],
-        unchanged: before === JSON.stringify(pair.handoff), noReferenceHints: score.musicXML === buildStraightScore(other.handoff, { durationPolicy: 'infer-short-release' }).musicXML,
-        sourceXML: await pair.sources.musicXML.text(), workers, xml: score.musicXML, rendered, quantization: score.quantization };
+      return { expected, totalReferenceQuarters: cursor, meterBeats: pair.handoff.meter.beats,
+        unchanged: before === JSON.stringify(pair.handoff), noReferenceHints: before === JSON.stringify(alteredPair.handoff),
+        generatedFromAlteredReferenceXML: scoreFromAlteredReference.musicXML,
+        sourceXML: await pair.sources.musicXML.text(), workers, generatedXML: score.musicXML, rendered, quantization: score.quantization };
     }, { midi: [...readFileSync(new URL(`${fixture.id}.mid`, root))], xml: readFileSync(new URL(`${fixture.id}.musicxml`, root), 'utf8'),
       importURL: moduleURL('midi-import.mjs'), scoreURL: moduleURL('score.mjs') });
-    expect(result.actual).toEqual(result.expected);
-    expect(result.measureDurations).toEqual(Array(fixture.reference.measureCount).fill(4));
-    expect(result.voiceDurations.flat().every(duration => duration === 4)).toBe(true);
-    expect(result.staves.sort()).toEqual([1, 2]);
+    const { generatedXML, generatedFromAlteredReferenceXML, sourceXML, rendered, ...evidence } = result;
+    const generated = await musicalStructure(page, generatedXML);
+    expect(await musicalStructure(page, generatedFromAlteredReferenceXML)).toEqual(generated);
+    const number = rational => rational.numerator / rational.denominator;
+    const actual = generated.measures.flatMap((measure, i) => measure.notes.map(note => ({
+      pitchMidi: (note.pitch.octave + 1) * 12 + { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[note.pitch.step] + note.pitch.alter,
+      onset: i * result.meterBeats + number(note.onset), duration: number(note.duration), type: note.type, dots: note.dots,
+    })));
+    const silenceFalsePositives = fixture.id === 'silence' ? actual.length : null;
+    if (fixture.id === 'silence') expect(silenceFalsePositives).toBe(0);
+    expect(actual).toEqual(result.expected);
+    const measureDurations = generated.measures.map(m => number(m.duration));
+    const voiceDurations = generated.measures.map(m => {
+      const totals = new Map();
+      for (const event of [...m.notes, ...m.rests]) {
+        if (!event.chord) totals.set(event.voice, (totals.get(event.voice) ?? 0) + number(event.duration));
+      }
+      return [...totals.values()];
+    });
+    const staves = [...new Set(generated.measures.flatMap(m => [...m.notes, ...m.rests].map(n => n.staff)))];
+    expect(measureDurations).toEqual(Array(fixture.reference.measureCount).fill(4));
+    expect(voiceDurations.flat().every(duration => duration === 4)).toBe(true);
+    expect(staves.sort()).toEqual([1, 2]);
     expect(result.unchanged).toBe(true);expect(result.noReferenceHints).toBe(true);expect(result.workers).toBe(0);
-    expect(result.sourceXML).toBe(readFileSync(new URL(`${fixture.id}.musicxml`, root), 'utf8'));
+    expect(sourceXML).toBe(readFileSync(new URL(`${fixture.id}.musicxml`, root), 'utf8'));
     expect(requests.some(url => /inference-worker|magenta-worker|model\.json|weights\.bin|supabase/i.test(url))).toBe(false);
-    await testInfo.attach('generated.musicxml', { body: result.xml, contentType: 'application/xml' });
-    await testInfo.attach('generated.svg', { body: result.rendered[1][0], contentType: 'image/svg+xml' });
-    await testInfo.attach('structure.json', { body: JSON.stringify({ ...result, xml: undefined, rendered: undefined, sourceXML: undefined }, null, 2), contentType: 'application/json' });
+    await testInfo.attach('generated.musicxml', { body: generatedXML, contentType: 'application/xml' });
+    await testInfo.attach('generated.svg', { body: rendered[1][0], contentType: 'image/svg+xml' });
+    await testInfo.attach('structure.json', { body: JSON.stringify({ ...evidence, actual, silenceFalsePositives, measureDurations, voiceDurations, staves }, null, 2), contentType: 'application/json' });
   });
 }
