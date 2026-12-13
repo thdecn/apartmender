@@ -311,6 +311,32 @@ correct the selection or retry the same pair. **Back to recording demo** returns
 to the recording engines. Run `npx playwright test e2e/midi-lab.spec.mjs` after
 building to exercise the view with Chromium and WebKit.
 
+### Portable experiment files
+
+Choose **Save experiment bundle** after reconstructing a pair. To repeat the
+experiment in a fresh session, select the JSON file under **Or reopen an
+experiment bundle**, then choose **Open bundle**. The download includes both
+original files and the results and can be reopened locally.
+
+Version 1 uses a UTF-8 JSON object with `format: "apartmender-midi-lab"` and
+numeric `version: 1`. Its `sources.midi` and `sources.musicXML` entries each
+contain the file `name`, original bytes in `base64`, and lowercase hexadecimal
+`sha256` over those bytes. The configuration fixes `scoreOriginTick` at zero and
+`durationPolicy` at `infer-short-release`. The `result` stores the complete reduced
+`handoff` (including timing, alignment and normalized events), generated
+`musicXML`, and `quantization` diagnostics (including rounding errors and
+inferred releases). Reopening checks the version, configuration and source
+hashes, reruns the ordinary paired import and reconstruction, and compares the
+recomputed result with the saved evidence. When generated XML differs in serialization, the demo checks
+the declared piano part and compares tempo and indexed musical events, including
+measure durations, written rhythms, pitches, voices, staves, rests and ties.
+Layout coordinates, print directives and generated note IDs do not affect that
+comparison. The generated straight-rhythm format uses one initial quarter-note
+metronome marking with a matching playback tempo and supports ties. Reopening rejects unsupported expressive notation such as pedal or
+articulation changes. Original file checksums remain byte-exact.
+An unsupported or inconsistent file
+displays an error and can be replaced. The browser does not keep a history.
+
 ## Straight-rhythm MusicXML
 
 `buildStraightScore(take.transcription)` returns `take.score`, containing

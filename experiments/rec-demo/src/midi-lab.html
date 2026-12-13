@@ -19,12 +19,16 @@
       <input id="midi-file" type="file" accept=".mid,.midi">
       <label for="reference-file">Reference MusicXML</label>
       <input id="reference-file" type="file" accept=".musicxml,.xml">
+      <label for="bundle-file">Or reopen an experiment bundle</label>
+      <input id="bundle-file" type="file" accept=".json,application/json">
       <button id="compare" disabled>Compare scores</button>
     </section>
     <p role="status" id="lab-status"></p>
     <p role="alert" id="lab-error"></p>
     <div id="lab-result" hidden>
       <h2>Imported timing and events</h2>
+      <p id="source-names"></p>
+      <button id="save-bundle" disabled>Save experiment bundle</button>
       <p id="timing"></p>
       <div class="table-scroll"><table aria-label="Reduced note events"><thead><tr>
         <th>MIDI pitch</th><th>Start (s)</th><th>End (s)</th><th>Velocity (source)</th><th>Strength (source)</th>
