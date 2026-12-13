@@ -1,6 +1,7 @@
 import { sha256Hex } from './sha256.mjs';
 import { prepareMusicXMLForLocalParsing } from './local-score-xml.mjs';
-import { importMidiPair } from './midi-import.mjs';
+import { generatedMeasures } from './generated-measures.mjs';
+import { importMidiPair, readReferenceTiming } from './midi-import.mjs';
 import { buildStraightScore } from './score.mjs';
 
 const format = 'apartmender-midi-lab';
@@ -53,52 +54,18 @@ function sameJSON(expected, actual) {
     keys.every(key => Object.hasOwn(actual, key) && sameJSON(expected[key], actual[key]));
 }
 
-// Compare the single generated piano part. Layout outside the part, generated
-// identifiers, serialization whitespace and the choice of divisions are incidental.
-function normalizedPianoPart(xml) {
-  if (typeof xml !== 'string') return null;
-  const doc = new DOMParser().parseFromString(prepareMusicXMLForLocalParsing(xml), 'application/xml');
-  const parts = doc.documentElement.querySelectorAll(':scope > part');
-  const lists = doc.documentElement.querySelectorAll(':scope > part-list');
-  const declarations = doc.documentElement.querySelectorAll(':scope > part-list > score-part');
-  if (doc.documentElement.localName !== 'score-partwise' || parts.length !== 1 ||
-      lists.length !== 1 || declarations.length !== 1) return null;
-  const part = parts[0];
-  const id = declarations[0].getAttribute('id');
-  if (!id || part.getAttribute('id') !== id) return null;
-  for (const print of part.querySelectorAll(':scope > measure > print')) print.remove();
-  let divisions = 1;
-  for (const element of [part, ...part.querySelectorAll('*')]) {
-    element.removeAttribute('id');
-    for (const child of [...element.childNodes]) {
-      if (child.nodeType === Node.TEXT_NODE) child.data = child.data.trim();
-      if (child.nodeType === Node.COMMENT_NODE || (child.nodeType === Node.TEXT_NODE && !child.data)) child.remove();
-    }
-    // MusicXML defines a missing pitch alteration as zero. Canonicalize
-    // explicit natural pitches to the same representation.
-    if (element.localName === 'alter' && element.parentElement?.localName === 'pitch' &&
-        !element.childElementCount && /^[+-]?(?:0+(?:\.0*)?|\.0+)$/.test(element.textContent)) {
-      element.remove();
-      continue;
-    }
-    if (element.localName !== 'divisions' && element.localName !== 'duration') continue;
-    if (element.childElementCount || !/^\d+$/.test(element.textContent)) return null;
-    const value = Number(element.textContent);
-    if (!Number.isSafeInteger(value) || value < 1) return null;
-    if (element.localName === 'divisions') {
-      divisions = value;
-      element.textContent = '1';
-    } else {
-      element.textContent = String(value / divisions);
-    }
-  }
-  return part;
-}
-
-function sameGeneratedScore(generated, saved) {
+async function sameGeneratedScore(generated, saved) {
   if (generated === saved) return true;
-  const savedPart = normalizedPianoPart(saved);
-  return savedPart !== null && savedPart.isEqualNode(normalizedPianoPart(generated));
+  if (typeof saved !== 'string') return false;
+  try {
+    if (!sameJSON(readReferenceTiming(generated), readReferenceTiming(saved))) return false;
+    const parse = xml => new DOMParser().parseFromString(prepareMusicXMLForLocalParsing(xml), 'application/xml');
+    const [expected, actual] = await Promise.all([generatedMeasures(parse(generated)), generatedMeasures(parse(saved))]);
+    return sameJSON(expected, actual);
+  } catch {
+    // Invalid notation and unsupported score structures cannot verify a result.
+    return false;
+  }
 }
 
 export async function reopenBundle(file) {
@@ -112,7 +79,7 @@ export async function reopenBundle(file) {
   const experiment = await reconstructExperiment(midi, musicXML);
   const { musicXML: savedXML, ...savedEvidence } = bundle.result ?? {};
   const { musicXML: generatedXML, ...rebuiltEvidence } = evidence(experiment);
-  if (!sameJSON(rebuiltEvidence, savedEvidence) || !sameGeneratedScore(generatedXML, savedXML)) {
+  if (!sameJSON(rebuiltEvidence, savedEvidence) || !await sameGeneratedScore(generatedXML, savedXML)) {
     throw new Error('The reconstructed result differs from the saved bundle.');
   }
   return experiment;

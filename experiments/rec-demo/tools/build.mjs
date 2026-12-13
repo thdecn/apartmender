@@ -36,9 +36,10 @@ for (const asset of legacy.assets) {
   const data = await readFile(path.join(legacyRoot, asset.path));
   if (data.length !== asset.bytes || digest(data) !== asset.sha256) throw new Error(`Legacy asset drift: ${asset.path}`);
 }
+const scoreIndex = path.join(publishedSite, 'notation/score-index.js');
 const buildHash = createHash('sha256');
 for (const file of [...await listFiles(path.join(root, 'src')), path.join(root, 'package-lock.json'), path.join(root, 'tools/build.mjs'),
-  path.join(root, 'tools/release-output.mjs'), path.join(vendor, 'manifest.json'), path.join(magentaVendor, 'manifest.json')]) {
+  path.join(root, 'tools/release-output.mjs'), scoreIndex, path.join(vendor, 'manifest.json'), path.join(magentaVendor, 'manifest.json')]) {
   buildHash.update(path.relative(root, file)).update(await readFile(file));
 }
 const buildId = buildHash.digest('hex').slice(0, 16);
@@ -73,8 +74,8 @@ try {
       }));
     } }] });
   Object.assign(result.metafile.inputs, magentaResult.metafile.inputs);
-  const midiResult = await build({ absWorkingDir: root, entryPoints: ['src/midi-import.mjs'],
-    outfile: path.join(out, 'midi-import.mjs'), bundle: true, format: 'esm', platform: 'browser',
+  const midiResult = await build({ absWorkingDir: root, entryPoints: ['src/midi-import.mjs', 'src/generated-measures.mjs'],
+    outdir: out, outExtension: { '.js': '.mjs' }, bundle: true, format: 'esm', platform: 'browser',
     target: ['safari16', 'chrome110'], metafile: true, legalComments: 'external' });
   Object.assign(result.metafile.inputs, midiResult.metafile.inputs);
 

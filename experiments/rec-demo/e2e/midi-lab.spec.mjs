@@ -188,6 +188,7 @@ test('bad bundle version, damaged source and changed evidence fail visibly, then
     await expect(page.locator('#lab-result')).toBeHidden();
   }
   const equivalentXML = original.result.musicXML.replace('<measure number="1">', '<measure number="1"><print new-system="yes"/>')
+    .replaceAll('<note id=', '<note default-x="20" relative-y="2" id=')
     .replaceAll('<alter>0</alter>', '').replaceAll('id="P1"', 'id="Piano"').replaceAll('><', '>\n  <')
     .replace('<divisions>4</divisions>', '<divisions>8</divisions>')
     .replace(/<duration>(\d+)<\/duration>/g, (_, ticks) => `<duration>${Number(ticks) * 2}</duration>`);

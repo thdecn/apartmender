@@ -327,10 +327,11 @@ contain the file `name`, original bytes in `base64`, and lowercase hexadecimal
 `musicXML`, and `quantization` diagnostics (including rounding errors and
 inferred releases). Reopening checks the version, configuration and source
 hashes, reruns the ordinary paired import and reconstruction, and compares the
-recomputed result with the saved evidence. The generated piano part is compared
-against its part declaration and structurally, ignoring formatting, measure print
-directives, generated IDs and differences in divisions
-that preserve durations. Original file checksums remain byte-exact.
+recomputed result with the saved evidence. When generated XML differs in serialization, the demo checks
+the declared piano part and compares tempo and indexed musical events, including
+measure durations, written rhythms, pitches, voices, staves, rests and ties.
+Layout coordinates, print directives and generated note IDs do not affect that
+comparison. Original file checksums remain byte-exact.
 An unsupported or inconsistent file
 displays an error and can be replaced. The browser does not keep a history.
 
