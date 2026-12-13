@@ -59,8 +59,14 @@ function normalizedPianoPart(xml) {
   if (typeof xml !== 'string') return null;
   const doc = new DOMParser().parseFromString(prepareMusicXMLForLocalParsing(xml), 'application/xml');
   const parts = doc.documentElement.querySelectorAll(':scope > part');
-  if (doc.documentElement.localName !== 'score-partwise' || parts.length !== 1) return null;
+  const lists = doc.documentElement.querySelectorAll(':scope > part-list');
+  const declarations = doc.documentElement.querySelectorAll(':scope > part-list > score-part');
+  if (doc.documentElement.localName !== 'score-partwise' || parts.length !== 1 ||
+      lists.length !== 1 || declarations.length !== 1) return null;
   const part = parts[0];
+  const id = declarations[0].getAttribute('id');
+  if (!id || part.getAttribute('id') !== id) return null;
+  for (const print of part.querySelectorAll(':scope > measure > print')) print.remove();
   let divisions = 1;
   for (const element of [part, ...part.querySelectorAll('*')]) {
     element.removeAttribute('id');

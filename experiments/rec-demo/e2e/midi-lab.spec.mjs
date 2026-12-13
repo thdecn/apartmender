@@ -100,6 +100,23 @@ async function openBundleFile(page, data) {
   await page.getByRole('button', { name: 'Open bundle' }).click();
 }
 
+// The existing notation index resolves measure-relative onsets, durations,
+// rests, ties and independent voices without relying on generated XML IDs.
+async function musicalStructure(page, xml) {
+  return page.evaluate(async musicXML => {
+    const { indexScore, scoreEditionId } = await import('../../../notation/score-index.js');
+    const doc = new DOMParser().parseFromString(musicXML, 'application/xml');
+    const tempo = doc.querySelector('direction sound')?.getAttribute('tempo');
+    doc.querySelectorAll('direction').forEach(direction => direction.remove());
+    const bytes = new TextEncoder().encode(new XMLSerializer().serializeToString(doc));
+    const { index } = await indexScore(bytes, { slug: 'midi-lab', editionId: await scoreEditionId(bytes) });
+    const musicalEvent = ({ pitch, onset, duration, staff, voice, chord, tieStart, tieStop, beams, accidental }) =>
+      ({ pitch, onset, duration, staff, voice, chord, tieStart, tieStop, beams, accidental });
+    return { tempo, measures: index.measures.map(({ duration, notes, rests }) =>
+      ({ duration, notes: notes.map(musicalEvent), rests: rests.map(musicalEvent) })) };
+  }, xml);
+}
+
 test('portable bundles reproduce the starter corpus in a fresh browser context', async ({ page, browser }) => {
   await openLab(page);
   for (const fixture of fixtures) {
@@ -130,8 +147,14 @@ test('portable bundles reproduce the starter corpus in a fresh browser context',
       await openBundleFile(reopened, original);
       await expect(reopened.locator('#lab-status')).toContainText('Loaded the first page');
       await expect(reopened.locator('#events tr')).toHaveCount(fixture.midi.notes.length);
-      expect(await reopened.locator('#generated-xml').textContent()).toBe(original.result.musicXML);
-      expect(await saveBundle(reopened)).toEqual(original);
+      const { musicXML: originalXML, ...originalDiagnostics } = original.result;
+      const expected = await musicalStructure(page, originalXML);
+      expect(await musicalStructure(page, await reopened.locator('#generated-xml').textContent())).toEqual(expected);
+      const exported = await saveBundle(reopened);
+      const { musicXML, ...diagnostics } = exported.result;
+      expect(await musicalStructure(page, musicXML)).toEqual(expected);
+      expect(diagnostics).toEqual(originalDiagnostics);
+      for (const key of ['format', 'version', 'configuration', 'sources']) expect(exported[key]).toEqual(original[key]);
       expect(unexpectedRequests).toEqual([]);
     } finally { await reopened.close(); }
   }
@@ -142,6 +165,8 @@ test('bad bundle version, damaged source and changed evidence fail visibly, then
   await selectPair(page, 'c-major-eighths');
   await page.getByRole('button', { name: 'Compare scores' }).click();
   const original = await saveBundle(page);
+  const missingList = original.result.musicXML.replace(/<part-list>.*?<\/part-list>/s, '');
+  const orphanPart = original.result.musicXML.replace('<part id="P1">', '<part id="unknown">');
   const changedPitch = original.result.musicXML.replace('<step>C</step>', '<step>G</step>');
   const changedDuration = original.result.musicXML.replace('<duration>2</duration>', '<duration>4</duration>');
   const changedSource = structuredClone(original);
@@ -150,6 +175,8 @@ test('bad bundle version, damaged source and changed evidence fail visibly, then
     [{ ...original, version: 2 }, 'Unsupported MIDI laboratory bundle version'],
     [changedSource, 'MIDI checksum mismatch'],
     [{ ...original, result: { ...original.result, musicXML: 'different' } }, 'differs from the saved bundle'],
+    [{ ...original, result: { ...original.result, musicXML: missingList } }, 'differs from the saved bundle'],
+    [{ ...original, result: { ...original.result, musicXML: orphanPart } }, 'differs from the saved bundle'],
     [{ ...original, result: { ...original.result, musicXML: changedPitch } }, 'differs from the saved bundle'],
     [{ ...original, result: { ...original.result, musicXML: changedDuration } }, 'differs from the saved bundle'],
     [{ ...original, configuration: {} }, 'Unsupported bundle configuration'],
@@ -158,7 +185,8 @@ test('bad bundle version, damaged source and changed evidence fail visibly, then
     await expect(page.locator('#lab-error')).toContainText(message);
     await expect(page.locator('#lab-result')).toBeHidden();
   }
-  const equivalentXML = original.result.musicXML.replaceAll('><', '>\n  <')
+  const equivalentXML = original.result.musicXML.replace('<measure number="1">', '<measure number="1"><print new-system="yes"/>')
+    .replaceAll('id="P1"', 'id="Piano"').replaceAll('><', '>\n  <')
     .replace('<divisions>4</divisions>', '<divisions>8</divisions>')
     .replace(/<duration>(\d+)<\/duration>/g, (_, ticks) => `<duration>${Number(ticks) * 2}</duration>`);
   await openBundleFile(page, { ...original, result: { ...original.result, musicXML: equivalentXML } });
