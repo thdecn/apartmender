@@ -29,7 +29,7 @@ for (const fixture of manifest.fixtures) {
         .replaceAll('<voice>1</voice>', '<voice>2</voice>')
         .replace(/<duration>\d+<\/duration>/g, '<duration>7</duration>')
         .replace(/<type>[^<]+<\/type>/g, '<type>half</type><staff>2</staff>');
-      const other = await imported(poisoned);
+      const alteredPair = await imported(poisoned);
       const reference = new DOMParser().parseFromString(xml, 'application/xml');
       let divisions, cursor = 0;
       const expected = [];
@@ -47,7 +47,7 @@ for (const fixture of manifest.fixtures) {
           cursor += duration;
         }
       }
-      const otherScore = buildStraightScore(other.handoff, { durationPolicy: 'infer-short-release' });
+      const scoreFromAlteredReference = buildStraightScore(alteredPair.handoff, { durationPolicy: 'infer-short-release' });
       const module = await createModule(), toolkit = new VerovioToolkit(module);
       const rendered = [];
       try {
@@ -60,14 +60,14 @@ for (const fixture of manifest.fixtures) {
         }
       } finally { toolkit.destroy(); }
       return { expected, totalReferenceQuarters: cursor, meterBeats: pair.handoff.meter.beats,
-        unchanged: before === JSON.stringify(pair.handoff), noReferenceHints: before === JSON.stringify(other.handoff),
-        otherXML: otherScore.musicXML,
-        sourceXML: await pair.sources.musicXML.text(), workers, xml: score.musicXML, rendered, quantization: score.quantization };
+        unchanged: before === JSON.stringify(pair.handoff), noReferenceHints: before === JSON.stringify(alteredPair.handoff),
+        generatedFromAlteredReferenceXML: scoreFromAlteredReference.musicXML,
+        sourceXML: await pair.sources.musicXML.text(), workers, generatedXML: score.musicXML, rendered, quantization: score.quantization };
     }, { midi: [...readFileSync(new URL(`${fixture.id}.mid`, root))], xml: readFileSync(new URL(`${fixture.id}.musicxml`, root), 'utf8'),
       importURL: moduleURL('midi-import.mjs'), scoreURL: moduleURL('score.mjs') });
-    const { xml, otherXML, sourceXML, rendered, ...evidence } = result;
-    const generated = await musicalStructure(page, xml);
-    expect(await musicalStructure(page, otherXML)).toEqual(generated);
+    const { generatedXML, generatedFromAlteredReferenceXML, sourceXML, rendered, ...evidence } = result;
+    const generated = await musicalStructure(page, generatedXML);
+    expect(await musicalStructure(page, generatedFromAlteredReferenceXML)).toEqual(generated);
     const number = rational => rational.numerator / rational.denominator;
     const actual = generated.measures.flatMap((measure, i) => measure.notes.map(note => ({
       pitchMidi: (note.pitch.octave + 1) * 12 + { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[note.pitch.step] + note.pitch.alter,
@@ -91,7 +91,7 @@ for (const fixture of manifest.fixtures) {
     expect(result.unchanged).toBe(true);expect(result.noReferenceHints).toBe(true);expect(result.workers).toBe(0);
     expect(sourceXML).toBe(readFileSync(new URL(`${fixture.id}.musicxml`, root), 'utf8'));
     expect(requests.some(url => /inference-worker|magenta-worker|model\.json|weights\.bin|supabase/i.test(url))).toBe(false);
-    await testInfo.attach('generated.musicxml', { body: xml, contentType: 'application/xml' });
+    await testInfo.attach('generated.musicxml', { body: generatedXML, contentType: 'application/xml' });
     await testInfo.attach('generated.svg', { body: rendered[1][0], contentType: 'image/svg+xml' });
     await testInfo.attach('structure.json', { body: JSON.stringify({ ...evidence, actual, silenceFalsePositives, measureDurations, voiceDurations, staves }, null, 2), contentType: 'application/json' });
   });
