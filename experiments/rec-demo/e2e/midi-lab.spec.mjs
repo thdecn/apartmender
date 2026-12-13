@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { midiBytes, noteOn, noteOff, end, referenceXML } from '../fixtures/midi-import-samples.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -212,4 +213,27 @@ test('silent bundle accepts independent staff voices serialized in reverse order
   await openBundleFile(page, { ...saved, result: { ...saved.result, musicXML: swapped } });
   await expect(page.locator('#lab-status')).toContainText('Loaded the first page');
   await expect(page.locator('#events tr')).toHaveCount(0);
+});
+
+test('bundle verifies playback and written ties independently across a barline', async ({ page }) => {
+  await openLab(page);
+  await page.getByLabel('MIDI performance').setInputFiles({
+    name: 'cross-bar.mid', mimeType: 'audio/midi', buffer: Buffer.from(midiBytes([noteOn(1440), noteOff(960), end(1440)])),
+  });
+  await page.getByLabel('Reference MusicXML').setInputFiles({
+    name: 'reference.musicxml', mimeType: 'application/xml', buffer: Buffer.from(referenceXML),
+  });
+  await page.getByRole('button', { name: 'Compare scores' }).click();
+  const saved = await saveBundle(page);
+  for (const tag of ['tie', 'tied']) {
+    const xml = saved.result.musicXML;
+    expect(xml).toContain(`<${tag} type="start"/>`);
+    expect(xml).toContain(`<${tag} type="stop"/>`);
+    const musicXML = xml.replaceAll(`<${tag} type="start"/>`, '').replaceAll(`<${tag} type="stop"/>`, '');
+    await openBundleFile(page, { ...saved, result: { ...saved.result, musicXML } });
+    await expect(page.locator('#lab-error')).toContainText('differs from the saved bundle');
+    await expect(page.locator('#lab-result')).toBeHidden();
+  }
+  await openBundleFile(page, saved);
+  await expect(page.locator('#lab-status')).toContainText('Loaded the first page');
 });

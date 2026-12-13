@@ -49,7 +49,9 @@ export async function generatedMeasures(doc) {
       const source = written[note.sourceNoteOrdinal - 1];
       return {
         pitch: note.pitch, onset: note.onset, duration: note.duration, staff: note.staff, voice: note.voice,
-        chord: note.chord, grace: note.grace, tieStart: note.tieStart, tieStop: note.tieStop,
+        chord: note.chord, grace: note.grace,
+        playbackTies: Array.from(source.querySelectorAll(':scope > tie'), tie => tie.getAttribute('type')).sort(),
+        writtenTies: Array.from(source.querySelectorAll(':scope > notations > tied'), tie => tie.getAttribute('type')).sort(),
         beams: note.beams, tuplet: note.tuplet, accidental: note.accidental, context: note.context,
         type: source.querySelector(':scope > type')?.textContent.trim() ?? null,
         dots: source.querySelectorAll(':scope > dot').length,
