@@ -1,3 +1,4 @@
+import { sha256Hex } from './sha256.mjs';
 import { downloadFile } from './download-file.mjs';
 import { AudioCapture } from './audio.mjs';
 import { InferenceWorker, initializeVerovio } from './runtime.mjs';
@@ -224,9 +225,9 @@ $('stop').addEventListener('click', async () => {
     const audio = await activeCapture.stop();
     if (current !== generation) return;
     capture = undefined; take.audio = audio.metadata; take.status = 'processing';
-    const hash = await crypto.subtle.digest('SHA-256', audio.pcm);
+    const sha256 = await sha256Hex(audio.pcm);
     if (current !== generation) return;
-    take.input = { sha256: [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join(''),
+    take.input = { sha256,
       sampleRate: MODEL_SAMPLE_RATE, samples: audio.pcm.length, timeOrigin: 'count-in-end' };
     const engines = engineIds(take.engineMode);
     for (const id of engines) {

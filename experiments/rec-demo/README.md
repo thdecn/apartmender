@@ -327,7 +327,10 @@ contain the file `name`, original bytes in `base64`, and lowercase hexadecimal
 `musicXML`, and `quantization` diagnostics (including rounding errors and
 inferred releases). Reopening checks the version, configuration and source
 hashes, reruns the ordinary paired import and reconstruction, and compares the
-recomputed result with the saved evidence. An unsupported or inconsistent file
+recomputed result with the saved evidence. The generated piano part is compared
+structurally, ignoring formatting, generated IDs and differences in divisions
+that preserve durations. Original file checksums remain byte-exact.
+An unsupported or inconsistent file
 displays an error and can be replaced. The browser does not keep a history.
 
 ## Straight-rhythm MusicXML

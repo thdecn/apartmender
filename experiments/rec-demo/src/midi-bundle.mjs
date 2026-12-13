@@ -1,3 +1,5 @@
+import { sha256Hex } from './sha256.mjs';
+import { prepareMusicXMLForLocalParsing } from './local-score-xml.mjs';
 import { importMidiPair } from './midi-import.mjs';
 import { buildStraightScore } from './score.mjs';
 
@@ -11,18 +13,13 @@ export async function reconstructExperiment(midiFile, musicXMLFile) {
   return { pair, score };
 }
 
-async function sha256(bytes) {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-  return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
-}
-
 async function packSource(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   let binary = '';
   for (let offset = 0; offset < bytes.length; offset += 8192) {
     binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
   }
-  return { name: file.name, sha256: await sha256(bytes), base64: btoa(binary) };
+  return { name: file.name, sha256: await sha256Hex(bytes), base64: btoa(binary) };
 }
 
 async function unpackSource(source, label) {
@@ -31,7 +28,7 @@ async function unpackSource(source, label) {
     throw new Error(`Incomplete ${label} source in bundle.`);
   }
   const bytes = Uint8Array.from(atob(source.base64), char => char.charCodeAt(0));
-  if (await sha256(bytes) !== source.sha256) throw new Error(`${label} checksum mismatch.`);
+  if (await sha256Hex(bytes) !== source.sha256) throw new Error(`${label} checksum mismatch.`);
   return new File([bytes], source.name);
 }
 
@@ -56,6 +53,41 @@ function sameJSON(expected, actual) {
     keys.every(key => Object.hasOwn(actual, key) && sameJSON(expected[key], actual[key]));
 }
 
+// Compare the single generated piano part. Layout outside the part, generated
+// identifiers, serialization whitespace and the choice of divisions are incidental.
+function normalizedPianoPart(xml) {
+  if (typeof xml !== 'string') return null;
+  const doc = new DOMParser().parseFromString(prepareMusicXMLForLocalParsing(xml), 'application/xml');
+  const parts = doc.documentElement.querySelectorAll(':scope > part');
+  if (doc.documentElement.localName !== 'score-partwise' || parts.length !== 1) return null;
+  const part = parts[0];
+  let divisions = 1;
+  for (const element of [part, ...part.querySelectorAll('*')]) {
+    element.removeAttribute('id');
+    for (const child of [...element.childNodes]) {
+      if (child.nodeType === Node.TEXT_NODE) child.data = child.data.trim();
+      if (child.nodeType === Node.COMMENT_NODE || (child.nodeType === Node.TEXT_NODE && !child.data)) child.remove();
+    }
+    if (element.localName !== 'divisions' && element.localName !== 'duration') continue;
+    if (element.childElementCount || !/^\d+$/.test(element.textContent)) return null;
+    const value = Number(element.textContent);
+    if (!Number.isSafeInteger(value) || value < 1) return null;
+    if (element.localName === 'divisions') {
+      divisions = value;
+      element.textContent = '1';
+    } else {
+      element.textContent = String(value / divisions);
+    }
+  }
+  return part;
+}
+
+function sameGeneratedScore(generated, saved) {
+  if (generated === saved) return true;
+  const savedPart = normalizedPianoPart(saved);
+  return savedPart !== null && savedPart.isEqualNode(normalizedPianoPart(generated));
+}
+
 export async function reopenBundle(file) {
   const bundle = JSON.parse(await file.text());
   if (bundle?.format !== format) throw new Error('Select a MIDI laboratory bundle.');
@@ -65,7 +97,9 @@ export async function reopenBundle(file) {
     unpackSource(bundle.sources?.midi, 'MIDI'), unpackSource(bundle.sources?.musicXML, 'MusicXML'),
   ]);
   const experiment = await reconstructExperiment(midi, musicXML);
-  if (!sameJSON(evidence(experiment), bundle.result)) {
+  const { musicXML: savedXML, ...savedEvidence } = bundle.result ?? {};
+  const { musicXML: generatedXML, ...rebuiltEvidence } = evidence(experiment);
+  if (!sameJSON(rebuiltEvidence, savedEvidence) || !sameGeneratedScore(generatedXML, savedXML)) {
     throw new Error('The reconstructed result differs from the saved bundle.');
   }
   return experiment;

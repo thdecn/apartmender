@@ -142,18 +142,25 @@ test('bad bundle version, damaged source and changed evidence fail visibly, then
   await selectPair(page, 'c-major-eighths');
   await page.getByRole('button', { name: 'Compare scores' }).click();
   const original = await saveBundle(page);
+  const changedPitch = original.result.musicXML.replace('<step>C</step>', '<step>G</step>');
+  const changedDuration = original.result.musicXML.replace('<duration>2</duration>', '<duration>4</duration>');
   const changedSource = structuredClone(original);
   changedSource.sources.midi.sha256 = '0'.repeat(64);
   for (const [file, message] of [
     [{ ...original, version: 2 }, 'Unsupported MIDI laboratory bundle version'],
     [changedSource, 'MIDI checksum mismatch'],
     [{ ...original, result: { ...original.result, musicXML: 'different' } }, 'differs from the saved bundle'],
+    [{ ...original, result: { ...original.result, musicXML: changedPitch } }, 'differs from the saved bundle'],
+    [{ ...original, result: { ...original.result, musicXML: changedDuration } }, 'differs from the saved bundle'],
     [{ ...original, configuration: {} }, 'Unsupported bundle configuration'],
   ]) {
     await openBundleFile(page, file);
     await expect(page.locator('#lab-error')).toContainText(message);
     await expect(page.locator('#lab-result')).toBeHidden();
   }
-  await openBundleFile(page, original);
+  const equivalentXML = original.result.musicXML.replaceAll('><', '>\n  <')
+    .replace('<divisions>4</divisions>', '<divisions>8</divisions>')
+    .replace(/<duration>(\d+)<\/duration>/g, (_, ticks) => `<duration>${Number(ticks) * 2}</duration>`);
+  await openBundleFile(page, { ...original, result: { ...original.result, musicXML: equivalentXML } });
   await expect(page.locator('#lab-status')).toContainText('Loaded the first page');
 });
