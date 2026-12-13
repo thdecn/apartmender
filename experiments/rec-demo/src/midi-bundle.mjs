@@ -74,6 +74,13 @@ function normalizedPianoPart(xml) {
       if (child.nodeType === Node.TEXT_NODE) child.data = child.data.trim();
       if (child.nodeType === Node.COMMENT_NODE || (child.nodeType === Node.TEXT_NODE && !child.data)) child.remove();
     }
+    // MusicXML defines a missing pitch alteration as zero. Canonicalize
+    // explicit natural pitches to the same representation.
+    if (element.localName === 'alter' && element.parentElement?.localName === 'pitch' &&
+        !element.childElementCount && /^[+-]?(?:0+(?:\.0*)?|\.0+)$/.test(element.textContent)) {
+      element.remove();
+      continue;
+    }
     if (element.localName !== 'divisions' && element.localName !== 'duration') continue;
     if (element.childElementCount || !/^\d+$/.test(element.textContent)) return null;
     const value = Number(element.textContent);

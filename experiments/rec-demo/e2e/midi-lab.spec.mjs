@@ -168,6 +168,7 @@ test('bad bundle version, damaged source and changed evidence fail visibly, then
   const missingList = original.result.musicXML.replace(/<part-list>.*?<\/part-list>/s, '');
   const orphanPart = original.result.musicXML.replace('<part id="P1">', '<part id="unknown">');
   const changedPitch = original.result.musicXML.replace('<step>C</step>', '<step>G</step>');
+  const changedAlteration = original.result.musicXML.replace('<alter>0</alter>', '<alter>1</alter>');
   const changedDuration = original.result.musicXML.replace('<duration>2</duration>', '<duration>4</duration>');
   const changedSource = structuredClone(original);
   changedSource.sources.midi.sha256 = '0'.repeat(64);
@@ -178,6 +179,7 @@ test('bad bundle version, damaged source and changed evidence fail visibly, then
     [{ ...original, result: { ...original.result, musicXML: missingList } }, 'differs from the saved bundle'],
     [{ ...original, result: { ...original.result, musicXML: orphanPart } }, 'differs from the saved bundle'],
     [{ ...original, result: { ...original.result, musicXML: changedPitch } }, 'differs from the saved bundle'],
+    [{ ...original, result: { ...original.result, musicXML: changedAlteration } }, 'differs from the saved bundle'],
     [{ ...original, result: { ...original.result, musicXML: changedDuration } }, 'differs from the saved bundle'],
     [{ ...original, configuration: {} }, 'Unsupported bundle configuration'],
   ]) {
@@ -186,7 +188,7 @@ test('bad bundle version, damaged source and changed evidence fail visibly, then
     await expect(page.locator('#lab-result')).toBeHidden();
   }
   const equivalentXML = original.result.musicXML.replace('<measure number="1">', '<measure number="1"><print new-system="yes"/>')
-    .replaceAll('id="P1"', 'id="Piano"').replaceAll('><', '>\n  <')
+    .replaceAll('<alter>0</alter>', '').replaceAll('id="P1"', 'id="Piano"').replaceAll('><', '>\n  <')
     .replace('<divisions>4</divisions>', '<divisions>8</divisions>')
     .replace(/<duration>(\d+)<\/duration>/g, (_, ticks) => `<duration>${Number(ticks) * 2}</duration>`);
   await openBundleFile(page, { ...original, result: { ...original.result, musicXML: equivalentXML } });
