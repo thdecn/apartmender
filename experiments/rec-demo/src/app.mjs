@@ -1,3 +1,4 @@
+import { downloadFile } from './download-file.mjs';
 import { AudioCapture } from './audio.mjs';
 import { InferenceWorker, initializeVerovio } from './runtime.mjs';
 import { TapTempo } from './timing.mjs';
@@ -295,15 +296,6 @@ window.addEventListener('pagehide', () => {
     if (state === 'complete') showState('complete', 'The score was cleared after leaving the page. Prepare a new take.');
   }
 });
-
-function downloadFile(filename, content, type) {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 $('score-download').addEventListener('click', () => {
   const score = take?.engineResults[take.selectedEngine]?.score;

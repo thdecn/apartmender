@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -84,4 +85,75 @@ test('invalid input and a failed engraving can be corrected or retried', async (
   await compare.click();
   await expect(page.locator('#lab-status')).toHaveText('Loaded the first page of each score.');
   await expect(page.locator('#events tr')).toHaveCount(8);
+});
+
+async function saveBundle(page) {
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save experiment bundle' }).click();
+  return JSON.parse(readFileSync(await (await downloaded).path(), 'utf8'));
+}
+
+async function openBundleFile(page, data) {
+  await page.getByLabel('Or reopen an experiment bundle').setInputFiles({
+    name: 'experiment.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)),
+  });
+  await page.getByRole('button', { name: 'Open bundle' }).click();
+}
+
+test('portable bundles reproduce the starter corpus in a fresh browser context', async ({ page, browser }) => {
+  await openLab(page);
+  for (const fixture of fixtures) {
+    await selectPair(page, fixture.id);
+    await page.getByRole('button', { name: 'Compare scores' }).click();
+    await expect(page.locator('#lab-status')).toContainText('Loaded the first page');
+    const original = await saveBundle(page);
+    for (const [source, extension] of [['midi', 'mid'], ['musicXML', 'musicxml']]) {
+      const file = original.sources[source];
+      expect(file.name).toBe(fixture.id + '.' + extension);
+      const bytes = readFileSync(fixturePath(file.name));
+      expect(Buffer.from(file.base64, 'base64').equals(bytes)).toBe(true);
+      expect(file.sha256).toBe(createHash('sha256').update(bytes).digest('hex'));
+    }
+    const reopened = await browser.newPage();
+    try {
+      await reopened.goto(page.url());
+      // Engraving needs the pinned static viewer and its local page images.
+      const unexpectedRequests = [];
+      const origin = new URL(page.url()).origin;
+      await reopened.route('**/*', route => {
+        const url = new URL(route.request().url());
+        if (url.protocol === 'blob:') return route.continue();
+        if (url.origin === origin && url.pathname.includes('/vendor/verovio/') && route.request().method() === 'GET') return route.continue();
+        unexpectedRequests.push(url.href);
+        return route.abort();
+      });
+      await openBundleFile(reopened, original);
+      await expect(reopened.locator('#lab-status')).toContainText('Loaded the first page');
+      await expect(reopened.locator('#events tr')).toHaveCount(fixture.midi.notes.length);
+      expect(await reopened.locator('#generated-xml').textContent()).toBe(original.result.musicXML);
+      expect(await saveBundle(reopened)).toEqual(original);
+      expect(unexpectedRequests).toEqual([]);
+    } finally { await reopened.close(); }
+  }
+});
+
+test('bad bundle version, damaged source and changed evidence fail visibly, then a valid bundle reopens', async ({ page }) => {
+  await openLab(page);
+  await selectPair(page, 'c-major-eighths');
+  await page.getByRole('button', { name: 'Compare scores' }).click();
+  const original = await saveBundle(page);
+  const changedSource = structuredClone(original);
+  changedSource.sources.midi.sha256 = '0'.repeat(64);
+  for (const [file, message] of [
+    [{ ...original, version: 2 }, 'Unsupported MIDI laboratory bundle version'],
+    [changedSource, 'MIDI checksum mismatch'],
+    [{ ...original, result: { ...original.result, musicXML: 'different' } }, 'differs from the saved bundle'],
+    [{ ...original, configuration: {} }, 'Unsupported bundle configuration'],
+  ]) {
+    await openBundleFile(page, file);
+    await expect(page.locator('#lab-error')).toContainText(message);
+    await expect(page.locator('#lab-result')).toBeHidden();
+  }
+  await openBundleFile(page, original);
+  await expect(page.locator('#lab-status')).toContainText('Loaded the first page');
 });
