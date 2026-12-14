@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { validateCatalog, generalPracticePieces } from '../docs/piece-catalog.js';
+import { imagePassageEdition, scorePassageEdition } from '../docs/passage-catalog.js';
 import { validateNotationFiles } from './notation-edition.mjs';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -30,8 +31,12 @@ export async function validateCatalogFiles(root = resolve(projectRoot, 'docs'), 
   let assets = 0, metadataOnly = 0;
   for (const piece of catalog) {
     if (piece.version !== pieceVersion(piece)) throw Error(`Inconsistent complete version: ${piece.id}`);
-    if (piece.notation) await validateNotationFiles(piece, { root });
+    if (piece.notation) {
+      const { descriptor, index } = await validateNotationFiles(piece, { root });
+      scorePassageEdition(piece, descriptor, index);
+    }
     if (!piece.assetsAvailable) { metadataOnly++; continue; }
+    imagePassageEdition(piece);
     for (const asset of piece.cardAssets) {
       let bytes;
       try { bytes = await readFile(resolve(root, asset.path)); }
