@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Een Jaar met Bach in 10 Lessen</title>
+  <style>
+    * { box-sizing: border-box; }
+
+    html {
+      background: #171613;
+      color: #f7ecd8;
+      color-scheme: dark;
+      font-family: Baskervville, Georgia, serif;
+    }
+
+    body { margin: 0; }
+
+    main {
+      display: grid;
+      align-content: center;
+      /* Keep the title in its deck position, including the space below for navigation. */
+      grid-template-rows: auto calc(44px + 1.6rem);
+      min-height: 100svh;
+      max-width: 1700px;
+      margin: auto;
+      padding: clamp(66px, 8vh, 105px) 5.7vw 3vh;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(52px, 8.5vw, 150px);
+      font-weight: 400;
+      line-height: 1.06;
+      letter-spacing: -.03em;
+    }
+
+    h1 span {
+      display: block;
+      color: #dfc7a2;
+    }
+
+    @media (max-width: 600px) {
+      main { padding: 62px 4vw 12px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Een Jaar met Bach <span>in 10 Lessen</span></h1>
+  </main>
+</body>
+</html>
