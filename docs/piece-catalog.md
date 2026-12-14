@@ -39,6 +39,28 @@ agreement and, with `--baseline`, refuses deletion of any baseline catalogue
 identity. It cannot infer a maintainer's intent from a title change; permanence
 also remains a review obligation.
 
+## Written bars for practice passages
+
+Import `imagePassageEdition(piece)` or `scorePassageEdition(piece, descriptor, index)`
+from `passage-catalog.js`. For notation, use the verified descriptor and score
+index for that Piece. Both functions return the complete edition `version`,
+`bars` in written order (each with a numeric `number` and its `cardId`),
+an inclusive `wholePiece` range with `firstBar` and `lastBar`, and
+`supportedHands`. All current editions support `together`.
+
+PNG card names identify the focused bar after the sequence prefix (e.g.
+`26-m0-plus-m1-onsets.png` focuses bar 0). Score cards link their focused
+measure ID to its written label in the score index. Next-bar previews stay
+on their original cards. The edition's storage order is independent of both
+the written order and the order a Practice mode chooses for its session.
+
+`cardsForPassage(edition, { firstBar: 0, lastBar: 4 })` returns the five Chopin
+card IDs in written order, starting with the pickup. Using 1–4 starts at bar 1,
+and 4–4 returns just one card. Omit the range or pass two null endpoints for
+the whole piece. Both endpoints must otherwise identify written bars in
+ascending or equal order. The catalogue publication check verifies these
+mappings for the available repertoire.
+
 ## Independent General Practice Collection
 
 `general-practice-collection.json` has `{collectionVersion:1,slugs:[...]}`.
