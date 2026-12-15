@@ -19,6 +19,8 @@
 .era-3 .secondary{font-size:.85em}
 .alberti{position:relative}.alberti button{font:inherit;color:inherit;background:transparent;padding:0;border:0;border-bottom:1px dotted currentColor;cursor:help}
 #alberti-tip{position:absolute;z-index:2;right:0;bottom:calc(100% + .35em);width:min(28ch,70vw);background:#f4ead8;color:#29251f;border-radius:4px;padding:.55em .75em;font-size:.88em}
+
+[data-rows="1"] .kenmerken li:nth-child(n+2),[data-rows="2"] .kenmerken li:nth-child(3){visibility:hidden}
 </style><style>
 .slide-nav {
   position: fixed;
@@ -48,13 +50,15 @@ main:not(.cover) { padding-bottom: max(68px, calc(60px + env(safe-area-inset-bot
   <a href="les-01.html">Les 01</a>
   <a href="les-02.html">Les 02</a>
   <a href="les-03.html">Les 03</a>
-  <a rel="prev" href="les-04.html">Les 04</a>
+  <a href="les-04.html">Les 04</a>
+  <a rel="prev" href="les-05.html">Les 05</a>
   <a aria-current="page" href="les-06.html">Les 06</a>
   <a rel="next" href="les-07.html">Les 07</a>
   <a href="les-08.html">Les 08</a>
+  <a href="les-09.html">Les 09</a>
   <a href="les-10.html">Les 10</a>
 </nav>
-<main><header><h1>Les 6 — Barokmuziek</h1><p class="sub">Karakteristieken t.o.v. andere stijlen</p></header><div class="era-scroll" tabindex="0" aria-label="Tijdlijn"><ol class="era-line"><li class="era era-0"><div class="era-date"></div><h3>Middeleeuwen</h3><ul class="kenmerken"><li>Monofonie</li><li>Vocaal</li><li>Verdubbeling als “begeleiding”</li></ul></li><li class="era era-1"><div class="era-date">≈ 1400</div><h3>Renaissance</h3><ul class="kenmerken"><li>Polyfonie</li><li>Vocaal</li><li>A cappella</li></ul></li><li class="era era-2"><div class="era-date">1600</div><h3>Barok</h3><ul class="kenmerken"><li>Polyfonie / homofonie</li><li>Vocaal / instrumentaal</li><li>Basso ostinato</li></ul></li><li class="era era-3"><div class="era-date">1750</div><h3>Classicisme</h3><ul class="kenmerken"><li><span class="secondary">Polyfonie</span> / <strong>homofonie</strong></li><li><strong>Vocaal</strong> / <span class="secondary">instrumentaal</span></li><li class="alberti"><button type="button" aria-describedby="alberti-tip">Alberti Bass</button><span id="alberti-tip" role="tooltip" hidden>&amp; Obbligato???</span></li></ul></li></ol></div><div class="slide-nav"><a class="slide-step" data-key="ArrowDown" href="les-06-wereld.html" aria-label="Naar Bach en zijn wereld">↓</a></div></main><script>
+<main><header><h1>Les 6 — Barokmuziek</h1><p class="sub">Karakteristieken t.o.v. andere stijlen</p></header><div class="era-scroll" tabindex="0" aria-label="Tijdlijn"><ol class="era-line" data-rows="1"><li class="era era-0"><div class="era-date"></div><h3>Middeleeuwen</h3><ul class="kenmerken"><li>Monofonie</li><li>Vocaal</li><li>Verdubbeling als “begeleiding”</li></ul></li><li class="era era-1"><div class="era-date">≈ 1400</div><h3>Renaissance</h3><ul class="kenmerken"><li>Polyfonie</li><li>Vocaal</li><li>A cappella</li></ul></li><li class="era era-2"><div class="era-date">1600</div><h3>Barok</h3><ul class="kenmerken"><li>Polyfonie / homofonie</li><li>Vocaal / instrumentaal</li><li>Basso ostinato</li></ul></li><li class="era era-3"><div class="era-date">1750</div><h3>Classicisme</h3><ul class="kenmerken"><li><span class="secondary">Polyfonie</span> / <strong>homofonie</strong></li><li><strong>Vocaal</strong> / <span class="secondary">instrumentaal</span></li><li class="alberti"><button type="button" aria-describedby="alberti-tip">Alberti Bass</button><span id="alberti-tip" role="tooltip" hidden>&amp; Obbligato???</span></li></ul></li></ol></div><div class="slide-nav"><a class="slide-step" data-key="ArrowDown" href="les-06-melodie.html" aria-label="Toon de melodiebron">↓</a></div></main><script>
 const trigger=document.querySelector('.alberti button'),tip=document.getElementById('alberti-tip');
 trigger.onpointerenter=e=>{if(e.pointerType==='mouse')tip.hidden=false};
 trigger.onpointerleave=()=>{if(document.activeElement!==trigger)tip.hidden=true};

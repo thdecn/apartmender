@@ -1,0 +1,146 @@
+<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Les 5 — Basso Continuo</title>
+<style>*{box-sizing:border-box}
+html{background:#171613;color:#f7ecd8;color-scheme:dark;font:clamp(18px,1.58vw,31px)/1.4 Baskervville,Georgia,serif}
+body{margin:0}
+main{max-width:1700px;margin:auto;padding:clamp(66px,8vh,105px) 5.7vw 16px}
+h1{margin:0;font-size:clamp(32px,3.8vw,64px);font-weight:400;line-height:1.04;letter-spacing:-.03em}
+.sub{margin:.32em 0 0;color:#dfc7a2;font-size:1.1em}
+
+.layout{margin:clamp(24px,4vh,52px) 0 0;display:grid;grid-template-columns:1fr 1fr;gap:6vw}
+h2{font-size:1.28em;font-weight:400;margin:0 0 .45em}
+dl,dd{margin:0}dl>div{border-top:1px solid #554d40;padding:.45em 0 .5em}
+dt{color:#eac48b}dd{font-size:.92em;line-height:1.35;margin-top:.14em}
+@media(max-width:780px){main{padding:64px 4vw 20px}.layout{grid-template-columns:1fr;gap:24px}}
+.roles{display:grid;grid-template-columns:1fr 1fr;gap:4vw;margin:clamp(20px,4vh,52px) 0 1.1em}
+.roles section{border-top:1px solid #736555;padding-top:.45em}.roles h2{color:#eac48b}p{margin:0}
+.example{border-top:1px solid #554d40;padding-top:.7em}.example strong{font-weight:400;color:#eac48b}
+details{margin-top:1em;font-size:.83em;color:#d4c7b2}summary{cursor:pointer;width:fit-content}details p{max-width:76ch;margin-top:.4em}
+@media(max-width:700px){.roles{grid-template-columns:1fr;gap:.8em}}
+
+.exercise{max-width:51em;margin-top:clamp(20px,4vh,46px)}
+figure{margin:.5em 0}figcaption{font-size:.77em;color:#d4c7b2}
+.score{display:block;width:100%;max-width:46em;background:#f6efdf;padding:clamp(12px,2vw,28px);margin:.35em 0 .45em}
+.controls{display:flex;gap:.55em;align-items:center;flex-wrap:wrap;margin:.65em 0}.controls button{font:inherit;font-size:.84em;color:inherit;background:#302a22;border:1px solid #827057;border-radius:4px;padding:.45em .85em;min-height:44px;cursor:pointer}
+.controls button:focus-visible{outline:2px solid #ffdc9e}.controls button:disabled{opacity:.55;cursor:default}
+#hint{color:#dfc7a2;font-size:.9em}#status{font-size:.77em;color:#d4c7b2}
+.context{margin-top:1.2em;border-top:1px solid #554d40}.context details{margin:.65em 0}
+
+/* Shared position for vertical slide navigation. */
+.slide-nav {
+  position: fixed;
+  z-index: 4;
+  left: max(14px, 2vw, env(safe-area-inset-left));
+  bottom: max(8px, 1.5vh, env(safe-area-inset-bottom));
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  background: #171613;
+}
+.slide-nav button {
+  display: block; width: 44px; height: 44px; padding: 0; margin: 0;
+  border: 0; border-radius: 0; background: transparent; color: #a69b88;
+  font: 18.4px Georgia, serif; text-align: center; cursor: pointer;
+}
+.slide-nav button:disabled { display: none; }
+.slide-nav button:hover, .slide-nav button:focus-visible { color: #f7ecd8; }
+.slide-nav button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+main:not(.cover) { padding-bottom: max(68px, calc(60px + env(safe-area-inset-bottom))); }
+
+[hidden]{display:none!important}.lesson{margin:clamp(20px,4vh,46px) auto 0}.lesson h2{color:#eac48b;margin:0 0 .45em}.lesson p{max-width:70ch}.lesson p+p{margin-top:.45em}
+.lesson .score{border-radius:4px;padding:.55em .8em;max-height:24vh;object-fit:contain}
+.lesson a{color:#dfc7a2;text-underline-offset:.18em}.lesson .controls{gap:.42em}
+.lesson .controls button{font-size:.79em}.lesson button[aria-pressed=true]{color:#201c16;background:#e2c89b}
+.small{color:#ddcfb9;font-size:.81em}.pairs{display:flex;align-items:baseline;gap:.7em;flex-wrap:wrap}
+.pairs h3{margin:0;color:#eac48b;font:inherit}.pairs .controls{margin:.25em 0}
+.lesson details{margin:.55em 0}.lesson summary{min-height:32px}.lesson figcaption{font-size:.74em}.real .score{max-height:30vh}.lead{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);align-items:center;gap:4vw}.lead-excerpt{width:100%;max-width:79vh;justify-self:end;aspect-ratio:900/660;overflow:hidden}.lead-excerpt img{display:block;width:100%;height:auto}@media(max-width:700px){.lead{grid-template-columns:1fr;gap:1em}.lead-excerpt{max-width:100%}}
+#status{display:block;color:#eac48b}.lesson button:focus-visible,.lesson a:focus-visible,.lesson summary:focus-visible{outline:2px solid currentColor}
+@media(max-width:700px){.lesson .score{padding:.35em}.pairs{display:block}.lesson h2{font-size:1.28em}}
+
+.koraal-layout{display:grid;grid-template-columns:minmax(0,30em) minmax(0,16em);align-items:center;gap:clamp(24px,6vw,120px)}
+.koraal-layout>div{align-self:start}.koraal-layout figure{margin:0}.koraal-layout img{display:block;width:auto;height:auto;max-width:100%;max-height:53vh;margin:auto}.koraal-layout h3{margin:1.55em 0 .4em;font-size:1.12em;font-weight:400;color:#eac48b}.koraal-layout p{line-height:1.45}.koraal-layout .cadens{color:#dfc7a2;margin-top:.7em}
+@media(max-width:700px){.koraal-layout{grid-template-columns:1fr;gap:1em}.koraal-layout img{max-height:32vh}.koraal-layout h3{margin-top:.9em}}
+.octave-rule .score{max-width:50em;max-height:40vh}.octave-rule .controls{margin:.65em 0}.octave-rule .score[hidden]{display:none}@media(max-width:720px){.octave-rule .score{max-height:none}}
+main:has(.air-opening:not([hidden])){min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+.air-opening{display:flex;flex:1;flex-direction:column;width:100%}
+.air-bottom{margin-top:auto;padding-top:.85em}
+.air-bottom details:last-child{margin-bottom:0}
+</style><link rel="stylesheet" href="lesson-tabs.css">
+<script defer src="lesson-navigation.js"></script>
+</head><body data-step-swipe>
+<nav class="lesson-tabs" aria-label="Kies een les">
+  <a href="index.html">J. S. Bach</a>
+  <a href="les-01.html">Les 01</a>
+  <a href="les-02.html">Les 02</a>
+  <a href="les-03.html">Les 03</a>
+  <a rel="prev" href="les-04.html">Les 04</a>
+  <a aria-current="page" href="les-05.html">Les 05</a>
+  <a rel="next" href="les-06.html">Les 06</a>
+  <a href="les-07.html">Les 07</a>
+  <a href="les-08.html">Les 08</a>
+  <a href="les-09.html">Les 09</a>
+  <a href="les-10.html">Les 10</a>
+</nav>
+<main><header><h1>Les 5 — Basso Continuo</h1><p class="sub">Harmonie en ritme in één begeleidingsgroep</p></header>
+<section class="lesson air-opening" data-step="0"><h2>Bach, Air in D</h2><p>De ritmesectie geeft het tempo aan met de bas in achtsten.<br>De klavecimbel geeft de harmonie aan.</p>
+<figure><img class="score" alt="Continuopartij van de Air in D, BWV 1068, maat 1 en 2. De bas springt in octaven." src="media/les-05/continuopartij-van-de-air-in-d-bwv-1068-maat-1-en-2-de-bas-s.svg"><figcaption>Orkestsuite nr. 3, BWV 1068, maat 1–2 · <a href="https://www.youtube.com/watch?v=tuB104s0Yas" target="_blank" rel="noopener">Luister naar de Nederlandse Bachvereniging ↗</a></figcaption></figure>
+<div class="air-bottom"><div class="pairs"><h3>Klankkleur</h3><div class="controls"><button type="button" data-track="airsolo" aria-pressed="false">Alleen cello</button><button type="button" data-track="airstrings" aria-pressed="false">Cello + klavecimbel</button><button type="button" data-track="airwinds" aria-pressed="false">Fagot + orgel</button></div></div>
+<p class="small">Cello of fagot speelt de bas. Klavecimbel of orgel vult de akkoorden in.</p>
+<details><summary>Wanneer wordt een bas een ostinato?</summary><p>Bij een <i>basso ostinato</i> keert hetzelfde basmotief telkens terug. In de Air herken je de octaafsprong, terwijl de baslijn verder loopt. Herhaal je alleen de eerste vier noten, dan hoor je wel een ostinato.</p><div class="controls"><button type="button" data-track="airost" aria-pressed="false">Herhaal de eerste vier noten</button></div></details>
+<details><summary>Andere namen voor basso continuo</summary><p>Duits: <i>Generalbass</i>. Frans: <i>basse continue</i>. Engels: <i>thoroughbass</i>. De cijfers bij een baslijn heten in het Nederlands <i>becijfering</i>.</p></details>
+</div><template id="air-credits"><p>Baspartij naar de Bach-Gesellschaft, bewerkt naar de <a href="https://github.com/MutopiaProject/MutopiaProject/blob/master/ftp/BachJS/BWV1068/bach-air/bach-air-lys/bach-air-notes.ly" target="_blank" rel="noopener">Mutopia-uitgave van Jeff Covey</a>. Dit fragment en de bijbehorende lesbewerking: <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>. <a href="https://bach.org/education/bwv-1068/" target="_blank" rel="noopener">Toelichting bij de wandelende bas</a>.</p><p>Klanken: FluidR3 van Frank Wen (CC BY 3.0), klavecimbel uit de Versilian Community Sample Library (CC0), Salamander Grand Piano van Alexander Holm (CC BY 3.0). Voor de les gemonteerd en gemengd.</p></template></section><section class="lesson" data-step="1" hidden><div class="koraal-layout"><div><h2>Tension &amp; Release</h2><p>In de Air dragen bas en akkoorden samen de puls. In de barok krijgt de opeenvolging van akkoorden steeds meer richting. (functionele harmonie)</p><p class="cadens">Dominant → tonica. Je hoort de muziek thuiskomen.</p></div></div></section>
+<section class="lesson" data-step="2" hidden><div class="koraal-layout"><div><h2>Tension &amp; Release</h2><p>In de Air dragen bas en akkoorden samen de puls. In de barok krijgt de opeenvolging van akkoorden steeds meer richting. (functionele harmonie)</p><p class="cadens">Dominant → tonica. Je hoort de muziek thuiskomen.</p><h3>Is Bach academisch?</h3><p>Bach harmoniseerde koraalmelodieën voor de kerkdienst. Later gingen generaties musici juist aan die muziek studeren.</p></div><figure><img src="media/les-05/jpg-1.jpg" alt="De blauwe omslag van Riemenschneiders bundel met 371 geharmoniseerde koralen van Bach en 69 koraalmelodieën met becijferde bas."></figure></div></section><section class="lesson octave-rule" data-step="3" hidden><h2>De becijferde bas</h2><p>Een becijferde bas realiseren...</p>
+<div class="controls" role="group" aria-label="Luister naar de octaafregel"><button type="button" aria-pressed="false" data-sheet="bass" data-track="oct-bass">Alleen cello</button><button type="button" aria-pressed="false" data-sheet="a" data-track="oct-harp-a">A · Klavecimbel</button><button type="button" aria-pressed="false" data-sheet="b" data-track="oct-harp-b">B · Klavecimbel</button><button type="button" aria-pressed="false" data-sheet="a" data-track="oct-both-a">A · Cello + klavecimbel</button><button type="button" aria-pressed="false" data-sheet="b" data-track="oct-both-b">B · Cello + klavecimbel</button></div><figure><img class="score" data-octave-sheet="bass" alt="De becijferde bas stijgt in vier maten van C naar C en daalt in vier maten terug." src="media/les-05/de-becijferde-bas-stijgt-in-vier-maten-van-c-naar-c-en-daalt.svg"><img class="score" data-octave-sheet="a" alt="Uitwerking A: de akkoordliggingen van Mark Gotham boven de volledige becijferde bas." src="media/les-05/uitwerking-a-de-akkoordliggingen-van-mark-gotham-boven-de-vo.svg" hidden><img class="score" data-octave-sheet="b" alt="Uitwerking B: gebroken akkoorden in achtsten boven dezelfde becijferde bas." src="media/les-05/uitwerking-b-gebroken-akkoorden-in-achtsten-boven-dezelfde-b.svg" hidden><figcaption>A · Blokakkoorden naar Mark Gotham, <a href="https://viva.pressbooks.pub/openmusictheory/chapter/rule-of-the-octave/" target="_blank" rel="noopener"><i>Open Music Theory</i></a>, naar Fenaroli.</figcaption></figure></section><section class="lesson lead" data-step="4" hidden><div><h2>Jazz lead sheet</h2><p>De continuospeler leest intervallen boven een gegeven bas.</p><p>De jazzspeler leest akkoordsymbolen bij een melodie.</p><p>Beiden beslissen tijdens het spelen hoe ze de harmonie laten horen.</p></div><div class="lead-excerpt"><img alt="Let’s Get Lost van Jimmy McHugh en Frank Loesser. De eerste drie notenbalken tonen de melodie met de akkoordsymbolen erboven." width="900" height="660" src="media/les-05/lets-get-lost-van-jimmy-mchugh-en-frank-loesser-de-eerste-dr.png"></div></section><span role="status" id="status"></span><div class="slide-nav" role="group" aria-label="Onderdelen van de les"><button id="previous" type="button" aria-label="Vorig onderdeel" disabled>↑</button><button id="next" type="button" aria-label="Volgend onderdeel">↓</button></div></main><audio id="oct-bass" preload="none" src="media/les-05/oct-bass.mp3"></audio><audio id="oct-both-a" preload="none" src="media/les-05/oct-both-a.mp3"></audio><audio id="oct-both-b" preload="none" src="media/les-05/oct-both-b.mp3"></audio><audio id="oct-harp-a" preload="none" src="media/les-05/oct-harp-a.mp3"></audio><audio id="oct-harp-b" preload="none" src="media/les-05/oct-harp-b.mp3"></audio><audio id="airsolo" preload="none" src="media/les-05/airsolo.mp3"></audio><audio id="airost" preload="none" src="media/les-05/airost.mp3"></audio><audio id="airstrings" preload="none" src="media/les-05/airstrings.mp3"></audio><audio id="airwinds" preload="none" src="media/les-05/airwinds.mp3"></audio><script>
+const parts = [...document.querySelectorAll('[data-step]')];
+const buttons = [...document.querySelectorAll('[data-track]')];
+const byId = id => document.getElementById(id);
+let step = 0, active = null;
+function stop() {
+  if (active) { active.pause(); active.currentTime = 0; active = null; }
+  buttons.forEach(b => b.setAttribute('aria-pressed','false'));
+  byId('status').textContent = '';
+}
+function play(id) {
+  const track = byId(id), wasPlaying = active === track && !track.paused;
+  stop();
+  if (wasPlaying) return;
+  active = track;
+  buttons.filter(b => b.dataset.track === id).forEach(b => b.setAttribute('aria-pressed','true'));
+  track.play().catch(e => {
+    if (active === track && e.name !== 'AbortError') {
+      stop(); byId('status').textContent = 'Druk op de afspeelknop om te luisteren.';
+    }
+  });
+}
+function showOctaveSheet(view){
+ document.querySelectorAll('[data-octave-sheet]').forEach(img=>img.hidden=img.dataset.octaveSheet!==view);
+}
+buttons.forEach(b => b.onclick = () => {
+ if(b.dataset.sheet)showOctaveSheet(b.dataset.sheet);
+ play(b.dataset.track);
+});
+document.querySelectorAll('audio').forEach(t => t.onended = () => { if (t === active) stop(); });
+function show(i) {
+  stop(); step = i; if(parts[i].classList.contains('octave-rule'))showOctaveSheet('bass');
+  parts.forEach((s,j) => { s.hidden = j !== i; });
+  byId('previous').disabled = i === 0;
+  byId('next').disabled = i === parts.length - 1;
+  window.scrollTo(0,0);
+}
+function advance(key) {
+  if (key === 'ArrowDown' && step < parts.length - 1) show(step + 1);
+  if (key === 'ArrowUp' && step > 0) show(step - 1);
+}
+byId('previous').onclick = () => advance('ArrowUp');
+byId('next').onclick = () => advance('ArrowDown');
+window.addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (['ArrowDown','ArrowUp'].includes(e.key)) { e.preventDefault(); if (!e.repeat) advance(e.key); }
+});
+window.addEventListener('message', e => {
+  if (e.source !== parent) return;
+  if (e.data?.continuoReset) show(0); else advance(e.data?.continuoKey);
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
+window.addEventListener('pagehide',stop);
+show(0);
+</script></body></html>
