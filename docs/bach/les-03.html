@@ -1,0 +1,143 @@
+<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Les 3 — Melodie</title>
+<style>*{box-sizing:border-box}
+html{background:#171613;color:#f7ecd8;color-scheme:dark;font:clamp(18px,1.58vw,31px)/1.4 Baskervville,Georgia,serif}
+body{margin:0}
+main{max-width:1700px;margin:auto;padding:clamp(66px,8vh,105px) 5.7vw 16px}
+h1{margin:0;font-size:clamp(32px,3.8vw,64px);font-weight:400;line-height:1.04;letter-spacing:-.03em}
+.sub{margin:.32em 0 0;color:#dfc7a2;font-size:1.1em}
+
+/* Shared position for vertical slide navigation. */
+.slide-nav {
+  position: fixed;
+  z-index: 4;
+  left: max(14px, 2vw, env(safe-area-inset-left));
+  bottom: max(8px, 1.5vh, env(safe-area-inset-bottom));
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  background: #171613;
+}
+.slide-nav button {
+  display: block; width: 44px; height: 44px; padding: 0; margin: 0;
+  border: 0; border-radius: 0; background: transparent; color: #a69b88;
+  font: 18.4px Georgia, serif; text-align: center; cursor: pointer;
+}
+.slide-nav button:disabled { display: none; }
+.slide-nav button:hover, .slide-nav button:focus-visible { color: #f7ecd8; }
+.slide-nav button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+main:not(.cover) { padding-bottom: max(68px, calc(60px + env(safe-area-inset-bottom))); }
+
+.era-scroll{overflow-x:auto;padding:.45em .65em .6em 0}
+.era-line{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));list-style:none;padding:0;margin:1.15em 0 0}
+.era{--era:#cdb59c;min-width:0}.era-1{--era:#a9c5ae}.era-2{--era:#d6b484}.era-3{--era:#acbfcd}
+.era-date{height:1.65em;font-size:.92em;color:var(--era);font-variant-numeric:tabular-nums}
+.era h3{position:relative;border-top:3px solid var(--era);padding-top:.7em;color:var(--era);font-size:clamp(22px,2vw,39px)}
+.era h3::before{content:'';position:absolute;top:-6px;left:0;width:8px;height:8px;border-radius:50%;background:var(--era)}
+.era:last-child h3::after{content:'';position:absolute;top:-7px;right:0;width:9px;height:9px;border:solid var(--era);border-width:3px 3px 0 0;transform:rotate(45deg)}
+.era p,.era .examples,.era small{margin:.6em 1em 0 0}.era .examples{justify-content:flex-start}.era small{display:block;color:#b9aea0;font-size:.76em}
+
+[hidden]{display:none!important}
+.motifs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5vw;margin:clamp(34px,7vh,85px) 0}
+h2,h3{font-weight:400;margin:0}
+.motifs h2{color:#eac48b;font-size:clamp(26px,2.4vw,43px);line-height:1.16}
+.work{color:#ddcfb9;margin:.3em 0 .85em;font-size:.88em}
+.sheet{display:flex;align-items:center;margin:0 0 .75em;background:#f5eddb;border-radius:4px;padding:.65em .55em;height:clamp(80px,11vw,155px)}
+.sheet img{display:block;width:100%;height:100%;object-fit:contain}
+.play{background:transparent;color:inherit;border:1px solid #82755d;border-radius:4px;min-height:44px;padding:.2em .8em;cursor:pointer;font:inherit;font-size:.82em}
+.play:focus-visible{outline:2px solid #eac48b;outline-offset:3px}
+.explain{font-size:.92em;line-height:1.4;max-width:43ch;margin:.75em 0 0}
+.era h3{margin:0;font-weight:400;line-height:1.15}
+.era p{font-size:.88em;line-height:1.4}
+.era .work-example{color:#e4cda9}
+@media(max-width:780px){main{padding:64px 4vw 68px}.motifs{grid-template-columns:1fr;gap:32px;margin:26px 0}.sheet{height:85px}.era-line{grid-template-columns:repeat(4,minmax(210px,1fr))}}
+.prelude{margin:clamp(16px,2.4vh,32px) auto 0;width:min(100%, max(590px, calc((100svh - clamp(210px,32vh,310px)) * 1.94)));max-width:1180px}
+.prelude figure{background:#f5eddb;border-radius:4px;padding:clamp(8px,1vw,18px);margin:0 0 .6em;overflow-x:auto}
+.prelude img{display:block;width:100%;height:auto;object-fit:contain}
+@media(max-width:600px){.prelude img{min-width:560px}}
+#subtitle{display:flex;align-items:baseline;flex-wrap:wrap;gap:.15em 1.65em}#takeaway{color:#f7ecd8}#takeaway strong{color:#eac48b;font-weight:600;white-space:nowrap}
+.analysis-key{float:right;color:#ddcfb9;font-size:.81em;padding:.35em 0}#step-arp{width:min(100%,max(590px,calc((100svh - clamp(210px,32vh,310px))*1.78)))}
+</style>
+<meta name="description" content="Openingsmotieven naar J. S. Bach, Mutopia Project, Allen Garvin (BWV 772 en 784). Prelude BWV 846 (maat 1–8) naar Mutopia, Shay Rojansky e.a., CC0. Piano-opnamen bewerkt met de Salamander Grand Piano van Alexander Holm, https://github.com/sfzinstruments/SalamanderGrandPiano, CC BY 3.0, https://creativecommons.org/licenses/by/3.0/.">
+<link rel="stylesheet" href="lesson-tabs.css">
+<script defer src="lesson-navigation.js"></script>
+</head><body data-step-swipe>
+<nav class="lesson-tabs" aria-label="Kies een les">
+  <a href="index.html">J. S. Bach</a>
+  <a href="les-01.html">Les 01</a>
+  <a rel="prev" href="les-02.html">Les 02</a>
+  <a aria-current="page" href="les-03.html">Les 03</a>
+  <a rel="next" href="les-04.html">Les 04</a>
+  <a href="les-06.html">Les 06</a>
+  <a href="les-07.html">Les 07</a>
+  <a href="les-08.html">Les 08</a>
+  <a href="les-10.html">Les 10</a>
+</nav>
+<main>
+<header><h1>Les 3 — Melodie</h1><p class="sub" id="subtitle"><span id="step-label">Stem én instrument als bron</span><span id="takeaway" hidden>De harmonie vertelt het verhaal = <strong>functionele harmonie</strong></span></p></header>
+<section class="motifs" id="motifs" aria-label="Twee openingsmotieven"><article><h2>Melodieën zijn zingbaar</h2><p class="work">Inventie nr. 1 in C, BWV 772</p><figure class="sheet"><img alt="Rechterhand, volledige eerste maat. Na de zeven tonen volgen sol, do, si met versiering en do." src="media/les-03/rechterhand-volledige-eerste-maat-na-de-zeven-tonen-volgen-s.svg"></figure><button class="play" data-clip="c" aria-label="Speel motief van Inventie nr. 1 in C, BWV 772">Speel motief</button><audio id="c" preload="metadata" src="media/les-03/c.mp3"></audio></article><article><h2>Melodieën zijn speelbaar</h2><p class="work">Inventie nr. 13 in a, BWV 784</p><figure class="sheet"><img alt="Rechterhand, maat 1. De melodie opent met mi, la, do." src="media/les-03/rechterhand-maat-1-de-melodie-opent-met-mi-la-do.svg"></figure><button class="play" data-clip="a" aria-label="Speel motief van Inventie nr. 13 in a, BWV 784">Speel motief</button><audio id="a" preload="metadata" src="media/les-03/a.mp3"></audio><p class="explain">De melodie opent met een la-mineurakkoord in tweede omkering (mi, la, do).</p></article></section><section id="step-blocks" class="prelude" aria-label="Speel de akkoorden" hidden><figure><img alt="Acht blokakkoorden, één per maat." src="media/les-03/acht-blokakkoorden-een-per-maat.svg"></figure><button class="play" data-clip="blocks" aria-label="Speel de akkoorden">Speel de akkoorden</button><audio id="blocks" preload="metadata" src="media/les-03/blocks.mp3"></audio></section><section id="step-arp" class="prelude" aria-label="Speel het fragment" hidden><figure><img alt="Acht maten. Akkoordsymbolen met vereenvoudigde graden: C (I), Dm7/C (ii), G7/B (V), C (I), Am/C (vi), D7/C (V), G/B (V), Cmaj7/B (I)." src="media/les-03/acht-maten-akkoordsymbolen-met-vereenvoudigde-graden-c-i-dm7.svg"></figure><span class="analysis-key">Graden zijn approx.</span><button class="play" data-clip="arp" aria-label="Speel het fragment">Speel het fragment</button><audio id="arp" preload="metadata" src="media/les-03/arp.mp3"></audio></section><p id="error" role="status" hidden>Afspelen mislukt. Probeer opnieuw.</p>
+<div class="slide-nav" role="group" aria-label="Onderdelen van de les"><button id="previous" type="button" aria-label="Vorig onderdeel" disabled>↑</button><button id="next" type="button" aria-label="Volgend onderdeel">↓</button></div></main>
+<script>
+const motifs = document.getElementById('motifs');
+const next = document.getElementById('next');
+const previous = document.getElementById('previous');
+const players = Array.from(document.querySelectorAll('audio'));
+const error = document.getElementById('error');
+function stopMusic() {
+  players.forEach(clip => { clip.pause(); if (clip.currentTime) clip.currentTime = 0; });
+  error.hidden = true;
+}
+document.querySelectorAll('[data-clip]').forEach(button => {
+  const clip = document.getElementById(button.dataset.clip);
+  const label = button.getAttribute('aria-label');
+  const idleText = button.textContent;
+  function labelPlay() {
+    button.textContent = clip.paused ? idleText : 'Stop';
+    button.setAttribute('aria-label', clip.paused ? label : label.replace('Speel', 'Stop'));
+  }
+  clip.onplay = clip.onpause = clip.onended = labelPlay;
+  button.onclick = () => {
+    const start = clip.paused;
+    stopMusic();
+    if (start) clip.play().catch(e => { if (e.name !== 'AbortError') error.hidden = false; });
+  };
+});
+const parts = [motifs, document.getElementById('step-blocks'), document.getElementById('step-arp')];
+const subtitles = ['Stem én instrument als bron', 'Herken je het stuk aan de akkoorden?', 'Bach · Prelude in C, BWV 846'];
+let step = 0;
+function showStep(index, playReveal = false) {
+  stopMusic();
+  step = index;
+  parts.forEach((section, i) => { section.hidden = i !== index; });
+  document.getElementById('step-label').textContent = subtitles[index];
+  document.getElementById('takeaway').hidden = parts[index].id !== 'step-arp';
+  previous.disabled = index === 0;
+  next.disabled = index === parts.length - 1;
+  window.scrollTo(0, 0);
+  if (playReveal) {
+    document.getElementById('arp').play().catch(e => {
+      if (e.name !== 'NotAllowedError' && e.name !== 'AbortError') error.hidden = false;
+    });
+  }
+}
+function advance(key) {
+  if (key === 'ArrowDown' && step < parts.length - 1) showStep(step + 1, step === 1);
+  if (key === 'ArrowUp' && step > 0) showStep(step - 1);
+}
+previous.onclick = () => advance('ArrowUp');
+next.onclick = () => advance('ArrowDown');
+window.addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault(); if (!e.repeat) advance(e.key);
+  }
+});
+window.addEventListener('message', e => {
+  if (e.source !== parent) return;
+  if (e.data?.melodyReset) showStep(0);
+  else advance(e.data?.melodyKey);
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopMusic(); });
+window.addEventListener('pagehide', stopMusic);
+const entries = { '#akkoorden': 1, '#prelude': 2 };
+showStep(parent === window ? entries[location.hash] || 0 : 0);
+</script></body></html>

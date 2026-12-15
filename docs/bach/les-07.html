@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les 7</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; background: #171613; color: #f7ecd8; font-family: Baskervville, Georgia, serif }
+main { width: min(100vw, 177.778vh); aspect-ratio: 16 / 9; position: relative; container-type: inline-size }
+h1 { position: absolute; top: 7%; left: 6.5%; margin: 0; font-size: clamp(20px, 4.6cqw, 12rem); line-height: .97; font-weight: normal; letter-spacing: -.045em }
+p { position: absolute; left: 6.5%; top: 39%; width: 43%; margin: 0; font-size: clamp(18px, 3.5cqw, 8rem); line-height: 1.16; text-wrap: balance }
+img { position: absolute; right: 5%; top: 50%; transform: translateY(-45%); width: 49%; height: auto }
+p { width: 35% }
+@media (max-aspect-ratio: 4/5) {
+  main { width: 100%; aspect-ratio: 3 / 4 }
+  p { top: 21%; width: 87%; font-size: 6cqw }
+  img { top: 43%; right: 6.5%; width: 87%; transform: none }
+}
+small { display: block; margin-top: .85em; font-size: .54em; line-height: 1.3; color: #e5d6bb }
+.emoji { font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; white-space: nowrap }
+
+/* Shared position for vertical slide navigation. */
+.slide-nav {
+  position: fixed;
+  z-index: 4;
+  left: max(14px, 2vw, env(safe-area-inset-left));
+  bottom: max(8px, 1.5vh, env(safe-area-inset-bottom));
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  background: #171613;
+}
+.slide-nav button {
+  display: block; width: 44px; height: 44px; padding: 0; margin: 0;
+  border: 0; border-radius: 0; background: transparent; color: #a69b88;
+  font: 18.4px Georgia, serif; text-align: center; cursor: pointer;
+}
+.slide-nav button:disabled { display: none; }
+.slide-nav button:hover, .slide-nav button:focus-visible { color: #f7ecd8; }
+.slide-nav button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+main:not(.cover) { padding-bottom: max(68px, calc(60px + env(safe-area-inset-bottom))); }
+</style>
+<link rel="stylesheet" href="lesson-tabs.css">
+<script defer src="lesson-navigation.js"></script>
+</head>
+<body data-step-swipe>
+<nav class="lesson-tabs" aria-label="Kies een les">
+  <a href="index.html">J. S. Bach</a>
+  <a href="les-01.html">Les 01</a>
+  <a href="les-02.html">Les 02</a>
+  <a href="les-03.html">Les 03</a>
+  <a href="les-04.html">Les 04</a>
+  <a rel="prev" href="les-06.html">Les 06</a>
+  <a aria-current="page" href="les-07.html">Les 07</a>
+  <a rel="next" href="les-08.html">Les 08</a>
+  <a href="les-10.html">Les 10</a>
+</nav>
+<main aria-labelledby="heading">
+<h1 id="heading">Les 7</h1>
+<p id="may-caption" hidden>Ik moet naar de muziekschool...<small>Mijn fa-sleutel is een smiley. <span class="emoji" aria-hidden="true">😀</span></small></p>
+<img alt="Handgeschreven muziek op notenpapier." src="media/les-07/handgeschreven-muziek-op-notenpapier.png">
+<div class="slide-nav" role="group" aria-label="Onderdelen van de les"><button id="pace-button" type="button" aria-label="Volgend onderdeel">↓</button></div></main><script>
+const caption = document.getElementById('may-caption');
+const paceButton = document.getElementById('pace-button');
+function updatePaceButton(last) {
+  paceButton.textContent = last ? '↑' : '↓';
+  paceButton.setAttribute('aria-label', last ? 'Vorig onderdeel' : 'Volgend onderdeel');
+}
+paceButton.onclick = () => paceMay(caption.hidden ? 'ArrowDown' : 'ArrowUp');
+function paceMay(key) {
+  if (key !== 'ArrowDown' && key !== 'ArrowUp') return false;
+  caption.hidden = key === 'ArrowUp';
+  updatePaceButton(!caption.hidden);
+  return true;
+}
+window.addEventListener('keydown', event => {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (paceMay(event.key)) event.preventDefault();
+});
+window.addEventListener('message', event => {
+  if (event.source === parent) paceMay(event.data?.mayPaceKey);
+});
+</script><script>
+window.addEventListener('keydown', event => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+});
+</script></body>
+</html>

@@ -1,0 +1,318 @@
+<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Les 2 — Muzikale texturen</title>
+<style>*{box-sizing:border-box}
+html{background:#171613;color:#f7ecd8;color-scheme:dark;font:clamp(18px,1.58vw,31px)/1.4 Baskervville,Georgia,serif}
+body{margin:0}
+main{max-width:1700px;margin:auto;padding:clamp(66px,8vh,105px) 5.7vw 16px}
+h1{margin:0;font-size:clamp(32px,3.8vw,64px);font-weight:400;line-height:1.04;letter-spacing:-.03em}
+.sub{margin:.32em 0 0;color:#dfc7a2;font-size:1.1em}
+
+.story{margin-top:clamp(16px,3vh,36px)}
+.shots{display:grid;gap:10px;width:min(100%,calc((100vh - clamp(66px,8vh,105px) - clamp(34px,4vw,67px) - 2em - 78px) / .573));margin:auto}
+.shot{position:relative}.mark{position:absolute;border:clamp(2px,.18vw,4px) solid #eb8974;border-radius:4px;pointer-events:none}
+.date-mark{left:40.9%;top:10%;width:11.5%;height:13%}
+.load-mark{left:2.6%;top:87.4%;width:25.7%;height:9.1%}
+img{display:block;width:100%;height:auto}.textures{margin:clamp(18px,4vh,48px) 0 0}
+.texture{display:grid;grid-template-columns:1fr 1.7fr 2fr;gap:2.4vw;align-items:baseline;padding:.65em 0;border-top:1px solid #554d40}.texture dt{font-size:1.16em;color:#eac48b}.texture dd{margin:0}.period{color:#d4c7b2;font-size:.92em}
+[hidden]{display:none!important}
+@media(max-width:720px){main{padding:64px 4vw 16px}.story{display:flex;flex-direction:column;align-items:stretch;gap:12px}.story p{max-width:none}.shots{width:100%}.texture{grid-template-columns:1fr;gap:.15em}}
+
+/* Shared position for vertical slide navigation. */
+.slide-nav {
+  position: fixed;
+  z-index: 4;
+  left: max(14px, 2vw, env(safe-area-inset-left));
+  bottom: max(8px, 1.5vh, env(safe-area-inset-bottom));
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  background: #171613;
+}
+.slide-nav button {
+  display: block; width: 44px; height: 44px; padding: 0; margin: 0;
+  border: 0; border-radius: 0; background: transparent; color: #a69b88;
+  font: 18.4px Georgia, serif; text-align: center; cursor: pointer;
+}
+.slide-nav button:disabled { display: none; }
+.slide-nav button:hover, .slide-nav button:focus-visible { color: #f7ecd8; }
+.slide-nav button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+main:not(.cover) { padding-bottom: max(68px, calc(60px + env(safe-area-inset-bottom))); }
+
+#listening{margin:clamp(12px,2vh,22px) 0 0}
+#listening h2{margin:0;font:400 clamp(22px,1.8vw,33px)/1.15 Baskervville,Georgia,serif}
+#listening h2 small{font-size:.64em;color:#dfc7a2;white-space:nowrap}
+.mixer,.choices{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+.mixer{gap:6px 16px}
+#listening button{font:inherit;font-size:clamp(15px,1.2vw,21px);background:transparent;color:inherit;border:1px solid #6c6252;border-radius:4px;padding:.2em .56em;min-height:44px;cursor:pointer}
+#listening button[aria-pressed=true]{background:#e2c89b;color:#201c16;border-color:#e2c89b}
+#listening #play{min-width:44px}
+#listening button:focus-visible{outline:2px solid #ffd993;outline-offset:3px}
+#listening figure{margin:8px 0 0}
+.score-sheet{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;margin:0 auto;background:#f5eddb;border-radius:4px;padding:4px}
+.score-system{width:100%;height:auto}
+@media(min-width:900px) and (min-height:540px){
+ main:has(#listening:not([hidden])){display:flex;flex-direction:column;height:100svh;padding-bottom:20px}
+ #listening{flex:1;min-height:0;display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto minmax(0,1fr);align-items:center;gap:0 16px}
+ .mixer{justify-content:flex-end}
+ #listening figure{grid-column:1/-1;align-self:stretch;container-type:size}
+ .score-sheet{width:min(100cqw,calc(121cqh - 16px))}
+}
+@media(max-width:899px){.mixer{margin-top:8px}}
+.examples{display:flex;justify-content:center;flex-wrap:wrap;gap:.12em 1em}
+.examples a{color:#d6c3a9;font-size:.81em;text-decoration:underline;text-underline-offset:.18em}
+.examples a:focus-visible{outline:2px solid currentColor}
+[data-reveal][inert]{visibility:hidden}
+
+#comparison{margin:clamp(24px,5vh,66px) 0}
+.texture-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5em;max-width:60em}
+.texture-tabs button,#embed-chant{font:inherit;color:#e6d9c4;background:transparent;border:1px solid #625746;border-radius:5px;cursor:pointer;min-height:44px}
+.texture-tabs button{display:flex;align-items:center;justify-content:center;gap:.45em;padding:.6em .2em}
+.texture-tabs button[aria-selected=true]{color:#231d15;background:#e2c89b;border-color:#e2c89b}
+.texture-tabs svg{width:2em;height:1.15em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#comparison :focus-visible{outline:2px solid #f6dbac;outline-offset:3px}
+.listen-panel{margin-top:clamp(24px,6vh,70px)}.listen-panel p{font-size:clamp(25px,2.8vw,48px);line-height:1.18;max-width:36ch;margin:0 0 .65em}
+.listen-panel .examples{justify-content:flex-start}.listen-panel .examples a{font-size:1em}
+#embed-chant{font-size:.84em;margin:.8em 0;padding:.22em .72em}
+#chant-player iframe{border:0;width:min(100%,72vh,720px);aspect-ratio:16/9;display:block;margin-top:.7em}
+@media(max-width:760px){.texture-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.texture-tabs button{justify-content:flex-start;padding:.45em .55em}}
+
+.listen-panel{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(0,1fr);gap:clamp(20px,3.8vw,72px);align-items:start;margin-top:clamp(18px,3.5vh,40px)}
+.listen-panel h2{color:#efdbb7;font:400 clamp(23px,2.1vw,38px)/1.15 Baskervville,Georgia,serif;margin:0 0 .12em}
+.listen-panel .sample-id,.listen-panel small,.score-credit{font-size:.77em;color:#d4c7b2}
+.listen-panel .sample-id{margin:0 0 .65em}.texture-score{display:block;width:100%;height:auto;max-height:47vh;object-fit:contain;background:#f6efdf;padding:8px;border-radius:4px}
+.texture-notes{padding-top:.12em}.texture-notes p{font-size:clamp(19px,1.6vw,31px);line-height:1.35;margin:0 0 .75em;max-width:39ch}
+.listen-panel a{font-size:.8em;color:#dfc7a2;text-underline-offset:.18em}.score-credit a{font-size:inherit}.score-credit{margin-top:1em}.score-credit summary{cursor:pointer}
+.texture-audio{display:flex;flex-wrap:wrap;gap:.32em;margin-top:.6em}.texture-audio button{font:inherit;font-size:.81em;color:inherit;background:#302a22;border:1px solid #827057;border-radius:4px;padding:.3em .65em;min-height:44px;cursor:pointer}.texture-audio button[aria-pressed=true]{color:#201c16;background:#e2c89b}
+#chant-player iframe{width:100%;max-height:46vh;min-height:200px;margin:0 0 .35em}.texture-notes small{display:block}
+@media(max-width:800px){.listen-panel{grid-template-columns:1fr;gap:1em}.texture-score{max-height:none}.texture-notes p{max-width:55ch}}
+#panel-hetero h2{margin-bottom:.55em}
+:is(#panel-mono,#panel-poly,#panel-homo) .transport-icon::before{content:'▶'}
+:is(#panel-mono,#panel-poly,#panel-homo) button[aria-pressed=true] .transport-icon::before{content:'■'}
+button:is([data-sound="mozart-all"],[data-sound="fugue-all"]){min-width:44px}
+
+@media(min-width:801px){
+  :is(#panel-poly,#panel-homo,#panel-hetero){row-gap:0}
+  :is(#panel-poly,#panel-homo,#panel-hetero) .texture-media{display:contents}
+  .texture-media :is(h2,.sample-id,.texture-score,.texture-audio){grid-column:1}
+  .texture-media h2{grid-row:1}.texture-media .sample-id{grid-row:2}.texture-media .texture-score{grid-row:3}.texture-media .texture-audio{grid-row:4}
+  :is(#panel-poly,#panel-homo,#panel-hetero) .texture-notes{grid-column:2;grid-row:3;align-self:center;padding:0}
+  .texture-notes p:last-child{margin-bottom:0}
+}
+
+#panel-mono .chant-views{align-content:center;min-height:clamp(125px,25vh,250px)}
+@media(min-width:801px){
+ #panel-mono{row-gap:0}
+ #panel-mono .texture-media{display:contents}
+ #panel-mono .chant-views{grid-area:3/1;align-self:stretch}
+ #panel-mono .texture-notes{grid-area:3/2;align-self:center;padding:0}
+}
+
+.chant-gloss{position:relative;display:inline-block}
+.chant-latin{font:inherit;color:inherit;background:transparent;border:0;border-bottom:1px dotted currentColor;border-radius:0;padding:0;cursor:help;letter-spacing:inherit;text-transform:none}
+.chant-gloss [role="tooltip"]{position:absolute;top:calc(100% + .25em);left:0;z-index:5;white-space:nowrap;display:none;background:#f5ead7;color:#33281f;padding:.4em .65em;border-radius:4px;font:400 clamp(16px,1.3vw,23px)/1.3 Georgia,serif}
+.chant-gloss:not(.dismissed):is(:hover,:focus-within,.tapped) [role="tooltip"]{display:block}
+#fugue-gloss{width:min(38ch,82vw);white-space:normal}.chant-gloss button[aria-describedby="fugue-gloss"]{text-decoration:underline;text-underline-offset:.14em;border:0}</style><meta name="description" content="Partituur naar de Bach-Gesellschaft-uitgave: Allen Garvin, Mutopia (publiek domein), https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=67. Fragment met uitgewerkte triller. Audio: Salamander Grand Piano, Alexander Holm (https://github.com/sfzinstruments/SalamanderGrandPiano; CC BY 3.0, https://creativecommons.org/licenses/by/3.0/). Engels klavecimbel met luitregister, Versilian Community Sample Library (https://github.com/sgossner/VCSL; CC0). Samples bewerkt en gemengd voor deze les."><meta name="Mozart-uitgave" content="Maat 1–12 opnieuw gezet naar de Mutopia-uitgave van Alejandro Sierra (https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=998), CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/)."><link rel="stylesheet" href="lesson-tabs.css">
+<script defer src="lesson-navigation.js"></script>
+</head><body data-step-swipe>
+<nav class="lesson-tabs" aria-label="Kies een les">
+  <a href="index.html">J. S. Bach</a>
+  <a rel="prev" href="les-01.html">Les 01</a>
+  <a aria-current="page" href="les-02.html">Les 02</a>
+  <a rel="next" href="les-03.html">Les 03</a>
+  <a href="les-04.html">Les 04</a>
+  <a href="les-06.html">Les 06</a>
+  <a href="les-07.html">Les 07</a>
+  <a href="les-08.html">Les 08</a>
+  <a href="les-10.html">Les 10</a>
+</nav>
+<main><header><h1>Les 2 — Muzikale texturen</h1><p class="sub">Polyfonie ervaren</p></header>
+<section class="story" id="discovery" aria-label="De lesmodus in maart">
+<div class="shots"><div class="shot"><img width="1968" height="438" alt="Mijn vraag over de lesmodus en de A–B-functie van de Kawai CN301." src="media/les-02/mijn-vraag-over-de-lesmodus-en-de-ab-functie-van-de-kawai-cn.png"><i class="mark date-mark" aria-hidden="true"></i></div><div class="shot" id="second-shot" hidden><img width="1916" height="670" alt="Het antwoord over handen apart oefenen. De zin “This reduces cognitive load.” is rood omkaderd." src="media/les-02/het-antwoord-over-handen-apart-oefenen-de-zin-this-reduces-c.png"><i class="mark load-mark" aria-hidden="true"></i></div></div></section>
+<section id="listening" hidden aria-labelledby="work">
+<h2 id="work">Inventie nr. 4 in d-klein <small>J. S. Bach · BWV 775</small></h2>
+<div class="mixer"><div class="choices" role="group" aria-label="Instrument">
+<button type="button" data-instrument="piano" aria-pressed="true">Piano</button><button type="button" data-instrument="harpsichord" aria-pressed="false">Klavecimbel</button></div>
+<div class="choices" role="group" aria-label="Stemmen">
+<button type="button" data-voice="ab" aria-pressed="true" aria-label="HT, beide handen" title="Beide handen">HT</button><button type="button" data-voice="a" aria-pressed="false" aria-label="A, rechterhand" title="Rechterhand">A · RH</button><button type="button" data-voice="b" aria-pressed="false" aria-label="B, linkerhand" title="Linkerhand">B · LH</button></div>
+<button type="button" id="play" aria-label="Speel" title="Speel">▶</button><span id="audio-error" role="status" hidden></span></div><figure><div class="score-sheet"><img class="score-system" alt="Maat 1 tot 6. Bovenaan de rechterhand, onderaan de linkerhand." src="media/les-02/maat-1-tot-6-bovenaan-de-rechterhand-onderaan-de-linkerhand.svg"><img class="score-system" alt="Maat 7 tot 12. Bovenaan de rechterhand, onderaan de linkerhand." src="media/les-02/maat-7-tot-12-bovenaan-de-rechterhand-onderaan-de-linkerhand.svg"><img class="score-system" alt="Maat 13 tot 18. Bovenaan de rechterhand, onderaan de linkerhand." src="media/les-02/maat-13-tot-18-bovenaan-de-rechterhand-onderaan-de-linkerhan.svg"><img class="score-system" alt="Maat 19 tot 22. Bovenaan de rechterhand, onderaan de linkerhand." src="media/les-02/maat-19-tot-22-bovenaan-de-rechterhand-onderaan-de-linkerhan.svg"></div></figure>
+<audio id="piano-a" preload="metadata" src="media/les-02/piano-a.mp3"></audio><audio id="piano-b" preload="metadata" src="media/les-02/piano-b.mp3"></audio><audio id="piano-ab" preload="metadata" src="media/les-02/piano-ab.mp3"></audio><audio id="harpsichord-a" preload="metadata" src="media/les-02/harpsichord-a.mp3"></audio><audio id="harpsichord-b" preload="metadata" src="media/les-02/harpsichord-b.mp3"></audio><audio id="harpsichord-ab" preload="metadata" src="media/les-02/harpsichord-ab.mp3"></audio></section>
+<section id="comparison" aria-label="Vier muzikale texturen" hidden><div class="texture-tabs" role="tablist" aria-label="Kies een textuur"><button role="tab" id="tab-mono" aria-controls="panel-mono" aria-selected="true" tabindex="0" type="button"><svg viewBox="0 0 60 24" aria-hidden="true"><path d="M2 14 L14 14 L24 7 L34 12 L46 5 L58 9"/></svg>Monofonie</button><button role="tab" id="tab-poly" aria-controls="panel-poly" aria-selected="false" tabindex="-1" type="button"><svg viewBox="0 0 60 24" aria-hidden="true"><path d="M2 9 L14 9 L24 3 L34 6 L46 3 L58 5"/><path d="M2 19 L14 13 L24 16 L34 12 L46 17 L58 12"/></svg>Polyfonie</button><button role="tab" id="tab-homo" aria-controls="panel-homo" aria-selected="false" tabindex="-1" type="button"><svg viewBox="0 0 60 24" aria-hidden="true"><path d="M2 9 L14 9 L24 3 L34 8 L46 2 L58 6"/><path d="M2 18 H16 M20 18 H34 M38 18 H52"/><path d="M2 21 H16 M20 21 H34 M38 21 H52"/></svg>Homofonie</button><button role="tab" id="tab-hetero" aria-controls="panel-hetero" aria-selected="false" tabindex="-1" type="button"><svg viewBox="0 0 60 24" aria-hidden="true"><path d="M2 15 L14 12 L26 6 L40 12 L58 7"/><path d="M2 15 L10 12 L15 16 L26 6 L32 7 L37 15 L42 12 L49 14 L58 7"/></svg>Heterofonie</button></div><article role="tabpanel" class="listen-panel" id="panel-mono" aria-labelledby="tab-mono" tabindex="0"><div class="texture-media"><h2 class="chant-heading"><span class="chant-gloss"><button type="button" class="chant-latin" lang="la" aria-describedby="chant-gloss">Viderunt omnes</button><span id="chant-gloss" role="tooltip">Allen hebben gezien.</span></span></h2><p class="sample-id">Gregoriaans</p><!-- Koorfragmenten: Sonatina Symphonic Orchestra, Mattias Westlund en bijdragers, https://github.com/peastman/sso · CC Sampling Plus 1.0, https://creativecommons.org/licenses/sampling+/1.0/ -->
+<div class="chant-views"><section data-chant-view="melodie"><img class="texture-score" alt="Het begin van de communio Viderunt omnes, tot en met fines terræ." src="media/les-02/het-begin-van-de-communio-viderunt-omnes-tot-en-met-fines-te.svg"></section><section data-chant-view="organum" hidden><img class="texture-score" alt="Dezelfde melodie boven en een tweede stem die telkens een reine kwint lager zingt." src="media/les-02/dezelfde-melodie-boven-en-een-tweede-stem-die-telkens-een-re.svg"></section><section data-chant-view="video" hidden><div id="chant-player"></div></section></div><div class="texture-audio" aria-label="Weergave"><button type="button" id="chant-play" aria-pressed="false" aria-label="Speel de eenstemmige kerkzang" title="Speel de eenstemmige kerkzang" data-sound="chant-melodie"><span class="transport-icon" aria-hidden="true"></span></button><button type="button" aria-pressed="true" data-chant="melodie">Eenstemmige kerkzang</button><button type="button" aria-pressed="false" data-chant="organum">Met organum</button><button type="button" aria-pressed="false" data-chant="video">Video</button></div></div><div class="texture-notes"><p>Eén melodie zonder begeleiding. Je kunt ze alleen of in groep zingen.</p><p>Een tweede stem kan de melodie op een kwint of een octaaf volgen. Zo ontstaat <i>parallel organum</i>, een vorm van primitieve harmonie.</p><a href="https://www.youtube.com/watch?v=FlWmosdd2Tc" title="Allen hebben gezien." target="_blank" rel="noopener">Viderunt omnes <span aria-hidden="true">↗</span></a></div></article><article role="tabpanel" class="listen-panel" id="panel-poly" aria-labelledby="tab-poly" tabindex="0" hidden><div class="texture-media"><h2><span class="chant-gloss"><button type="button" class="chant-latin" aria-describedby="fugue-gloss">Fuga</button><span id="fugue-gloss" role="tooltip" lang="en">A <strong>fugue</strong> (pronounced <i>fyoog</i>) most commonly refers to either <strong>a musical composition built around interwoven, imitative melodies or a temporary psychological state involving memory loss and disorientation.</strong></span></span> in c-klein</h2><p class="sample-id">J. S. Bach · BWV 847 · maat 1–12</p><img class="texture-score" alt="Maat 1–12 in drie systemen. A is de sopraan, B de alt en C de bas. De thema-inzetten zijn oranje." src="media/les-02/maat-112-in-drie-systemen-a-is-de-sopraan-b-de-alt-en-c-de-b.svg"><div class="texture-audio" role="group" aria-label="Beluister de partijen"><button type="button" aria-pressed="false" data-sound="fugue-all" aria-label="Alle stemmen" title="Alle stemmen"><span class="transport-icon" aria-hidden="true"></span></button><button type="button" aria-pressed="false" data-sound="fugue-a">A · Sopraan</button><button type="button" aria-pressed="false" data-sound="fugue-b">B · Alt</button><button type="button" aria-pressed="false" data-sound="fugue-c">C · Bas</button></div></div><div class="texture-notes"><p>Zelfstandige melodieën klinken samen. Hier begint de alt met het thema, de sopraan antwoordt in maat 3 en de bas neemt het over in maat 7.</p><p>Na de inzet gaat elke stem haar eigen weg. In een canon blijft een volgende stem de eerste volgens een vaste regel imiteren.</p><a href="https://www.youtube.com/watch?v=nZ82qVkXlQQ" target="_blank" rel="noopener">Fuga in c-klein · BWV 847 <span aria-hidden="true">↗</span></a></div></article><article role="tabpanel" class="listen-panel" id="panel-homo" aria-labelledby="tab-homo" tabindex="0" hidden><div class="texture-media"><h2>Sonate in C groot</h2><p class="sample-id">W. A. Mozart · KV 545 · Allegro, maat 1–12</p><img class="texture-score" alt="Mozart, KV 545. Drie systemen van vier maten, met de melodie boven en de begeleiding onder." src="media/les-02/mozart-kv-545-drie-systemen-van-vier-maten-met-de-melodie-bo.svg"><div class="texture-audio" role="group" aria-label="Beluister de partijen"><button type="button" aria-pressed="false" data-sound="mozart-all" aria-label="Beide handen" title="Beide handen"><span class="transport-icon" aria-hidden="true"></span></button><button type="button" aria-pressed="false" data-sound="mozart-mel">Melodie</button><button type="button" aria-pressed="false" data-sound="mozart-acc">Alberti-bas</button></div></div><div class="texture-notes"><p>Bij homofonie staat één melodie op de voorgrond. De andere stemmen ondersteunen haar harmonisch.</p><a href="https://www.youtube.com/watch?v=pD59nWEi4GI" target="_blank" rel="noopener">Sonate in C · KV 545 <span aria-hidden="true">↗</span></a></div></article><article role="tabpanel" class="listen-panel" id="panel-hetero" aria-labelledby="tab-hetero" tabindex="0" hidden><div class="texture-media"><h2>Twee versies van één melodie</h2><img class="texture-score" alt="Van boven naar beneden de basismelodie en de versierde varianten A en B." src="media/les-02/van-boven-naar-beneden-de-basismelodie-en-de-versierde-varia.svg"><div class="texture-audio" role="group" aria-label="Beluister de partijen"><button type="button" aria-pressed="false" data-sound="hetero-plain">Basismelodie</button><button type="button" aria-pressed="false" data-sound="hetero-a">A</button><button type="button" aria-pressed="false" data-sound="hetero-b">B</button><button type="button" aria-pressed="false" data-sound="hetero-all">Samen</button></div></div><div class="texture-notes"><p>De spelers spelen dezelfde melodie met verschillende versieringen.</p><a href="https://archives.crem-cnrs.fr/archives/items/CNRSMH_I_2022_004_001_27/" target="_blank" rel="noopener">Ander luistervoorbeeld uit Konya ↗</a></div></article></section><div class="slide-nav" role="group" aria-label="Onderdelen van de les"><button id="previous" type="button" aria-label="Vorig onderdeel" disabled>↑</button><button id="next" type="button" aria-label="Volgend onderdeel">↓</button></div><audio id="texture-player" preload="none"></audio><span id="texture-status" role="status"></span>
+<script type="application/json" id="texture-clips">{"fugue-a": "media/les-02/fugue-a.mp3", "fugue-b": "media/les-02/fugue-b.mp3", "fugue-c": "media/les-02/fugue-c.mp3", "hetero-b": "media/les-02/hetero-b.mp3", "hetero-a": "media/les-02/hetero-a.mp3", "mozart-all": "media/les-02/mozart-all.mp3", "mozart-acc": "media/les-02/mozart-acc.mp3", "hetero-plain": "media/les-02/hetero-plain.mp3", "hetero-all": "media/les-02/hetero-all.mp3", "mozart-mel": "media/les-02/mozart-mel.mp3", "fugue-all": "media/les-02/fugue-all.mp3", "chant-melodie": "media/les-02/chant-melodie.mp3", "chant-organum": "media/les-02/chant-organum.mp3"}</script></main>
+<script>
+const discovery = document.getElementById('discovery');
+const listening = document.getElementById('listening');
+const textures = document.getElementById('comparison');
+const next = document.getElementById('next');
+const previous = document.getElementById('previous');
+const play = document.getElementById('play');
+const audioError = document.getElementById('audio-error');
+const clips = Array.from(listening.querySelectorAll('audio'));
+let stage = 0;
+let instrument = 'piano';
+let voice = 'ab';
+let active = document.getElementById('piano-ab');
+
+function updatePlay() {
+  play.textContent = active.paused ? '▶' : 'Ⅱ';
+  play.title = active.paused ? 'Speel' : 'Pauze';
+  play.setAttribute('aria-label', play.title);
+}
+function start() {
+  audioError.hidden = true;
+  const clip = active;
+  clip.play().catch(error => {
+    if (active === clip && error.name !== 'AbortError') {
+      audioError.hidden = false;
+      audioError.textContent = 'Afspelen mislukt. Probeer opnieuw.';
+      updatePlay();
+    }
+  });
+}
+function setMode() {
+  const time = active.currentTime;
+  const resume = !active.paused;
+  active.pause();
+  active = document.getElementById(instrument + '-' + voice);
+  active.currentTime = time;
+  for (const button of document.querySelectorAll('[data-instrument], [data-voice]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.instrument === instrument || button.dataset.voice === voice));
+  }
+
+  updatePlay();
+  if (resume) start();
+}
+for (const button of document.querySelectorAll('[data-instrument]')) {
+  button.onclick = () => {
+    if (instrument === button.dataset.instrument) return;
+    instrument = button.dataset.instrument;
+    setMode();
+  };
+}
+for (const button of document.querySelectorAll('[data-voice]')) {
+  button.onclick = () => {
+    if (voice === button.dataset.voice) return;
+    voice = button.dataset.voice;
+    setMode();
+  };
+}
+play.onclick = () => active.paused ? start() : active.pause();
+clips.forEach(clip => {
+  clip.onplay = clip.onpause = () => { if (clip === active) updatePlay(); };
+  clip.onended = () => {
+    if (clip === active) { active.currentTime = 0; updatePlay(); }
+  };
+});
+
+const textureTabs = Array.from(textures.querySelectorAll('[role="tab"]'));
+const player = document.getElementById('chant-player');
+const httpPage = /^https?:/.test(document.baseURI);
+const samplePlayer = document.getElementById('texture-player');
+const samples = JSON.parse(document.getElementById('texture-clips').textContent);
+const soundButtons = [...textures.querySelectorAll('[data-sound]')];
+let playingSound = null;
+function stopSample(){
+  samplePlayer.pause(); playingSound = null;
+  soundButtons.forEach(b => b.setAttribute('aria-pressed','false'));
+  document.getElementById('texture-status').textContent = '';
+}
+soundButtons.forEach(b => b.onclick = () => {
+  const key = b.dataset.sound, wasPlaying = playingSound === key && !samplePlayer.paused;
+  stopSample(); if(wasPlaying) return;
+  playingSound = key; samplePlayer.src = samples[key];b.setAttribute('aria-pressed','true');
+  samplePlayer.play().catch(e => { if(playingSound===key && e.name!=='AbortError'){stopSample();document.getElementById('texture-status').textContent='Afspelen mislukt. Probeer opnieuw.';} });
+});
+samplePlayer.onended=stopSample;
+function closeChant(){player.replaceChildren();}
+function openChant(){
+  if(!httpPage || player.firstChild || textures.hidden || player.closest('[data-chant-view]').hidden) return;
+  const iframe = document.createElement('iframe');
+  iframe.title = 'GradualeProject · Viderunt omnes';iframe.src='https://www.youtube-nocookie.com/embed/FlWmosdd2Tc';
+  iframe.allow='encrypted-media; picture-in-picture; fullscreen';iframe.allowFullscreen=true;
+  iframe.referrerPolicy='strict-origin-when-cross-origin';player.append(iframe);
+}
+
+document.querySelectorAll('.chant-gloss').forEach(gloss=>{
+const latin=gloss.querySelector('button');
+gloss.onpointerenter=()=>gloss.classList.remove('dismissed');
+latin.onfocus=()=>gloss.classList.remove('dismissed');
+latin.onclick=()=>{const hide=gloss.classList.toggle('tapped')===false;gloss.classList.toggle('dismissed',hide);};
+latin.onkeydown=e=>{if(e.key==='Escape'){gloss.classList.add('dismissed');gloss.classList.remove('tapped');}};
+document.addEventListener('pointerdown',e=>{if(!gloss.contains(e.target)){gloss.classList.remove('tapped');gloss.classList.add('dismissed');}});
+});
+const chantButtons = [...document.querySelectorAll('[data-chant]')];
+chantButtons.forEach(b => {
+  if(b.dataset.chant==='video' && !httpPage) b.hidden=true;
+  b.onclick=()=>{
+    const mode=b.dataset.chant;
+    stopSample();
+    const play=document.getElementById('chant-play');
+    play.hidden=mode==='video';
+    if (!play.hidden) {
+      play.dataset.sound='chant-'+mode;
+      play.title=mode==='organum'?'Speel beide stemmen':'Speel de eenstemmige kerkzang';
+      play.setAttribute('aria-label',play.title);
+    }
+    chantButtons.forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
+    document.querySelectorAll('[data-chant-view]').forEach(x=>x.hidden=x.dataset.chantView!==mode);
+    if(mode==='video')openChant();else closeChant();
+  };
+});
+
+function chooseTexture(index) {
+  textureTabs.forEach((tab,i) => {
+    tab.setAttribute('aria-selected',String(i===index));
+    tab.tabIndex = i === index ? 0 : -1;
+    document.getElementById(tab.getAttribute('aria-controls')).hidden = i !== index;
+  });
+  stopSample(); if (index !== 0) closeChant(); else openChant();
+}
+textureTabs.forEach((tab,i) => {
+  tab.onclick = () => chooseTexture(i);
+  tab.onkeydown = event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const count = textureTabs.length;
+    const next = {ArrowLeft:(i+count-1)%count,ArrowRight:(i+1)%count,Home:0,End:count-1}[event.key];
+    if (next === undefined) return;
+    event.preventDefault();event.stopPropagation();chooseTexture(next);textureTabs[next].focus();
+  };
+});
+function show(value) {
+  stage = Math.max(0, Math.min(3, value));
+  discovery.hidden = stage > 1;
+  document.getElementById('second-shot').hidden = stage === 0;
+  listening.hidden = stage !== 2;
+  textures.hidden = stage !== 3;
+  document.querySelector('header .sub').hidden = stage === 3;
+  if (stage !== 3) { closeChant(); chooseTexture(0); } else if (textureTabs[0].getAttribute("aria-selected")==="true") openChant();
+  previous.disabled = stage === 0;
+  next.disabled = stage === 3;
+  if (stage !== 2) {
+    active.pause();
+    if (active.currentTime) active.currentTime = 0;
+
+  }
+  window.scrollTo(0, 0);
+}
+function advance(key) {
+  if (key === 'ArrowDown') show(stage + 1);
+  if (key === 'ArrowUp') show(stage - 1);
+}
+previous.onclick = () => show(stage - 1);
+next.onclick = () => show(stage + 1);
+window.addEventListener('message', event => {
+  if (event.source !== parent) return;
+  if (event.data?.textureReset) show(0);
+  else advance(event.data?.textureKey);
+});
+window.addEventListener('pagehide', () => {active.pause(); stopSample(); closeChant();});
+document.addEventListener('visibilitychange', () => { if (document.hidden) { active.pause(); stopSample(); closeChant(); } else if (!textures.hidden && textureTabs[0].getAttribute('aria-selected')==='true') openChant(); });
+window.addEventListener('keydown', event => {
+  if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    if (!event.repeat) advance(event.key);
+  }
+});
+const entry = { '#partituur': 2, '#texturen': 3 };
+show(parent === window ? (entry[location.hash] || 0) : 0);
+</script></body></html>
