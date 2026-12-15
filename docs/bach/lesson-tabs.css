@@ -26,3 +26,14 @@
 }
 
 .lesson-tabs a:focus-visible { outline: 2px solid currentColor; }
+
+/* Vertical slides scroll natively; horizontal gestures navigate lessons. */
+html {
+  touch-action: pan-y pinch-zoom;
+  overscroll-behavior-x: contain;
+}
+
+.lesson-tabs span {
+  color: #a69b88;
+  margin-inline: .35em;
+}

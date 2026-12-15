@@ -112,11 +112,12 @@
     }
   </style>
 <link rel="stylesheet" href="lesson-tabs.css">
+<script src="lesson-navigation.js" defer></script>
 </head>
 <body>
 <nav class="lesson-tabs" aria-label="Kies een les">
   <a href="index.html" aria-current="page">J. S. Bach</a>
-  <a href="les-01.html">Les 01</a>
+  <a rel="next" href="les-01.html">Les 01 <span aria-hidden="true">→</span></a>
 </nav>
 
   <main>
@@ -163,11 +164,6 @@
   <script>
     document.addEventListener('keydown', event => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      if (event.key === 'ArrowRight' && !event.repeat) {
-        event.preventDefault();
-        location.assign('les-01.html');
-        return;
-      }
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
 
       const target = document.getElementById(event.key === 'ArrowDown' ? 'bronnen' : 'titel');

@@ -50,9 +50,10 @@
 .slide-nav button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
 main:not(.cover) { padding-bottom: max(68px, calc(60px + env(safe-area-inset-bottom))); }
 </style><link rel="stylesheet" href="lesson-tabs.css">
+<script src="lesson-navigation.js" defer></script>
 </head><body>
 <nav class="lesson-tabs" aria-label="Kies een les">
-  <a href="index.html">J. S. Bach</a>
+  <a rel="prev" href="index.html"><span aria-hidden="true">←</span> J. S. Bach</a>
   <a href="les-01.html" aria-current="page">Les 01</a>
 </nav>
 <main>
@@ -100,7 +101,6 @@ prev.onclick=()=>show(current-1);next.onclick=()=>show(current+1);
 window.addEventListener('keydown',event=>{
  if(event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
  if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();if(!event.repeat)advance(event.key)}
- if(event.key==='ArrowLeft' && !event.repeat){event.preventDefault();location.assign('index.html')}
 });
 
 const bwvKey=document.querySelector('.bwv-key');
