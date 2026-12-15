@@ -1,0 +1,69 @@
+<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Les 6 — Barokmuziek</title><style>*{box-sizing:border-box}html{background:#171613;color:#f7ecd8;color-scheme:dark;font:clamp(18px,1.58vw,31px)/1.4 Baskervville,Georgia,serif}body{margin:0}main{max-width:1700px;margin:auto;padding:clamp(66px,8vh,105px) 5.7vw 4vh}h1,h2,p,figure,dl,dd{margin:0}h1{font-size:clamp(32px,3.8vw,64px);font-weight:400;line-height:1.04;letter-spacing:-.03em}.sub{color:#dfc7a2;margin-top:.32em;font-size:1.1em}.era-scroll{overflow-x:auto;padding:.45em .65em .6em 0}
+.era-line{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));list-style:none;padding:0;margin:1.15em 0 0}
+.era{--era:#cdb59c;min-width:0}.era-1{--era:#a9c5ae}.era-2{--era:#d6b484}.era-3{--era:#acbfcd}
+.era-date{height:1.65em;font-size:.92em;color:var(--era);font-variant-numeric:tabular-nums}
+.era h3{position:relative;border-top:3px solid var(--era);padding-top:.7em;color:var(--era);font-size:clamp(22px,2vw,39px)}
+.era h3::before{content:'';position:absolute;top:-6px;left:0;width:8px;height:8px;border-radius:50%;background:var(--era)}
+.era:last-child h3::after{content:'';position:absolute;top:-7px;right:0;width:9px;height:9px;border:solid var(--era);border-width:3px 3px 0 0;transform:rotate(45deg)}
+.era p,.era .examples,.era small{margin:.6em 1em 0 0}.era .examples{justify-content:flex-start}.era small{display:block;color:#b9aea0;font-size:.76em}
+
+.era h3{margin:0;font-weight:400}.era p{line-height:1.28}
+@media(max-width:720px){.era-line{grid-template-columns:repeat(4,minmax(220px,1fr))}}
+.era .work-example{color:#e4cda9}.era p{font-size:.88em;line-height:1.4}
+.era-line{grid-template-rows:auto auto repeat(3,auto)}
+.era{display:grid;grid-template-rows:subgrid;grid-row:span 5;align-content:start}
+.era .kenmerken{grid-row:3 / span 3;display:grid;grid-template-rows:repeat(3,1fr);align-self:stretch;min-height:9em;padding:0 1em 0 0;margin:.6em 0 0;list-style:none;font-size:.88em;line-height:1.4}
+.kenmerken li:first-child{align-self:start}.kenmerken li:nth-child(2){align-self:center}.kenmerken li:last-child{align-self:end}
+.era .voorlopig{grid-row:3 / span 3}.term{color:#e4cda9}
+.era-3 .kenmerken strong{font-size:1.55em;font-weight:500;line-height:1.15}
+.era-3 .secondary{font-size:.85em}
+.alberti{position:relative}.alberti button{font:inherit;color:inherit;background:transparent;padding:0;border:0;border-bottom:1px dotted currentColor;cursor:help}
+#alberti-tip{position:absolute;z-index:2;right:0;bottom:calc(100% + .35em);width:min(28ch,70vw);background:#f4ead8;color:#29251f;border-radius:4px;padding:.55em .75em;font-size:.88em}
+
+[data-rows="1"] .kenmerken li:nth-child(n+2),[data-rows="2"] .kenmerken li:nth-child(3){visibility:hidden}
+</style><style>
+.slide-nav {
+  position: fixed;
+  z-index: 4;
+  left: max(14px, 2vw, env(safe-area-inset-left));
+  bottom: max(8px, 1.5vh, env(safe-area-inset-bottom));
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  background: #171613;
+}
+.slide-nav button {
+  display: block; width: 44px; height: 44px; padding: 0; margin: 0;
+  border: 0; border-radius: 0; background: transparent; color: #a69b88;
+  font: 18.4px Georgia, serif; text-align: center; cursor: pointer;
+}
+.slide-nav button:disabled { display: none; }
+.slide-nav button:hover, .slide-nav button:focus-visible { color: #f7ecd8; }
+.slide-nav button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+main:not(.cover) { padding-bottom: max(68px, calc(60px + env(safe-area-inset-bottom))); }
+
+</style><link rel="stylesheet" href="lesson-tabs.css">
+<script defer src="lesson-navigation.js"></script>
+</head><body data-step-swipe>
+<nav class="lesson-tabs" aria-label="Kies een les">
+  <a href="index.html">J. S. Bach</a>
+  <a href="les-01.html">Les 01</a>
+  <a href="les-02.html">Les 02</a>
+  <a href="les-03.html">Les 03</a>
+  <a href="les-04.html">Les 04</a>
+  <a rel="prev" href="les-05.html">Les 05</a>
+  <a aria-current="page" href="les-06.html">Les 06</a>
+  <a rel="next" href="les-07.html">Les 07</a>
+  <a href="les-08.html">Les 08</a>
+  <a href="les-09.html">Les 09</a>
+  <a href="les-10.html">Les 10</a>
+</nav>
+<main><header><h1>Les 6 — Barokmuziek</h1><p class="sub">Karakteristieken t.o.v. andere stijlen</p></header><div class="era-scroll" tabindex="0" aria-label="Tijdlijn"><ol class="era-line" data-rows="3"><li class="era era-0"><div class="era-date"></div><h3>Middeleeuwen</h3><ul class="kenmerken"><li>Monofonie</li><li>Vocaal</li><li>Verdubbeling als “begeleiding”</li></ul></li><li class="era era-1"><div class="era-date">≈ 1400</div><h3>Renaissance</h3><ul class="kenmerken"><li>Polyfonie</li><li>Vocaal</li><li>A cappella</li></ul></li><li class="era era-2"><div class="era-date">1600</div><h3>Barok</h3><ul class="kenmerken"><li>Polyfonie / homofonie</li><li>Vocaal / instrumentaal</li><li>Basso ostinato</li></ul></li><li class="era era-3"><div class="era-date">1750</div><h3>Classicisme</h3><ul class="kenmerken"><li><span class="secondary">Polyfonie</span> / <strong>homofonie</strong></li><li><strong>Vocaal</strong> / <span class="secondary">instrumentaal</span></li><li class="alberti"><button type="button" aria-describedby="alberti-tip">Alberti Bass</button><span id="alberti-tip" role="tooltip" hidden>&amp; Obbligato???</span></li></ul></li></ol></div><div class="slide-nav"><a class="slide-step" data-key="ArrowUp" href="les-06-melodie.html" aria-label="Vorige stap">↑</a><a class="slide-step" data-key="ArrowDown" href="les-06-wereld.html" aria-label="Naar Bach en zijn wereld">↓</a></div></main><script>
+const trigger=document.querySelector('.alberti button'),tip=document.getElementById('alberti-tip');
+trigger.onpointerenter=e=>{if(e.pointerType==='mouse')tip.hidden=false};
+trigger.onpointerleave=()=>{if(document.activeElement!==trigger)tip.hidden=true};
+trigger.onfocus=trigger.onclick=()=>{tip.hidden=false};
+trigger.onblur=()=>{tip.hidden=true};
+trigger.onkeydown=e=>{if(e.key==='Escape')tip.hidden=true};
+document.addEventListener('pointerdown',e=>{if(!trigger.contains(e.target))tip.hidden=true});
+</script></body></html>

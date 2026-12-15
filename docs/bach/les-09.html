@@ -1,0 +1,135 @@
+<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Les 9 — Stemsystemen</title>
+<style>
+*{box-sizing:border-box}html{background:#171613;color:#f7ecd8;color-scheme:dark}body{margin:0;font:clamp(17px,1.52vw,27px)/1.44 Baskervville,Georgia,serif}main{max-width:1700px;margin:auto;padding:clamp(64px,8vh,105px) 5.7vw 84px}
+h1,h2,h3,p,figure{margin:0}h1,h2,h3{font-weight:400}h1{font-size:clamp(32px,3.8vw,64px);letter-spacing:-.03em;line-height:1.04}header p{color:#dfc7a2;font-size:1.13em;margin-top:.32em}
+section{margin-top:clamp(24px,5vh,65px)}.split{display:grid;grid-template-columns:1fr 1.05fr;gap:6vw;align-items:center}h2{font-size:clamp(26px,2.7vw,47px);color:#eac48b;line-height:1.12;margin-bottom:.5em}h3{font-size:1.13em;color:#eac48b}p+p,.pair+.pair{margin-top:.8em}p{max-width:53ch}
+button{color:inherit;background:#26231e;border:1px solid #736956;border-radius:4px;padding:.47em .7em;min-height:42px;font:500 clamp(14px,1.08vw,19px)/1.25 system-ui;cursor:pointer}button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #eac48b;outline-offset:3px}button:hover,button[aria-pressed=true]{border-color:#eac48b;color:#ffe1a7}button:disabled{opacity:.34;cursor:default}
+.small,figcaption,.refs{font:400 clamp(14px,1.06vw,18px)/1.45 system-ui;color:#d0c4ae}.row{display:flex;align-items:center;gap:.45em;flex-wrap:wrap;margin:.8em 0}.strings{display:grid;gap:.7em}.string{display:grid;grid-template-columns:minmax(0,1fr) 7.7em;align-items:center;gap:.45em}.string button{white-space:nowrap}.wave{display:block;width:100%;height:auto}.strings figcaption{margin-top:.65em}.circle{display:block;width:min(100%,36vh);min-width:225px;margin:0 auto}.diagram{text-align:center}.diagram .row{justify-content:center}.readout{margin:auto;min-height:2.1em;color:#eac48b}.score{background:#f7efdc;border-radius:3px;padding:.5em;width:100%;display:block}.keys{border-collapse:collapse;width:100%;margin:1em 0}.keys td,.keys th{border-bottom:1px solid #51493c;text-align:left;padding:.55em .2em}.keys th{font-weight:normal;color:#eac48b}.keys th[scope=col]{color:#ccbea4;font:500 .72em system-ui}.keys td:last-child{text-align:right}.history{display:grid;grid-template-columns:repeat(3,1fr);gap:3vw;margin:1.2em 0 1.8em}.history h3{margin-bottom:.4em}.refs a{color:inherit}.refs summary{cursor:pointer}.refs ul{padding-left:1.25em}.nav{position:fixed;bottom:max(8px,1.5vh);left:max(14px,2vw);display:flex;background:#171613}.nav button{width:44px;height:44px;border:0;background:transparent;color:#cbbda4;font:22px Georgia}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}[hidden]{display:none!important}
+@media(max-width:720px){main{padding:42px 5vw 74px}.split,.history{grid-template-columns:1fr;gap:1em}section{margin-top:1.15em}.circle{width:min(72vw,260px)}.keys td,.keys th{padding:.55em .12em}.keys button{font-size:13px}.history{margin:.8em 0}.string{grid-template-columns:minmax(0,1fr) 7em}}
+
+.octave-opening{display:grid;grid-template-rows:1fr auto;min-height:clamp(320px,57vh,700px);row-gap:clamp(18px,4vh,48px)}
+.octave-demo{align-self:center}.octave-demo .strings{align-content:center;row-gap:clamp(.65em,2vh,1.3em)}
+.octave-axis{position:relative;height:4.7em;margin:0 2vw}.axis-track{position:absolute;top:50%;left:0;right:0;height:2px;background:#a39884}
+.axis-tick{position:absolute;top:50%;transform:translate(-50%,-50%);height:.76em;width:2px;background:#cfbe9e}
+.axis-tick span{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap}.candidate span{bottom:calc(100% + .12em);font-size:1.28em;color:#eac48b}.endpoint{height:1.2em;background:#efe1ca}.endpoint span{top:calc(100% + .15em);font:500 clamp(14px,1.2vw,20px)/1.3 system-ui}
+@media(max-width:720px){.octave-opening{min-height:0;gap:1em}.octave-demo{gap:1em}.octave-axis{margin:0}.octave-demo .strings{gap:.42em}}
+.octave-axis[aria-hidden="true"]{visibility:hidden}.equation{margin:.5em auto 0;color:#eac48b;font-size:1.35em}.equation sup{font-size:.64em}.theorist-name{font:inherit;color:inherit;padding:0;min-height:0;border:0;background:transparent;text-decoration:underline dotted #dfc7a2;text-underline-offset:.18em}.theorist{position:relative}.theorist-note{display:none;position:absolute;z-index:5;left:0;bottom:calc(100% + .35em);width:min(27ch,70vw);background:#302d28;color:#fff4de;padding:.65em .85em;border:1px solid #827156;border-radius:4px;box-shadow:0 3px 14px #0008;font:clamp(14px,1.05vw,19px)/1.4 system-ui}.theorist:last-child .theorist-note{left:auto;right:0}.theorist.open .theorist-note{display:block}@media(max-width:720px){.pair{position:relative}.theorist{position:static}.theorist .theorist-note,.theorist:last-child .theorist-note{left:0;right:auto;bottom:1.55em}}.pair ul{padding-inline-start:1.12em;margin:.2em 0 0}.pair li{padding-left:.08em}.pair li+li{margin-top:.13em}.pair li::marker{color:#d6b484}.key-slide{margin-top:clamp(12px,2.1vh,28px)}.key-slide .keys{margin:0}.key-slide .keys th[scope=col]:last-child{text-align:right}.key-slide .keys :is(td,th){padding:.16em .2em}.key-slide .keys th[scope=col]{padding-bottom:.5em}.key-slide .keys button{min-height:32px;padding:.26em .68em}.key-slide .keys tbody tr:nth-child(2n):not(:last-child)>*{border-bottom-color:#897a62}@media(max-width:720px){.key-slide .keys{font-size:clamp(15px,3.8vw,18px)}.key-slide .keys button{min-height:37px;white-space:nowrap}.key-slide .keys thead th{line-height:1.35}.key-slide .keys td{padding:.24em .2em}}
+.temperaments .pair{container-type:inline-size}.temperaments h2{font-size:clamp(16px,5.9cqi,36px);line-height:1.16;margin-bottom:.3em}.temperaments .pair[aria-hidden="true"]{visibility:hidden}@media(max-width:720px){.temperaments .pair[aria-hidden="true"]{display:none}}
+.diagram #gap{margin-top:.65em}@media(min-width:721px){.circle-result[hidden]{display:block!important;visibility:hidden}}
+</style><template id="lesson-source-credits"><details class="refs"><summary>Bronnen en luistermateriaal</summary><ul>
+<li><a href="https://math.ucr.edu/home/baez/tuning_book/">John Baez · The Mathematics of Tuning Systems</a></li><li><a href="https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=61">Inventie in F · partituur van Allen Garvin, Mutopia</a></li><li><a href="https://github.com/humdrum-tools/bach-wtc-fugues">Fuga’s · Humdrum-partituren</a> · <a href="https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html">Salamander Grand Piano, Alexander Holm</a> (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>), ingekort en herstemd</li><li><a href="https://digital.library.unt.edu/ark:/67531/metadc1707355/m1/49/">Schubarts toonsoortkarakters · tabel met bronvermelding</a></li><li><a href="https://www.gutenberg.org/cache/epub/35041/pg35041-images.html">Forkels Bachbiografie</a> · <a href="https://www.orgelpark.nl/zip/extracted/web-5/1/nl/">Orgelpark · historische getuigenissen over stemming</a></li><li><a href="https://www.piano-tuners.org/history/wilkinson.html">Broadwood · geschiedenis van de pianobouw en het stemmen</a></li></ul></details></template><link rel="stylesheet" href="lesson-tabs.css">
+<script defer src="lesson-navigation.js"></script>
+</head><body data-step-swipe>
+<nav class="lesson-tabs" aria-label="Kies een les">
+  <a href="index.html">J. S. Bach</a>
+  <a href="les-01.html">Les 01</a>
+  <a href="les-02.html">Les 02</a>
+  <a href="les-03.html">Les 03</a>
+  <a href="les-04.html">Les 04</a>
+  <a href="les-05.html">Les 05</a>
+  <a href="les-06.html">Les 06</a>
+  <a href="les-07.html">Les 07</a>
+  <a rel="prev" href="les-08.html">Les 08</a>
+  <a aria-current="page" href="les-09.html">Les 09</a>
+  <a rel="next" href="les-10.html">Les 10</a>
+</nav>
+<main><header><h1>Les 9 — Stemsystemen</h1><p id="opening-subtitle">Wat is een <em lang="en">well-tempered</em> klavier?</p><p id="subtitle" hidden></p></header>
+<section class="octave-opening" data-title="Wat is een well-tempered klavier?"><div class="split octave-demo"><div><p>Halveer de trillende lengte en de frequentie verdubbelt. De snaar klinkt een octaaf hoger. Verdubbel de lengte en je hoort het octaaf eronder.</p></div>
+<figure class="strings"><div class="string" data-length=".5" data-hz="440"></div><div class="string" data-length="1" data-hz="220"></div><div class="string" data-length=".25" data-hz="880"></div></figure></div><figure class="octave-axis" aria-hidden="true" role="img" aria-label="Een lijn van 440 tot 880 hertz met vijf vraagtekens op mogelijke toonhoogten binnen het octaaf."><div class="axis-track"></div><span aria-hidden="true" class="axis-tick endpoint" style="left:9%"><span>440 Hz</span></span><span aria-hidden="true" class="axis-tick candidate" style="left:21%"><span>?</span></span><span aria-hidden="true" class="axis-tick candidate" style="left:38%"><span>?</span></span><span aria-hidden="true" class="axis-tick candidate" style="left:51%"><span>?</span></span><span aria-hidden="true" class="axis-tick candidate" style="left:66%"><span>?</span></span><span aria-hidden="true" class="axis-tick candidate" style="left:80%"><span>?</span></span><span aria-hidden="true" class="axis-tick endpoint" style="left:91%"><span>880 Hz</span></span></figure></section>
+<section class="split" data-title="De kwinten van Pythagoras" hidden><div>
+<p>Bij twee derde van de snaarlengte stijgt de toon een reine kwint, van C naar G (3 : 2).</p><div class="row"><button id="fifth" aria-pressed="false">▶ Hoor de kwint</button></div>
+<div class="circle-result" hidden><p>Na elf reine kwinten is de twaalfde te klein om ook rein te klinken. Die laatste kwint heet de wolfskwint.</p><div class="row"><button id="wolf" aria-pressed="false">▶ Hoor de wolfskwint</button></div></div></div>
+<figure class="diagram"><svg id="circle" class="circle" viewBox="0 0 300 300" role="img" aria-label="Kwintencirkel vanaf C"></svg><div class="row"><button id="prev" aria-label="Een kwint terug">−</button><button id="next">Volgende kwint →</button></div><figcaption id="circle-note" class="readout" aria-live="polite"></figcaption><div class="circle-result" hidden><p class="equation" aria-label="Drie tweede tot de twaalfde macht is niet gelijk aan twee tot de zevende macht">(3/2)<sup>12</sup> ≠ 2<sup>7</sup></p><button id="gap">▶ Vergelijk in één octaaf</button></div></figure></section>
+<section class="temperaments" data-title="" hidden><div class="split"><div><div class="pair"><h2><span lang="en">Meantone</span> / Middentoon</h2><ul><li>In dit voorbeeld zijn acht grote tertsen rein (5 : 4).</li><li>In ongeveer 15 van de 24 toonsoorten klinkt het grondakkoord goed.</li></ul></div><div class="pair"><h2><span lang="en">Well-tempered</span> / Welgetempereerd</h2><ul><li>De afwijking van de wolfskwint wordt over meerdere kwinten verdeeld.</li><li>Alle 24 toonsoorten zijn speelbaar.</li><li><span class="theorist"><button type="button" class="theorist-name" aria-describedby="werck-note">Werckmeister</button><span class="theorist-note" role="tooltip" id="werck-note">Andreas Werckmeister beschreef al vóór Bachs Wohltemperierte Klavier hoe je in alle toonsoorten kon spelen. Welke stemming Bach zelf gebruikte, blijft onzeker.</span></span>, Vallotti en <span class="theorist"><button type="button" class="theorist-name" aria-describedby="kirn-note">Kirnberger</button><span class="theorist-note" role="tooltip" id="kirn-note">Johann Philipp Kirnberger was een leerling van Bach en ontwikkelde later zijn eigen stemmingen. Zo kun je Bachs werk ook eens door het oor van een leerling beluisteren.</span></span> kiezen elk een andere verdeling.</li></ul></div><div class="pair"><h2>12-TET / Gelijkzwevend</h2><ul><li>Alle halve tonen zijn even groot.</li><li>In 1846 liet Broadwood zijn stemmers in Londen opleiden in de gelijkzwevende stemming.</li></ul></div></div>
+<figure><h3>Inventie nr. 8 in F groot</h3><figcaption>J. S. Bach · BWV 779 · maat 1–4</figcaption><img class="score" src="media/les-09/svg-1.svg" alt="De eerste vier maten van Bachs achtste inventie, voor beide handen"><div class="row"><button data-clip="meantone">▶ <span lang="en">Meantone</span> / Middentoon</button><button data-clip="equal">▶ <span lang="en">Equal temperament</span> / Gelijkzwevend</button><button data-clip="werckmeister">▶ Werckmeister III</button></div></figure></div></section>
+<section class="key-slide" data-title="Het karakter van een toonsoort" hidden><table class="keys" aria-label="Het karakter van een toonsoort"><thead><tr><th scope="col">Toonsoort</th><th scope="col">Karakter (Schubart, 1806)</th><th scope="col">Fuga uit boek I (Werckmeister III)</th></tr></thead><tbody><tr><th scope="row">Bes groot</th><td>Blij en hoopvol</td><td><button data-clip="f21" aria-label="Speel de fuga in Bes groot, BWV 866" title="Piano: Alexander Holm, Salamander Grand Piano (CC BY 3.0), herstemd">▶ BWV 866</button></td></tr><tr><th scope="row">g klein</th><td>Onrustig, ontevreden</td><td><button data-clip="f16" aria-label="Speel de fuga in g klein, BWV 861" title="Piano: Alexander Holm, Salamander Grand Piano (CC BY 3.0), herstemd">▶ BWV 861</button></td></tr><tr><th scope="row">F groot</th><td>Vriendelijk, kalm</td><td><button data-clip="f11" aria-label="Speel de fuga in F groot, BWV 856" title="Piano: Alexander Holm, Salamander Grand Piano (CC BY 3.0), herstemd">▶ BWV 856</button></td></tr><tr><th scope="row">d klein</th><td>Melancholisch, peinzend</td><td><button data-clip="f6" aria-label="Speel de fuga in d klein, BWV 851" title="Piano: Alexander Holm, Salamander Grand Piano (CC BY 3.0), herstemd">▶ BWV 851</button></td></tr><tr><th scope="row">C groot</th><td>Eenvoudig, onschuldig</td><td><button data-clip="f1" aria-label="Speel de fuga in C groot, BWV 846" title="Piano: Alexander Holm, Salamander Grand Piano (CC BY 3.0), herstemd">▶ BWV 846</button></td></tr><tr><th scope="row">a klein</th><td>Vroom, teder</td><td><button data-clip="f20" aria-label="Speel de fuga in a klein, BWV 865" title="Piano: Alexander Holm, Salamander Grand Piano (CC BY 3.0), herstemd">▶ BWV 865</button></td></tr><tr><th scope="row">G groot</th><td>Landelijk, idyllisch</td><td><button data-clip="f15" aria-label="Speel de fuga in G groot, BWV 860" title="Piano: Alexander Holm, Salamander Grand Piano (CC BY 3.0), herstemd">▶ BWV 860</button></td></tr><tr><th scope="row">e klein</th><td>Verliefd, zuchtend van verlangen</td><td><button data-clip="f10" aria-label="Speel de fuga in e klein, BWV 855" title="Piano: Alexander Holm, Salamander Grand Piano (CC BY 3.0), herstemd">▶ BWV 855</button></td></tr><tr><th scope="row">D groot</th><td>Triomfantelijk, vol gejuich</td><td><button data-clip="f5" aria-label="Speel de fuga in D groot, BWV 850" title="Piano: Alexander Holm, Salamander Grand Piano (CC BY 3.0), herstemd">▶ BWV 850</button></td></tr><tr><th scope="row">b klein</th><td>Geduldig, berustend</td><td><button data-clip="f24" aria-label="Speel de fuga in b klein, BWV 869" title="Piano: Alexander Holm, Salamander Grand Piano (CC BY 3.0), herstemd">▶ BWV 869</button></td></tr></tbody></table></section>
+
+<nav class="nav" aria-label="Onderdelen van les 9"><button id="up" aria-label="Vorig onderdeel">↑</button><button id="down" aria-label="Volgend onderdeel">↓</button></nav><output id="message" role="status" class="small"></output></main><script>
+const clips={"meantone":"media/les-09/meantone.flac","equal":"media/les-09/equal.flac","werckmeister":"media/les-09/werckmeister.flac","f1":"media/les-09/f1.mp3","f5":"media/les-09/f5.mp3","f21":"media/les-09/f21.mp3","f16":"media/les-09/f16.mp3","f11":"media/les-09/f11.mp3","f6":"media/les-09/f6.mp3","f20":"media/les-09/f20.mp3","f15":"media/les-09/f15.mp3","f10":"media/les-09/f10.mp3","f24":"media/les-09/f24.mp3","string-220":"media/les-09/string-220.mp3","string-440":"media/les-09/string-440.mp3","string-880":"media/les-09/string-880.mp3","step-0":"media/les-09/step-0.mp3","step-1":"media/les-09/step-1.mp3","step-2":"media/les-09/step-2.mp3","step-3":"media/les-09/step-3.mp3","step-4":"media/les-09/step-4.mp3","step-5":"media/les-09/step-5.mp3","step-6":"media/les-09/step-6.mp3","step-7":"media/les-09/step-7.mp3","step-8":"media/les-09/step-8.mp3","step-9":"media/les-09/step-9.mp3","step-10":"media/les-09/step-10.mp3","step-11":"media/les-09/step-11.mp3","step-12":"media/les-09/step-12.mp3","start-fifths":"media/les-09/start-fifths.mp3","pure-fifth":"media/les-09/pure-fifth.mp3","wolf-fifth":"media/les-09/wolf-fifth.mp3","comma":"media/les-09/comma.mp3"};
+const $=id=>document.getElementById(id);
+const theorists=[...document.querySelectorAll('.theorist')];
+function closeNotes(){theorists.forEach(t=>t.classList.remove('open'))}
+for(const t of theorists){
+ const b=t.querySelector('button');
+ function open(){closeNotes();t.classList.add('open')}
+ b.addEventListener('focus',open);b.addEventListener('blur',closeNotes);
+ t.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')open()});
+ t.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&document.activeElement!==b)t.classList.remove('open')});
+ b.addEventListener('click',open);
+}
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.theorist'))closeNotes()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeNotes()});
+const sections=Array.from(document.querySelectorAll('section'));
+const media=new Audio();
+let stage=0, step=0, playing=null, motion=0, generation=0;
+function stop(){
+ generation++; cancelAnimationFrame(motion);media.pause();
+
+ if(playing){playing.setAttribute('aria-pressed','false');playing=null}
+ document.querySelectorAll('.string').forEach(row=>drawString(row,0));
+ $('message').textContent='';
+}
+function start(button){
+ const wasPlaying=playing===button;stop();if(wasPlaying)return false;
+ playing=button;button.setAttribute('aria-pressed','true');return true;
+}
+media.addEventListener('ended',()=>{if(media.ended)stop()});
+async function playClip(button,name,animate){
+ if(!start(button))return;
+ const id=generation;
+ try{
+  media.src=clips[name];await media.play();
+  if(id!==generation||!animate||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  function tick(){if(id!==generation)return;animate(media.currentTime);motion=requestAnimationFrame(tick)}
+  tick();
+ }catch{if(generation===id){stop();$('message').textContent='Afspelen lukt niet. Probeer het nog eens.'}}
+}
+for(const button of document.querySelectorAll('[data-clip]')){
+ button.setAttribute('aria-pressed','false');
+ button.onclick=()=>playClip(button,button.dataset.clip);
+}
+function drawString(row,height){
+ const path=row.querySelector('path');if(!path)return;
+ const width=330*Number(row.dataset.length);
+ const points=Array.from({length:43},(_,i)=>[7+width*i/42,25-height*Math.sin(Math.PI*i/42)]);
+ path.setAttribute('d','M'+points.map(p=>p.join(',')).join(' L'));
+}
+for(const row of document.querySelectorAll('.string')){
+ const hz=Number(row.dataset.hz),width=330*Number(row.dataset.length);
+ const labels={220:['2 × lengte','A₃'],440:['1 × lengte','A₄'],880:['½ × lengte','A₅']};
+ row.innerHTML='<div><span class="small">'+labels[hz][0]+'</span><svg class="wave" viewBox="0 0 345 50" aria-hidden="true"><path fill="none" stroke="#eac48b" stroke-width="2.7"/><g fill="#eac48b"><circle cx="7" cy="25" r="3.5"/><circle cx="'+(7+width)+'" cy="25" r="3.5"/></g></svg></div><button aria-pressed="false">▶ '+labels[hz][1]+' · '+hz+' Hz</button>';
+ drawString(row,0);const b=row.querySelector('button');b.onclick=()=>playClip(b,"string-"+hz,time=>drawString(row,18*Math.exp(-.4*time)*Math.sin(2*Math.PI*time*hz/440)));
+}
+const names=['C','G','D','A','E','B','F♯','C♯','G♯','D♯','A♯','E♯','B♯'];
+const c=261.625565;
+const lowC=c/8;
+function fifthPitch(i){return lowC*1.5**i}
+const hz=new Intl.NumberFormat('nl-BE',{maximumFractionDigits:1});
+function ring(){
+ const nodes=names.slice(0,12).map((name,i)=>{const a=i*Math.PI/6-Math.PI/2;return {x:150+117*Math.cos(a),y:150+117*Math.sin(a),name}});
+ const point=i=>nodes[i%12].x+','+nodes[i%12].y;
+ const dots=nodes.map((n,i)=>'<g><circle cx="'+n.x+'" cy="'+n.y+'" r="17" fill="'+(i<=step?'#483b26':'#24221e')+'" stroke="'+(i===step%12?'#edc78d':'#746851')+'"/><text x="'+n.x+'" y="'+(n.y+5)+'" text-anchor="middle" fill="#f7ecd8" font-size="15">'+(i===0&&step===12?names[12]:n.name)+'</text></g>').join('');
+ $('circle').innerHTML='<polygon points="'+nodes.map((_,i)=>point(i)).join(' ')+'" fill="none" stroke="#645c4f"/><polyline points="'+Array.from({length:step+1},(_,i)=>point(i)).join(' ')+'" fill="none" stroke="#eac48b" stroke-width="2"/>'+dots+'<text x="150" y="146" text-anchor="middle" fill="#eac48b" font-size="39">'+step+'</text><text x="150" y="169" text-anchor="middle" fill="#dfc7a2" font-size="15">'+(step===1?'kwint':'kwinten')+'</text>';
+ $('prev').disabled=step===0;$('next').disabled=step===12;document.querySelectorAll('.circle-result').forEach(part=>part.hidden=step!==12);
+ $('circle-note').textContent=step===12?'B♯ ligt 23,46 cent boven de C die zeven octaven hoger ligt dan de begin-C.':names[step]+' · '+hz.format(fifthPitch(step))+' Hz';
+}
+function moveStep(delta){step+=delta;ring();const b=delta>0?$('next'):$('prev');const first=delta===1&&step===1;
+ playClip(b,first?'start-fifths':'step-'+step)}
+$('next').onclick=()=>{stop();moveStep(1)};$('prev').onclick=()=>{stop();moveStep(-1)};
+$('gap').onclick=()=>playClip($('gap'),'comma');
+$('fifth').onclick=()=>playClip($('fifth'),'pure-fifth');
+$('wolf').onclick=()=>playClip($('wolf'),'wolf-fifth');
+ring();
+const beats=[0,0,1,2,2,2,3];
+const systems=Array.from(document.querySelectorAll('.temperaments .pair'));
+let beat=0;
+function show(i){closeNotes();stop();if(i===2&&beat<2){step=0;ring()}beat=Math.max(0,Math.min(beats.length-1,i));stage=beats[beat];
+ systems.forEach((system,index)=>{const revealed=stage===2&&index<=beat-beats.indexOf(2);system.inert=!revealed;system.setAttribute('aria-hidden',String(!revealed))});
+ document.querySelector('.octave-axis').setAttribute('aria-hidden',String(beat!==1));sections.forEach((s,j)=>s.hidden=j!==stage);
+ $('opening-subtitle').hidden=stage!==0;$('subtitle').hidden=stage===0||!sections[stage].dataset.title;$('subtitle').textContent=sections[stage].dataset.title;$('up').disabled=beat===0;$('down').disabled=beat===beats.length-1;window.scrollTo(0,0)}
+$('up').onclick=()=>show(beat-1);$('down').onclick=()=>show(beat+1);
+function key(k){if(k==='ArrowDown')show(beat+1);else if(k==='ArrowUp')show(beat-1);}
+addEventListener('keydown',e=>{if(!e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();if(!e.repeat)key(e.key)}});
+addEventListener('message',e=>{if(e.source!==parent)return;if(e.data?.pauseLesson){step=0;ring();show(0)}else if(e.data?.tuningKey)key(e.data.tuningKey)});
+document.querySelectorAll('main a').forEach(a=>{a.target='_blank';a.rel='noopener noreferrer'});show(0);
+</script></body></html>
