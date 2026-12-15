@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les 4 — Tempo en karakter</title>
+<style>*{box-sizing:border-box}
+html{background:#171613;color:#f7ecd8;color-scheme:dark;font:clamp(18px,1.58vw,31px)/1.4 Baskervville,Georgia,serif}
+body{margin:0}
+main{max-width:1700px;margin:auto;padding:clamp(66px,8vh,105px) 5.7vw 16px}
+h1{margin:0;font-size:clamp(32px,3.8vw,64px);font-weight:400;line-height:1.04;letter-spacing:-.03em}
+.sub{margin:.32em 0 0;color:#dfc7a2;font-size:1.1em}
+
+/* Shared position for vertical slide navigation. */
+.slide-nav {
+  position: fixed;
+  z-index: 4;
+  left: max(14px, 2vw, env(safe-area-inset-left));
+  bottom: max(8px, 1.5vh, env(safe-area-inset-bottom));
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  background: #171613;
+}
+.slide-nav button {
+  display: block; width: 44px; height: 44px; padding: 0; margin: 0;
+  border: 0; border-radius: 0; background: transparent; color: #a69b88;
+  font: 18.4px Georgia, serif; text-align: center; cursor: pointer;
+}
+.slide-nav button:disabled { display: none; }
+.slide-nav button:hover, .slide-nav button:focus-visible { color: #f7ecd8; }
+.slide-nav button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+main:not(.cover) { padding-bottom: max(68px, calc(60px + env(safe-area-inset-bottom))); }
+
+[hidden]{display:none!important}
+.lesson{display:grid;grid-template-columns:1fr 1.03fr;gap:4.5vw;align-items:start;margin:clamp(22px,4vh,58px) 0 0}
+.topics{position:relative;min-width:0}
+details{margin:0 0 .45rem}
+summary{display:block;list-style:none;color:#eac48b;font-size:clamp(23px,2.4vw,43px);cursor:pointer;width:fit-content;padding:.08em 0;min-height:44px}
+summary u{text-underline-offset:.16em;text-decoration-thickness:1px}
+summary::-webkit-details-marker{display:none}
+summary:focus-visible,a:focus-visible{outline:2px solid #eac48b;outline-offset:3px}
+figure{margin:0}figure img{display:block;width:100%;height:auto}
+.largo{display:block;color:#f7ecd8;font-size:1.22em;margin-bottom:.3em}
+figcaption{margin-top:.55em;color:#d4c7b2;font-size:clamp(13px,1.12vw,21px)}
+a{color:inherit;text-underline-offset:.18em}
+.advice{margin:clamp(12px,2.8vh,30px) 0 0;padding-left:.2rem}
+.advice h2{margin:0 0 .4em;font-size:1.04em;font-weight:400}
+.advice ul{padding-left:1.15em;margin:0;color:#e5d8c2;font-size:.86em;line-height:1.35}
+.advice li+li{margin-top:.4em}.advice li::marker{color:#ae9271}
+.joke{margin:clamp(16px,2.5vh,32px) 0 0;color:#eac48b;font-size:1.05em}
+.panel{position:absolute;z-index:3;top:0;left:100%;width:calc(103% + 4.5vw);padding-left:4.5vw}
+.panel-inner{padding:1em 1.15em;background:#211e1a;border-left:2px solid #bca77d;font-size:clamp(14px,1.25vw,23px);line-height:1.32;max-height:58vh;overflow:auto}
+.panel table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+.panel caption{text-align:left;font-size:1.14em;margin-bottom:.6em}
+.panel td,.panel th{padding:.3em;text-align:center;border-bottom:1px solid #514a40}
+.panel th:first-child{text-align:left}.panel tbody th{font-weight:400}
+.panel p{margin:.65em 0 0}.source{color:#ddcdb5;font-size:.9em}
+@media(max-width:720px){main{padding:64px 5vw 74px}.lesson{grid-template-columns:1fr;gap:1em}.panel{position:static;width:100%;padding:0}.panel-inner{max-height:50vh}.advice ul{font-size:1em}}
+</style><link rel="stylesheet" href="lesson-tabs.css">
+<script defer src="lesson-navigation.js"></script>
+</head><body data-step-swipe>
+<nav class="lesson-tabs" aria-label="Kies een les">
+  <a href="index.html">J. S. Bach</a>
+  <a href="les-01.html">Les 01</a>
+  <a href="les-02.html">Les 02</a>
+  <a rel="prev" href="les-03.html">Les 03</a>
+  <a aria-current="page" href="les-04.html">Les 04</a>
+  <a rel="next" href="les-06.html">Les 06</a>
+  <a href="les-07.html">Les 07</a>
+  <a href="les-08.html">Les 08</a>
+  <a href="les-10.html">Les 10</a>
+</nav>
+<main><header><h1>Les 4 — Tempo en karakter</h1><p class="sub">Giocoso? Deciso?</p></header><div class="lesson"><section class="topics" aria-label="Aanwijzingen in de partituur"><details><summary>Karakteraanduidingen<u>?</u></summary><div class="panel" lang="en"><div class="panel-inner"><table><caption>Verified character markings by Bach</caption><thead><tr><th scope="col">Set</th><th scope="col">Pieces</th><th scope="col">At opening</th><th scope="col">Later only</th></tr></thead><tbody><tr><th scope="row">Book I · preludes</th><td>24</td><td>0</td><td>0</td></tr><tr><th scope="row">Book I · fugues</th><td>24</td><td>0</td><td>0</td></tr><tr><th scope="row">Book II · preludes</th><td>24</td><td>0</td><td>0</td></tr><tr><th scope="row">Book II · fugues</th><td>24</td><td>0</td><td>0</td></tr><tr><th scope="row">Two-part Inventions</th><td>15</td><td>0</td><td>0</td></tr></tbody></table><p>No separate character direction such as <i>dolce</i> or <i>giocoso</i> has been verified in these pieces, at the opening or later.</p><p>Bach’s preface to the Inventions asks for a singing style throughout the collection. That direction applies to the whole set.</p></div></div></details><details data-step="1" hidden><summary>Tempoaanduidingen<u>?</u></summary><div class="panel" lang="en"><div class="panel-inner"><table><caption>Written tempo markings</caption><thead><tr><th scope="col">Set</th><th scope="col">Pieces</th><th scope="col">At opening</th><th scope="col">Later only</th></tr></thead><tbody><tr><th scope="row">Book I · preludes</th><td>24</td><td>1</td><td>2</td></tr><tr><th scope="row">Book I · fugues</th><td>24</td><td>1</td><td>0</td></tr><tr><th scope="row">Book II · preludes</th><td>24</td><td>2</td><td>1</td></tr><tr><th scope="row">Book II · fugues</th><td>24</td><td>0</td><td>0</td></tr><tr><th scope="row">Two-part Inventions</th><td>15</td><td>0</td><td>0</td></tr></tbody></table><p>In Book I, the B minor prelude opens <i>Andante</i> and its fugue <i>Largo</i>. The C minor prelude changes to <i>Presto</i>, <i>Adagio</i>, then <i>Allegro</i>.</p><p>The count excludes a disputed <i>Adagio</i> in the B-flat major prelude of Book I. Including it raises that row’s later count to three.</p><p class="source">Robert Gauldin, <cite>A Practical Approach to Eighteenth-Century Counterpoint</cite>.</p></div></div></details>
+<div class="advice" data-step="2" hidden><h2>Hoe kies ik mijn tempo?</h2>
+<ul><li>Zing het thema. Bij welk tempo blijft het <i>cantabile</i>?</li>
+<li>Luister naar de stijl. Een sarabande vraagt om een ander tempo dan een gigue.</li>
+<li>Volg het karakter van het stuk (<a href="https://content.alfred.com/catpages/00-K09842.pdf#page=3" target="_blank" rel="noopener">Czerny</a>). Welke kleur geeft de toonaard?</li></ul></div>
+<p class="joke" data-step="3" hidden>Bachs inventies <i>con spiritus</i>&nbsp;🍸 <abbr title="in plaats van" style="text-decoration:none">i.p.v.</abbr> <i>con spirito</i>&nbsp;👻 spelen is geen goed idee…</p>
+</section><figure>
+<img src="media/les-04/png-1.png" width="460" height="235" alt="Bachs handschrift met het opschrift Fuga 24. Het woord Largo staat klein tussen de eerste twee notenbalken, onder de C.">
+<figcaption><span class="largo" data-step="1" hidden><i>Largo</i> staat vlak onder de C, tussen de twee notenbalken.</span>J. S. Bach · Staatsbibliothek zu Berlin, P 415 · <a href="https://commons.wikimedia.org/wiki/File%3ABach%2C_fugue_en_si_mineur%2C_BWV_869_%28Ms._P_415%2C_Berlin%29.jpg">Uitsnede van het manuscript</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a></figcaption>
+</figure></div><div class="slide-nav" role="group" aria-label="Onderdelen van de les"><button id="previous" type="button" aria-label="Vorig onderdeel" disabled>↑</button><button id="next" type="button" aria-label="Volgend onderdeel">↓</button></div></main><script>
+const notes = [...document.querySelectorAll('details')];
+let pinned;
+let timer;
+function show(active) {
+  clearTimeout(timer);
+  for (const note of notes) note.open = note === active;
+}
+for (const note of notes) {
+  note.addEventListener('pointerenter', event => {
+    if (event.pointerType === 'touch') return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (pinned !== note) pinned = undefined;
+      show(note);
+    }, 140);
+  });
+  note.addEventListener('pointerleave', event => {
+    if (event.pointerType === 'touch') return;
+    clearTimeout(timer);
+    timer = setTimeout(() => show(pinned), 500);
+  });
+  note.querySelector('summary').addEventListener('click', event => {
+    event.preventDefault();
+    pinned = pinned === note ? undefined : note;
+    show(pinned);
+  });
+}
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    pinned = undefined;
+    show();
+  }
+});
+
+let step = 0;
+const next = document.getElementById('next');
+const previous = document.getElementById('previous');
+function setStep(value) {
+  step = Math.max(0, Math.min(3, value));
+  pinned = undefined;
+  show();
+  document.querySelectorAll('[data-step]').forEach(part => { part.hidden = Number(part.dataset.step) > step; });
+  previous.disabled = step === 0;
+  next.disabled = step === 3;
+}
+function advance(key) {
+  if (key === 'ArrowDown') setStep(step + 1);
+  if (key === 'ArrowUp') setStep(step - 1);
+}
+next.onclick = () => advance('ArrowDown');
+previous.onclick = () => advance('ArrowUp');
+window.addEventListener('keydown', event => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (['ArrowDown','ArrowUp'].includes(event.key)) {
+    event.preventDefault(); if (!event.repeat) advance(event.key);
+  }
+});
+window.addEventListener('message', event => {
+  if (event.source !== parent) return;
+  if (event.data?.tempoReset) setStep(0);
+  else advance(event.data?.tempoKey);
+});
+setStep(0);
+</script></body></html>
