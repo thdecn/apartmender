@@ -12,42 +12,153 @@
       color: #f7ecd8;
       color-scheme: dark;
       font-family: Baskervville, Georgia, serif;
+      scroll-snap-type: y mandatory;
     }
 
     body { margin: 0; }
 
-    main {
-      display: grid;
-      align-content: center;
-      /* Keep the title in its deck position, including the space below for navigation. */
-      grid-template-rows: auto calc(44px + 1.6rem);
+    section {
       min-height: 100svh;
       max-width: 1700px;
       margin: auto;
       padding: clamp(66px, 8vh, 105px) 5.7vw 3vh;
+      scroll-snap-align: start;
     }
 
-    h1 {
+    #titel {
+      display: grid;
+      align-content: center;
+    }
+
+    h1, h2 {
       margin: 0;
-      font-size: clamp(52px, 8.5vw, 150px);
       font-weight: 400;
-      line-height: 1.06;
       letter-spacing: -.03em;
     }
 
-    h1 span {
+    h1 {
+      font-size: clamp(52px, 8.5vw, 150px);
+      line-height: 1.06;
+    }
+
+    h1 span, small {
       display: block;
       color: #dfc7a2;
     }
+    h2 { font-size: clamp(32px, 3.8vw, 64px); }
+
+    .references {
+      display: grid;
+      grid-template-columns: 1.12fr 1fr;
+      gap: 4.5vw;
+      align-items: center;
+      margin-top: clamp(12px, 3vh, 38px);
+    }
+
+    ul {
+      margin: 0;
+      padding-left: 1.15em;
+      font-size: clamp(16px, min(2vw, 3.05vh), 34px);
+      line-height: 1.22;
+    }
+
+    li + li { margin-top: .7em; }
+    li::marker { color: #dfc7a2; font-size: .72em; }
+    small { margin-top: .18em; font-size: .79em; }
+    a { color: inherit; text-decoration: none; }
+    a:hover, a:focus-visible { text-decoration: underline; }
+
+    .gallery {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: clamp(7px, 1vw, 18px);
+    }
+
+    .gallery img {
+      grid-column: span 2;
+      width: 100%;
+      height: min(25vh, 230px);
+      object-fit: contain;
+    }
+
+    .gallery img:nth-child(4) { grid-column: 2 / span 2; }
+
+    .step-link {
+      display: grid;
+      align-items: center;
+      width: 44px;
+      height: 44px;
+      margin-top: .8rem;
+      color: #a69b88;
+      font: 1.15rem Georgia, serif;
+    }
+
+    #titel .step-link { margin-top: 1.6rem; }
 
     @media (max-width: 600px) {
-      main { padding: 62px 4vw 12px; }
+      section { padding: 62px 4vw 12px; }
+      .references { grid-template-columns: 1.4fr 1fr; gap: 3vw; }
+      ul { font-size: clamp(14px, 3.25vw, 17px); }
+      .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .gallery img, .gallery img:nth-child(4) {
+        grid-column: auto;
+        height: clamp(58px, 15vh, 112px);
+      }
     }
   </style>
 </head>
 <body>
   <main>
-    <h1>Een Jaar met Bach <span>in 10 Lessen</span></h1>
+    <section id="titel" aria-labelledby="titel-kop" tabindex="-1">
+      <h1 id="titel-kop">Een Jaar met Bach <span>in 10 Lessen</span></h1>
+      <a class="step-link" href="#bronnen" aria-label="Ga naar de bronnen">↓</a>
+    </section>
+    <section id="bronnen" aria-labelledby="bronnen-kop" tabindex="-1">
+      <h2 id="bronnen-kop">Bronnen</h2>
+      <div class="references">
+        <ul>
+          <li>
+            <a href="https://www.bloomsbury.com/us/analytical-survey-of-the-fifteen-twopart-inventions-by-j-s-bach-9780819125835/" target="_blank" rel="noopener">An Analytical Survey of the Fifteen Two-Part Inventions by J. S. Bach</a>
+            <small>Theodore O. Johnson · 1982</small>
+          </li>
+          <li>
+            <a href="https://books.google.com/books?id=TX7qR3myZXEC" target="_blank" rel="noopener">Inventions &amp; Sinfonias (Two- &amp; Three-Part Inventions)</a>
+            <small>Johann Sebastian Bach · red. Willard A. Palmer · 2004</small>
+          </li>
+          <li>
+            <a href="https://books.google.com/books?id=Gm4JAQAAMAAJ" target="_blank" rel="noopener">A Practical Approach to Eighteenth-Century Counterpoint</a>
+            <small>Robert Gauldin · 1995</small>
+          </li>
+          <li>
+            <a href="https://www.worldofbooks.com/en-gb/products/bach-and-the-high-baroque-great-courses-lecture-transcript-course-guidebook-book-robert-greenberg-9791565858045" target="_blank" rel="noopener">Bach and the High Baroque</a>
+            <small>Robert Greenberg · 1998</small>
+          </li>
+          <li>
+            <a href="https://openlibrary.org/books/OL32857305M/Fundamentals_of_Piano_Practice" target="_blank" rel="noopener">Fundamentals of Piano Practice</a>
+            <small>Chuan C. Chang · 3e editie · 2016</small>
+          </li>
+        </ul>
+        <div class="gallery">
+          <img src="covers/johnson.jpg" alt="Omslag van An Analytical Survey of the Fifteen Two-Part Inventions by J. S. Bach">
+          <img src="covers/bach-palmer.jpg" alt="Omslag van Inventions &amp; Sinfonias (Two- &amp; Three-Part Inventions)">
+          <img src="covers/gauldin.jpg" alt="Omslag van A Practical Approach to Eighteenth-Century Counterpoint">
+          <img src="covers/greenberg.jpg" alt="Omslag van Bach and the High Baroque">
+          <img src="covers/chang.jpg" alt="Omslag van Fundamentals of Piano Practice">
+        </div>
+      </div>
+      <a class="step-link" href="#titel" aria-label="Terug naar de titeldia">↑</a>
+    </section>
   </main>
+  <script>
+    document.addEventListener('keydown', event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+
+      const target = document.getElementById(event.key === 'ArrowDown' ? 'bronnen' : 'titel');
+      event.preventDefault();
+      target.focus({ preventScroll: true });
+      target.scrollIntoView();
+    });
+  </script>
 </body>
 </html>
