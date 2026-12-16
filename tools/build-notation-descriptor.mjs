@@ -1,7 +1,7 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { digest, validateNotationFiles } from './notation-edition.mjs';
+import { digest, verifyNotationCandidate } from './notation-edition.mjs';
 import { PILOT_SLUG, PILOT_EDITION, PILOT_INDEX_SHA, NOTATION_ASSETS } from '../docs/notation/edition-descriptor.js';
 import { supportedHands } from '../docs/notation/measure-card.js';
 import { CARD_ENGRAVING_OPTIONS } from '../docs/notation/score-renderer.js';
@@ -24,7 +24,7 @@ const descriptor = {descriptorVersion:1,slug:piece.id,title:piece.label,editionI
 const bytes=Buffer.from(JSON.stringify(descriptor,null,2)+'\n'), url=`notation/editions/${PILOT_SLUG}.v1.json`;
 piece.notation={editionId:PILOT_EDITION,manifestSha256:PILOT_INDEX_SHA,version:`sha256:${digest(bytes)}`,descriptor:{url,sha256:digest(bytes)}};
 // Validate the prospective files before writing either catalogue or descriptor.
-await validateNotationFiles(piece,{root,readBytes:path=>path===url?bytes:readFile(resolve(root,path))});
+await verifyNotationCandidate(piece,{root,readBytes:path=>path===url?bytes:readFile(resolve(root,path))});
 await mkdir(resolve(root,'notation/editions'),{recursive:true});
 await writeFile(resolve(root,url),bytes);await writeFile(catalogPath,JSON.stringify(catalog,null,2)+'\n');
 console.log(JSON.stringify({slug:piece.id,editionId:PILOT_EDITION,notationVersion:piece.notation.version,cards:descriptor.cards.length}));

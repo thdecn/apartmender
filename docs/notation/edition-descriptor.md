@@ -59,11 +59,13 @@ The Bach descriptor declares `supportedHands` as `together`, `left` and
 `right`. Older descriptors default to hands together. Pass the selected value
 as the third argument to `projectMeasureCard(score, measureId, hands)`.
 The private fingering card reads that choice from the opened Piece.
-For a descriptor that advertises hand choices, the publication check requires
-the candidate’s authored notation assets to match the reviewed build as a set.
-This prevents an older two-staff renderer or preview module from being paired
-with a single-staff projector, even when each file has a valid digest. The
-browser checks the choices against the projector it actually loaded.
+For a descriptor that advertises hand choices, publication checks its complete
+version against the separately reviewed pin in `notation/public-score-pilot.js`.
+That digest covers the projector, renderer and preview together. Regenerating
+asset hashes and the descriptor produces a candidate. Exercise both hands
+with the renderer and fingering browser tests before updating the pin for
+review. The builder never updates it. The browser also checks the declared
+hand choices against the projector it actually loaded.
 
 In this edition each bar has one complete voice on each of two source staves.
 Staff 1 is the right hand and staff 2 the left, including the left hand's

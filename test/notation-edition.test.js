@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
-import { validateNotationFiles, digest } from '../tools/notation-edition.mjs';
+import { validateNotationFiles, verifyNotationCandidate, digest } from '../tools/notation-edition.mjs';
 import { validateCatalogFiles } from '../tools/validate-catalog.mjs';
 import { verifyNotationDescriptor, verifyProjectorHands, PILOT_SLUG, PILOT_EDITION } from '../docs/notation/edition-descriptor.js';
 import { generalPracticePieces } from '../docs/piece-catalog.js';
@@ -63,11 +63,15 @@ for (const [module, earlierSource] of [
   const bytes=Buffer.from(JSON.stringify(candidate)), sha256=digest(bytes);
   const pointer=piece.notation.descriptor;
   const candidatePiece={...piece,notation:{...piece.notation,descriptor:{...pointer,sha256},version:'sha256:'+sha256}};
-  await assert.rejects(validateNotationFiles(candidatePiece,{root,readBytes:async path=>{
+  const options={root,readBytes:async path=>{
     if(path===pointer.url)return bytes;
     if(path===asset.url)return moduleBytes;
     return readBytes(path);
-  }}),error=>error.message===`Unrecognized notation asset for declared hand choices: ${asset.url}`);
+  }};
+  // The unreviewed candidate is internally consistent, but publication uses an
+  // independent pin that generating new descriptors and module hashes cannot move.
+  assert.equal((await verifyNotationCandidate(candidatePiece,options)).version,candidatePiece.notation.version);
+  await assert.rejects(validateNotationFiles(candidatePiece,options),/reviewed complete notation version/);
 });
 
 test('missing required assets fail validation',async()=>{
