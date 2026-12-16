@@ -46,7 +46,8 @@ from `passage-catalog.js`. For notation, use the verified descriptor and score
 index for that Piece. Both functions return the complete edition `version`,
 `bars` in written order (each with a numeric `number` and its `cardId`),
 an inclusive `wholePiece` range with `firstBar` and `lastBar`, and
-`supportedHands`. All current editions support `together`.
+`supportedHands`. Image editions support `together`. The current Bach Invention No. 8
+score edition also supports `left` and `right`.
 
 PNG card names identify the focused bar after the sequence prefix (e.g.
 `26-m0-plus-m1-onsets.png` focuses bar 0). Score cards link their focused

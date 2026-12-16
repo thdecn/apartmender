@@ -1,9 +1,9 @@
 // Trim only empty preview staff tails, never timing, musical ink or current measure.
-export function compactPreview(svg) {
+export function compactPreview(svg, staffCount = 2) {
   const measures = [...svg.querySelectorAll('g.measure')], common = svg.querySelector('g.page-margin');
   if (measures.length !== 2 || !common) throw Error('Unsupported compact preview structure');
   const paths = [...measures[1].querySelectorAll('g.staff > path')];
-  if (paths.length !== 10) throw Error('Preview requires two five-line staves');
+  if (paths.length !== 5 * staffCount) throw Error('Unexpected preview staff lines');
   const lines = paths.map(path => ({ path, start: path.getPointAtLength(0), end: path.getPointAtLength(path.getTotalLength()) }));
   const start = lines[0].start.x, originalEnd = lines[0].end.x;
   if (lines.some(line => Math.abs(line.start.y - line.end.y) > 0.1 || Math.abs(line.start.x - start) > 0.1

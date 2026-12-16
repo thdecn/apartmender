@@ -53,8 +53,10 @@ function workingCopy(score, card, overrides) {
     const next = score.index.measures.find(m => m.measureId === card.previewMeasureId).contextAtStart;
     const attrs = document.querySelector('part > measure:last-child > attributes');
     for (const name of ['key', 'time']) if (JSON.stringify(previous[name]) === JSON.stringify(next[name])) attrs.querySelector(name)?.remove();
-    for (const staff of [1, 2]) if (JSON.stringify(previous.clefs[staff]) === JSON.stringify(next.clefs[staff]))
-      attrs.querySelector(`clef[number="${staff}"]`)?.remove();
+    for (const staff of card.sourceStaff ? [card.sourceStaff] : [1, 2]) {
+      if (JSON.stringify(previous.clefs[staff]) === JSON.stringify(next.clefs[staff]))
+        attrs.querySelector(`clef[number="${card.sourceStaff ? 1 : staff}"]`)?.remove();
+    }
   }
   for (const label of document.querySelectorAll('part-name, part-abbreviation')) label.textContent = '';
   return { xml: new XMLSerializer().serializeToString(document), ids, model };
@@ -151,7 +153,7 @@ function createInteractiveRenderer(container, prepare, { onSelect = () => {} } =
         });
         await document.fonts.ready;
         ignored = cancelled(); if (ignored) return ignored;
-        if (working.compact) compactPreview(svg);
+        if (working.compact) compactPreview(svg, working.staffCount);
         const context = working.context;
         const same = current?.context === context;
         // A selection captured by the host cannot replace a later user action.
@@ -184,8 +186,8 @@ function createInteractiveRenderer(container, prepare, { onSelect = () => {} } =
 // Existing registered-edition/fingering interface is unchanged.
 export function createScoreRenderer(container, options) {
   return createInteractiveRenderer(container, ({ score, card, overrides = {} }) => ({
-    ...workingCopy(score, card, overrides), compact: !!card.previewMeasureId,
-    context: `${card.slug}|${card.editionId}|${card.currentMeasureId}`,
+    ...workingCopy(score, card, overrides), compact: !!card.previewMeasureId, staffCount: card.sourceStaff ? 1 : 2,
+    context: `${card.slug}|${card.editionId}|${card.currentMeasureId}${card.sourceStaff ? '|' + card.sourceStaff : ''}`,
   }), options);
 }
 

@@ -18,6 +18,8 @@ export function verifyNotationDescriptor(piece, descriptor, index, rendererManif
   check(d.score?.sha256 === PILOT_EDITION.slice(7) && publicAssetPath(d.score.url)
     && d.manifest?.sha256 === PILOT_INDEX_SHA && publicAssetPath(d.manifest.url), 'score/index binding mismatch');
   check(publicAssetPath(d.provenance?.url) && hash(d.provenance?.sha256), 'missing source provenance binding');
+  check(d.supportedHands === undefined || JSON.stringify(d.supportedHands) === '["together","left","right"]',
+    'unsupported Bach hand choices');
   check(d.indexVersion === 1 && d.projectionVersion === 1 && d.preview === 'downbeat-attacks', 'unsupported extraction policy');
   check(Object.keys(d.engraving ?? {}).length === Object.keys(CARD_ENGRAVING_OPTIONS).length
     && Object.entries(CARD_ENGRAVING_OPTIONS).every(([key,value]) => d.engraving[key] === value), 'engraving settings mismatch');

@@ -53,6 +53,21 @@ an independent settings copy. `cards` gives canonical measure/card identities
 in reverse Practice order: `m000034` has no preview; `m000001` previews
 `m000002`. Notes keep the complete index's individual IDs and rest ordinal gaps.
 
+## Single-hand practice cards
+
+The Bach descriptor declares `supportedHands` as `together`, `left` and
+`right`. Older descriptors default to hands together. Pass the selected value
+as the third argument to `projectMeasureCard(score, measureId, hands)`.
+The private fingering card reads that choice from the opened Piece.
+
+In this edition each bar has one complete voice on each of two source staves.
+Staff 1 is the right hand and staff 2 the left, including the left hand's
+treble-clef passage. A single-hand card moves that staff to the only displayed
+staff and retains its rests, chords and clef changes. The cue still comes
+from the following written bar, even at the end of an assigned passage.
+Touch targets and fingering reads/writes use the original edition and note
+IDs across all three views. The PNG edition continues to offer hands together.
+
 ## Validation and deliberate regeneration
 
 ```sh

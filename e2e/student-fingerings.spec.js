@@ -24,7 +24,7 @@ test.beforeEach(async ({page}) => {
   `}));
   await page.route('**/rpc/*', async route => {
     const name=route.request().url().split('/').at(-1), args=route.request().postDataJSON();
-    if(name==='student_warm_up_v1')return route.fulfill({json:{enabled:false}});
+    if(name==='student_warm_up_v1'||name==='student_ear_training_v1')return route.fulfill({json:{enabled:false}});
     calls.push({name,args});
     const context={contractVersion:1,studentId:student,studentName:'Student fixture',assignmentId:assignment,slug,editionId:args.requested_edition_id};
     if(name==='student_piece_fingerings_v1') {
@@ -148,4 +148,30 @@ test('landscape phone keeps note touch selection and editor controls usable',asy
     return box.top>=frame.top && box.bottom<=frame.bottom;
   }));expect(contained).toBe(true);
   await page.screenshot({path:'/private/tmp/apt-63-phone.png'});
+});
+
+test('a left-hand edit reopens on the same note in both the single-hand and together views', async ({page}) => {
+  // Supply the scoped Piece at the card host boundary until assigned passage launch lands.
+  let hands = 'left';
+  await page.route('**/pieces.json', async route => {
+    const response = await route.fetch();
+    const catalog = await response.json();
+    catalog.find(piece => piece.id === slug).hands = hands;
+    await route.fulfill({response,json:catalog});
+  });
+  await page.reload(); await open(page);
+  await expect(page.locator('.score-viewport g.staff')).toHaveCount(1);
+  await expect(hit(page,1)).toHaveCount(0);
+  await hit(page,6).click();
+  await page.getByRole('button',{name:'Left hand',exact:true}).click();
+  await page.getByRole('button',{name:'4',exact:true}).click();
+  await saved(page);
+  const finger = page.locator('[data-fingering-for="m000034-n000006"]');
+  await expect(finger).toHaveText('4');
+  await page.reload(); await open(page); await expect(finger).toHaveText('4');
+  hands = 'together';
+  await page.reload(); await open(page);
+  await expect(page.locator('.score-viewport g.staff')).toHaveCount(2);
+  await expect(finger).toHaveText('4');
+  expect(values.size).toBe(1);
 });

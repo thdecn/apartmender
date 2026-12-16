@@ -38,7 +38,10 @@ export function createFingeringCard({ browserData, loadEdition = loadNotationEdi
       const loaded = edition ?? await loadEdition(input.piece, {signal:controller.signal});
       if (stale()) { loaded.release(); return; }
       edition = loaded;
-      const card = edition.projectMeasureCard(edition.score, edition.descriptor.cards[input.cardIndex].measureId);
+      const hands = input.piece.hands ?? 'together';
+      if (hands !== 'together' && !edition.descriptor.supportedHands?.includes(hands))
+        throw Error('This edition cannot display the assigned hand.');
+      const card = edition.projectMeasureCard(edition.score, edition.descriptor.cards[input.cardIndex].measureId, hands);
       if (![...card.currentNoteIds,...card.previewNoteIds].includes(selected)) selected = null;
       const style = document.createElement('style'); style.textContent = edition.css; scoreArea.append(style);
       const target = document.createElement('div'); scoreArea.append(target);

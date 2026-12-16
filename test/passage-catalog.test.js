@@ -42,7 +42,7 @@ test('Bach has separate image and notation cards for the same written bars', asy
   assert.deepEqual(score.wholePiece, { firstBar: 1, lastBar: 34 });
   assert.deepEqual(score.bars.map(bar => bar.number), image.bars.map(bar => bar.number));
   assert.equal(score.version, piece.notation.version);
-  assert.deepEqual(score.supportedHands, ['together']);
+  assert.deepEqual(score.supportedHands, ['together', 'left', 'right']);
   assert.deepEqual(cardsForPassage(score, { firstBar: 4, lastBar: 6 }), ['m000004', 'm000005', 'm000006']);
 });
 
