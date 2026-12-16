@@ -21,15 +21,15 @@ export async function validateNotationFiles(piece, { root, readBytes = path => r
   verifyNotationDescriptor(piece,descriptor,index,rendererManifest);
   await verified(descriptor.score.url,descriptor.score.sha256);
   await verified(descriptor.provenance.url,descriptor.provenance.sha256);
-  for (const asset of descriptor.assets) {
-    const bytes = await verified(asset.url,asset.sha256);
-    if (asset.url === 'notation/measure-card.js' && descriptor.supportedHands !== undefined) {
-      // Only the reviewed projector can attest to these hand choices. Candidate
-      // roots may contain a separately hashed older projector at the same URL.
-      const reviewed = await readFile(new URL('../docs/notation/measure-card.js', import.meta.url));
-      if (!reviewed.equals(bytes)) throw Error('Unrecognized projector for declared hand choices');
-      verifyProjectorHands(descriptor,supportedHands);
+  for (const asset of descriptor.assets) await verified(asset.url,asset.sha256);
+  if (descriptor.supportedHands !== undefined) {
+    // A correctly hashed two-staff renderer can still be incompatible with a
+    // single-staff projector. Check the reviewed authored assets as a set.
+    for (const asset of descriptor.assets) {
+      const reviewed = await readFile(new URL('../docs/' + asset.url, import.meta.url));
+      if (digest(reviewed) !== asset.sha256) throw Error(`Unrecognized notation asset for declared hand choices: ${asset.url}`);
     }
+    verifyProjectorHands(descriptor,supportedHands);
   }
   const folder = descriptor.renderer.assetsManifestUrl.slice(0,descriptor.renderer.assetsManifestUrl.lastIndexOf('/')+1);
   for (const asset of rendererManifest.files) {

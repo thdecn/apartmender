@@ -11,8 +11,7 @@ export const publicAssetPath = value => typeof value === 'string' && /^[a-zA-Z0-
   && value.split('/').every(part => part && part !== '.' && part !== '..');
 
 export function verifyProjectorHands(descriptor, projectorHands = ['together']) {
-  if (descriptor.supportedHands !== undefined)
-    check(JSON.stringify(descriptor.supportedHands) === JSON.stringify(projectorHands), 'unsupported Bach hand choices');
+  check(JSON.stringify(descriptor.supportedHands) === JSON.stringify(projectorHands), 'unsupported Bach hand choices');
 }
 
 export function verifyNotationDescriptor(piece, descriptor, index, rendererManifest) {

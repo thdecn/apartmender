@@ -60,9 +60,10 @@ The Bach descriptor declares `supportedHands` as `together`, `left` and
 as the third argument to `projectMeasureCard(score, measureId, hands)`.
 The private fingering card reads that choice from the opened Piece.
 For a descriptor that advertises hand choices, the publication check requires
-the candidate projector bytes to match those of the reviewed build. This binds
-the declared choices to the implementation even when validating another site
-directory. The browser checks them against the projector it actually loaded.
+the candidate’s authored notation assets to match the reviewed build as a set.
+This prevents an older two-staff renderer or preview module from being paired
+with a single-staff projector, even when each file has a valid digest. The
+browser checks the choices against the projector it actually loaded.
 
 In this edition each bar has one complete voice on each of two source staves.
 Staff 1 is the right hand and staff 2 the left, including the left hand's

@@ -47,19 +47,27 @@ for(const path of [descriptor.score.url,descriptor.manifest.url,descriptor.prove
   });
 }
 
-test('a candidate cannot advertise single-hand support with a different, consistently hashed projector',async()=>{
+for (const [module, earlierSource] of [
+  ['measure-card.js','export const supportedHands = ["together"];'],
+  ['score-preview.js',`export function compactPreview(svg) {
+    if (svg.querySelectorAll('g.measure:last-child g.staff > path').length !== 10)
+      throw Error('Preview requires two five-line staves');
+  }`],
+  ['score-renderer.js',`import {compactPreview} from './score-preview.js';
+    export const trimCard = svg => compactPreview(svg);`],
+]) test(`a consistently hashed incompatible ${module} cannot advertise single-hand rendering`,async()=>{
   const candidate=structuredClone(descriptor);
-  const asset=candidate.assets.find(asset=>asset.url==='notation/measure-card.js');
-  const projector=Buffer.from('export const supportedHands = ["together"];');
-  asset.sha256=digest(projector);
+  const asset=candidate.assets.find(asset=>asset.url==='notation/'+module);
+  const moduleBytes=Buffer.from(earlierSource);
+  asset.sha256=digest(moduleBytes);
   const bytes=Buffer.from(JSON.stringify(candidate)), sha256=digest(bytes);
   const pointer=piece.notation.descriptor;
   const candidatePiece={...piece,notation:{...piece.notation,descriptor:{...pointer,sha256},version:'sha256:'+sha256}};
   await assert.rejects(validateNotationFiles(candidatePiece,{root,readBytes:async path=>{
     if(path===pointer.url)return bytes;
-    if(path===asset.url)return projector;
+    if(path===asset.url)return moduleBytes;
     return readBytes(path);
-  }}),/Unrecognized projector for declared hand choices/);
+  }}),error=>error.message===`Unrecognized notation asset for declared hand choices: ${asset.url}`);
 });
 
 test('missing required assets fail validation',async()=>{
