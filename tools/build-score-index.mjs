@@ -1,11 +1,12 @@
 // Developer-only generation/check using the repository's browser test runtime.
 import { readFile, writeFile } from 'node:fs/promises';
+import { editions, PILOT_SLUG, CHOPIN_SLUG } from '../docs/notation/edition-descriptor.js';
 import { chromium } from '@playwright/test';
 import { serveSite } from '../e2e/site.js';
 
-const slug = process.argv.slice(2).find(arg => !arg.startsWith('--')) ?? 'bach-bwv-779-invention-no-8';
-if (!['bach-bwv-779-invention-no-8','chopin-op28-no4-prelude'].includes(slug)) throw Error('Unknown score edition');
-const chopin = slug === 'chopin-op28-no4-prelude';
+const slug = process.argv.slice(2).find(arg => !arg.startsWith('--')) ?? PILOT_SLUG;
+if (!Object.hasOwn(editions, slug)) throw Error('Unknown score edition');
+const chopin = slug === CHOPIN_SLUG;
 const root = 'docs/scores/' + slug;
 const provenance = JSON.parse(await readFile(`${root}/provenance.json`, 'utf8'));
 const site = await serveSite();
