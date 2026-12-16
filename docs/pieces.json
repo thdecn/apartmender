@@ -599,10 +599,10 @@
     "notation": {
       "editionId": "sha256:2d9973db07428c5390ea4f8c2c1518f29834022db5d788682f37d8fcf3765b49",
       "manifestSha256": "85f4e0bbdc778d67d316949b695dc0a3717d7d4d54c17a6ca9d09ce54ff6a057",
-      "version": "sha256:9ae693a97c0c6d60251df11b345630acb0c2aa98ff30573d31c82dbc0027705a",
+      "version": "sha256:329f5df33f76607641f89040fd71e0463f288d19bab4396e5c05e63b4431f509",
       "descriptor": {
         "url": "notation/editions/bach-bwv-779-invention-no-8.v1.json",
-        "sha256": "9ae693a97c0c6d60251df11b345630acb0c2aa98ff30573d31c82dbc0027705a"
+        "sha256": "329f5df33f76607641f89040fd71e0463f288d19bab4396e5c05e63b4431f509"
       }
     }
   },

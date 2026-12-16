@@ -54,10 +54,8 @@ function completeCurrent(measure, entry) {
 function previewSelection(entry) {
   const attacks = entry.notes.filter(note => !note.grace && !note.tieStop && note.onset.numerator === 0);
   const mainIds = new Set(attacks.map(note => note.noteId));
-  const notes = entry.notes.filter(note => mainIds.has(note.noteId)
+  return entry.notes.filter(note => mainIds.has(note.noteId)
     || (note.grace && mainIds.has(note.graceMainNoteId)));
-  return { notes, byHand: { R: notes.filter(note => note.staff === sourceStaves.right).map(note => note.noteId),
-    L: notes.filter(note => note.staff === sourceStaves.left).map(note => note.noteId) } };
 }
 
 function trimSpans(note) {
@@ -109,11 +107,11 @@ function previewMeasure(source, entry, selected) {
   contextAttributes(measure, entry.contextAtStart);
   const sourceNotes = new Map(direct(source, 'note').map(note => [note.getAttribute('id'), note]));
   const voices = new Map();
-  for (const note of selected.notes) {
+  for (const note of selected) {
     if (!voices.has(note.voice)) voices.set(note.voice, []);
     voices.get(note.voice).push(note);
   }
-  const usedStaves = new Set(selected.notes.map(note => note.staff));
+  const usedStaves = new Set(selected.map(note => note.staff));
   const extent = ticks(entry.duration, entry.contextAtStart.divisions);
   let layer = 0;
   const startLayer = () => {
@@ -207,7 +205,7 @@ export function projectMeasureCard(score, measureId, hands = 'together') {
   check(measures.length === index.measures.length
     && measures.every((measure, i) => measure.getAttribute('id') === index.measures[i].measureId), 'source occurrence mismatch');
   const sourceCurrent = measures[position], sourceNext = next && measures[position + 1];
-  const selected = next ? previewSelection(next) : { notes: [], byHand: { R: [], L: [] } };
+  const selected = next ? previewSelection(next) : [];
   const preview = next ? previewMeasure(sourceNext, next, selected) : null;
   for (const measure of measures) if (measure !== sourceCurrent) measure.remove();
   completeCurrent(sourceCurrent, current);
@@ -219,15 +217,13 @@ export function projectMeasureCard(score, measureId, hands = 'together') {
   }
   const visible = note => !sourceStaff || note.staff === sourceStaff;
   const currentNoteIds = current.notes.filter(visible).map(note => note.noteId);
-  const previewNotes = selected.notes.filter(visible);
+  const previewNotes = selected.filter(visible);
   const previewNoteIds = previewNotes.map(note => note.noteId);
   const visibleIds = new Set([...currentNoteIds, ...previewNoteIds]);
   const ties = Object.fromEntries(Object.entries(boundaryTies(current, next))
     .map(([edge, ids]) => [edge, Object.freeze(ids.filter(id => visibleIds.has(id)))]));
-  const byHand = Object.freeze({
-    R: Object.freeze(selected.byHand.R.filter(id => visibleIds.has(id))),
-    L: Object.freeze(selected.byHand.L.filter(id => visibleIds.has(id))),
-  });
+  const previewIdsFor = staff => Object.freeze(previewNotes.filter(note => note.staff === staff).map(note => note.noteId));
+  const byHand = Object.freeze({ R: previewIdsFor(sourceStaves.right), L: previewIdsFor(sourceStaves.left) });
   return Object.freeze({ document: doc, slug: index.slug, editionId: index.editionId, projectionVersion: 1,
     sourceStaff, currentMeasureId: current.measureId, previewMeasureId: next?.measureId ?? null,
     currentNoteIds: Object.freeze(currentNoteIds), previewNoteIds: Object.freeze(previewNoteIds),
