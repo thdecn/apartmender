@@ -223,7 +223,7 @@
     },
     {
       "url": "notation/measure-card.js",
-      "sha256": "1a001eff10681bdf99a36ef7d38cab8f408c41e62689deba5d40edad61ab6970"
+      "sha256": "f444bc6715dbdeeba6381faac1a5f25c3acd25119c81372e054b376fd744696a"
     },
     {
       "url": "notation/score-renderer.js",
@@ -239,7 +239,7 @@
     },
     {
       "url": "notation/edition-descriptor.js",
-      "sha256": "3b727e042f3ebc3c828d9489fb599254a55b5b228daf4e2a55af10afd802e858"
+      "sha256": "5f68722e1f64b49875074585b877f23af64b97e8e01cb0efc9e86eee09642def"
     }
   ],
   "provenance": {

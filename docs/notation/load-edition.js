@@ -45,10 +45,11 @@ export async function loadNotationEdition(piece, { signal } = {}) {
       const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
       blobs.set(path, url); return url;
     }
-    const { verifyNotationDescriptor } = await import(moduleUrl('notation/edition-descriptor.js'));
+    const { verifyNotationDescriptor, verifyProjectorHands } = await import(moduleUrl('notation/edition-descriptor.js'));
     verifyNotationDescriptor(piece, descriptor, index, manifest);
+    const { projectMeasureCard, supportedHands } = await import(moduleUrl('notation/measure-card.js'));
+    if (descriptor.supportedHands !== undefined) verifyProjectorHands(descriptor, supportedHands);
     const { indexScore } = await import(moduleUrl('notation/score-index.js'));
-    const { projectMeasureCard } = await import(moduleUrl('notation/measure-card.js'));
     const { createScoreRenderer, createScorePages } = await import(moduleUrl('notation/score-renderer.js'));
     const score = await indexScore(bytes.get(descriptor.score.url), { slug: piece.id, editionId: descriptor.editionId, inventory: index });
     return { score, descriptor, version: pointer.version, projectMeasureCard, createScoreRenderer, createScorePages,

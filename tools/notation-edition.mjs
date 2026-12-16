@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
-import { publicAssetPath, verifyNotationDescriptor } from '../docs/notation/edition-descriptor.js';
+import { supportedHands } from '../docs/notation/measure-card.js';
+import { publicAssetPath, verifyNotationDescriptor, verifyProjectorHands } from '../docs/notation/edition-descriptor.js';
 
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 export async function validateNotationFiles(piece, { root, readBytes = path => readFile(resolve(root,path)) }) {
@@ -18,6 +19,7 @@ export async function validateNotationFiles(piece, { root, readBytes = path => r
   const index = JSON.parse(await verified(descriptor.manifest?.url,descriptor.manifest?.sha256));
   const rendererManifest = JSON.parse(await verified(descriptor.renderer?.assetsManifestUrl,descriptor.renderer?.assetsManifestSha256));
   verifyNotationDescriptor(piece,descriptor,index,rendererManifest);
+  verifyProjectorHands(descriptor,supportedHands);
   await verified(descriptor.score.url,descriptor.score.sha256);
   await verified(descriptor.provenance.url,descriptor.provenance.sha256);
   for (const asset of descriptor.assets) await verified(asset.url,asset.sha256);

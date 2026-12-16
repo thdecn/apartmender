@@ -10,6 +10,11 @@ const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 export const publicAssetPath = value => typeof value === 'string' && /^[a-zA-Z0-9_-][a-zA-Z0-9_./-]*$/.test(value)
   && value.split('/').every(part => part && part !== '.' && part !== '..');
 
+export function verifyProjectorHands(descriptor, projectorHands = ['together']) {
+  if (descriptor.supportedHands !== undefined)
+    check(JSON.stringify(descriptor.supportedHands) === JSON.stringify(projectorHands), 'unsupported Bach hand choices');
+}
+
 export function verifyNotationDescriptor(piece, descriptor, index, rendererManifest) {
   const d = descriptor;
   check(piece.id === PILOT_SLUG && piece.notation?.editionId === PILOT_EDITION
@@ -18,8 +23,6 @@ export function verifyNotationDescriptor(piece, descriptor, index, rendererManif
   check(d.score?.sha256 === PILOT_EDITION.slice(7) && publicAssetPath(d.score.url)
     && d.manifest?.sha256 === PILOT_INDEX_SHA && publicAssetPath(d.manifest.url), 'score/index binding mismatch');
   check(publicAssetPath(d.provenance?.url) && hash(d.provenance?.sha256), 'missing source provenance binding');
-  check(d.supportedHands === undefined || JSON.stringify(d.supportedHands) === '["together","left","right"]',
-    'unsupported Bach hand choices');
   check(d.indexVersion === 1 && d.projectionVersion === 1 && d.preview === 'downbeat-attacks', 'unsupported extraction policy');
   check(Object.keys(d.engraving ?? {}).length === Object.keys(CARD_ENGRAVING_OPTIONS).length
     && Object.entries(CARD_ENGRAVING_OPTIONS).every(([key,value]) => d.engraving[key] === value), 'engraving settings mismatch');

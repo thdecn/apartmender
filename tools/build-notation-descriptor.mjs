@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { digest, validateNotationFiles } from './notation-edition.mjs';
 import { PILOT_SLUG, PILOT_EDITION, PILOT_INDEX_SHA, NOTATION_ASSETS } from '../docs/notation/edition-descriptor.js';
+import { supportedHands } from '../docs/notation/measure-card.js';
 import { CARD_ENGRAVING_OPTIONS } from '../docs/notation/score-renderer.js';
 
 if (process.argv.length !== 3 || process.argv[2] !== '--write') throw Error('Usage: build-notation-descriptor.mjs --write');
@@ -17,7 +18,7 @@ const index = JSON.parse(await readFile(resolve(root,manifest.url),'utf8'));
 const runtime = await asset('vendor/verovio/manifest.json');
 const descriptor = {descriptorVersion:1,slug:piece.id,title:piece.label,editionId:PILOT_EDITION,score,manifest,
   renderer:{name:'verovio',version:'6.3.0',assetsManifestUrl:runtime.url,assetsManifestSha256:runtime.sha256},
-  supportedHands:['together','left','right'],indexVersion:1,projectionVersion:1,preview:'downbeat-attacks',engraving:CARD_ENGRAVING_OPTIONS,
+  supportedHands,indexVersion:1,projectionVersion:1,preview:'downbeat-attacks',engraving:CARD_ENGRAVING_OPTIONS,
   cards:[...index.measures].reverse().map(m=>({cardId:m.measureId,measureId:m.measureId,previewMeasureId:m.nextMeasureId})),
   assets:await Promise.all(NOTATION_ASSETS.map(asset)),provenance:await asset(`${base}/provenance.json`)};
 const bytes=Buffer.from(JSON.stringify(descriptor,null,2)+'\n'), url=`notation/editions/${PILOT_SLUG}.v1.json`;

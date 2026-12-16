@@ -1,5 +1,8 @@
 // Musical projection only. Consume a validated indexScore() result, never edited XML.
 const check = (value, message) => { if (!value) throw Error(`Measure card: ${message}`); };
+const sourceStaves = Object.freeze({ together: null, left: 2, right: 1 });
+export const supportedHands = Object.freeze(Object.keys(sourceStaves));
+
 const direct = (node, name) => [...node.children].filter(child => child.localName === name);
 const childText = (node, name) => direct(node, name)[0]?.textContent.trim();
 const append = (parent, name, value, attributes = {}) => {
@@ -191,7 +194,7 @@ function retainStaff(measure, staff) {
 }
 
 export function projectMeasureCard(score, measureId, hands = 'together') {
-  check(['together', 'left', 'right'].includes(hands), 'unknown hand choice');
+  check(supportedHands.includes(hands), 'unknown hand choice');
   const { index } = score;
   check(index?.indexVersion === 1 && typeof score.createDocument === 'function', 'validated score required');
   const position = index.measures.findIndex(measure => measure.measureId === measureId);
@@ -209,7 +212,7 @@ export function projectMeasureCard(score, measureId, hands = 'together') {
   for (const measure of measures) if (measure !== sourceCurrent) measure.remove();
   completeCurrent(sourceCurrent, current);
   if (preview) parts[0].append(preview);
-  const sourceStaff = hands === 'left' ? 2 : hands === 'right' ? 1 : null;
+  const sourceStaff = sourceStaves[hands];
   if (sourceStaff) {
     retainStaff(sourceCurrent, sourceStaff);
     if (preview) retainStaff(preview, sourceStaff);

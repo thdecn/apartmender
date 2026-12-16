@@ -5,9 +5,10 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { validateNotationFiles, digest } from '../tools/notation-edition.mjs';
 import { validateCatalogFiles } from '../tools/validate-catalog.mjs';
-import { verifyNotationDescriptor, PILOT_SLUG, PILOT_EDITION } from '../docs/notation/edition-descriptor.js';
+import { verifyNotationDescriptor, verifyProjectorHands, PILOT_SLUG, PILOT_EDITION } from '../docs/notation/edition-descriptor.js';
 import { generalPracticePieces } from '../docs/piece-catalog.js';
 import { buildAssignmentHome } from '../docs/login/practice/student-home.js';
+import { supportedHands } from '../docs/notation/measure-card.js';
 import { publicScorePilot } from '../docs/notation/public-score-pilot.js';
 
 const root=fileURLToPath(new URL('../docs/',import.meta.url));
@@ -59,6 +60,7 @@ test('rehashed descriptor cannot invent extraction options, card identities or a
     d=>d.cards.reverse(),d=>d.assets.pop(),d=>d.assets[0].url=d.assets[1].url,
     d=>d.editionId='sha256:'+'f'.repeat(64),d=>d.renderer.version='7.0.0',
   ]){const changed=structuredClone(descriptor);mutate(changed);assert.throws(()=>verifyNotationDescriptor(piece,changed,index,runtime));}
+  assert.throws(()=>verifyProjectorHands({...descriptor,supportedHands:['right']},supportedHands),/hand choices/);
   const wrongIndex=structuredClone(index);wrongIndex.measures[0].notes.push(wrongIndex.measures[0].notes[0]);
   assert.throws(()=>verifyNotationDescriptor(piece,descriptor,wrongIndex,runtime),/pitched-note identity/);
   const wrongRuntime=structuredClone(runtime);wrongRuntime.embeddedWasm.version='other';
