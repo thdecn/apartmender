@@ -219,15 +219,15 @@
   "assets": [
     {
       "url": "notation/score-index.js",
-      "sha256": "251783e3a296288ddb5df78b53201f87a351e49e3c75aa77eadfa0e7c87b9ba6"
+      "sha256": "0ebaffe18b97dd5e4ace0beb0ead1eeff06e08ad3c67d0bee42238e0a54ddc71"
     },
     {
       "url": "notation/measure-card.js",
-      "sha256": "60d8ce2ecd66cf7fb8b2f5c9ce3dc4fc38a7ba9aecf01e9d56869525268349d0"
+      "sha256": "1b0a5da573a5fafaf37b78069a669fe42559875aebef9cd719146c8c6f59b77a"
     },
     {
       "url": "notation/score-renderer.js",
-      "sha256": "5b4d3bff8597380fefe5c45949f9d87e69ed6a79b2c7c09563688f15eb24abc9"
+      "sha256": "d1bb399b30b1cfbb8ee49320f5f9a470569548a0164d95e615f7529072e9de6d"
     },
     {
       "url": "notation/score-preview.js",
@@ -239,7 +239,7 @@
     },
     {
       "url": "notation/edition-descriptor.js",
-      "sha256": "baaf0feb240e41e29ddfcd2f35542067c1247a9ea9155d086336db74903e91d7"
+      "sha256": "a80acad91df84c76aa6bd0d8b5483f8ae0a95273f7556f2d3e800966e52b0ace"
     }
   ],
   "provenance": {

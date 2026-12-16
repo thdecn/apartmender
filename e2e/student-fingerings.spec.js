@@ -1,11 +1,13 @@
-import {test, expect} from '@playwright/test';
+import {test as base, expect} from '@playwright/test';
 import {serveSite} from './site.js';
 
 const student = '11111111-1111-4111-8111-111111111111', assignment = '33333333-3333-4333-8333-333333333333';
 const slug = 'bach-bwv-779-invention-no-8';
+const test = base.extend({assignedSlug:[slug,{option:true}]});
 let site, values, revision, calls, failRead, loseSave, denySave, acknowledgements;
 test.use({viewport:{width:1024,height:768},hasTouch:true});
-test.beforeEach(async ({page}) => {
+test.beforeEach(async ({page,assignedSlug}) => {
+  const slug = assignedSlug;
   site = await serveSite(); values = new Map(); revision = 0; calls = []; failRead = loseSave = denySave = false; acknowledgements = new Map();
   await page.route(/https:\/\/fonts\./, route => route.abort());
   await page.route('**/login/supabase.js?*', route => route.fulfill({contentType:'text/javascript',body:`
@@ -174,4 +176,35 @@ test('a left-hand edit reopens on the same note in both the single-hand and toge
   await expect(page.locator('.score-viewport g.staff')).toHaveCount(2);
   await expect(finger).toHaveText('4');
   expect(values.size).toBe(1);
+});
+
+test.describe('Chopin hybrid practice', () => {
+  const chopin = 'chopin-op28-no4-prelude';
+  test.use({assignedSlug:chopin});
+  test('both hands keep their editable note IDs after reopening; together uses the original PNG', async ({page}) => {
+    let hands='together';
+    await page.route('**/pieces.json',async route=>{
+      const response=await route.fetch(), catalog=await response.json();
+      catalog.find(p=>p.id===chopin).hands=hands;
+      await route.fulfill({response,json:catalog});
+    });
+    async function openChopin() {
+      await page.reload();
+      await page.locator('.piece-btn').first().click();
+    }
+    await openChopin();
+    await expect(page.locator('#card-image')).toHaveAttribute('src',/chopin-op28-no4-prelude\/01-m25.png$/);
+    for(const [hand,id] of [['left','m000026-n000005'],['right','m000026-n000001']]){
+      hands=hand;
+      await openChopin(); await saved(page);
+      const note=page.locator(`[data-note-id="${id}"]`);
+      await note.click();
+      await page.getByRole('button',{name:hand==='left'?'Left hand':'Right hand',exact:true}).click();
+      await page.getByRole('button',{name:'3',exact:true}).click(); await saved(page);
+      await openChopin(); await saved(page);
+      await expect(page.locator(`[data-fingering-for="${id}"]`)).toHaveText('3');
+      expect(calls.filter(c=>c.name.includes('save')).at(-1).args.requested_slug).toBe(chopin);
+    }
+    expect(values.size).toBe(2);
+  });
 });

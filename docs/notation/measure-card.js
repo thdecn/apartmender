@@ -176,7 +176,7 @@ function boundaryTies(current, preview) {
 // Keep its source notes (including rests and chord members) and timed clefs.
 function retainStaff(measure, staff) {
   for (const layer of direct(measure, 'backup')) layer.remove();
-  for (const event of [...direct(measure, 'note'), ...direct(measure, 'forward')]) {
+  for (const event of [...direct(measure, 'note'), ...direct(measure, 'forward'), ...direct(measure, 'direction')]) {
     const sourceStaff = direct(event, 'staff')[0];
     if (Number(sourceStaff?.textContent ?? 1) !== staff) event.remove();
     else if (sourceStaff) sourceStaff.textContent = '1';

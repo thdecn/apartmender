@@ -101,7 +101,9 @@ function noteValue(node, ordinal, measureId, cursor, previous, divisions) {
     require(/^[A-G]$/.test(pitch.step), 'pitch step');
   }
   const notations = one(node, 'notations');
-  if (notations) supported(notations, ['tied', 'technical', 'slur', 'articulations', 'tuplet']);
+  if (notations) supported(notations, ['tied', 'technical', 'slur', 'articulations', 'tuplet', 'ornaments', 'fermata']);
+  const ornaments = notations && one(notations, 'ornaments');
+  if (ornaments) supported(ornaments, ['turn']);
   const technical = notations && one(notations, 'technical');
   if (technical) supported(technical, ['fingering']);
   const fingers = technical ? children(technical, 'fingering') : [];
@@ -111,6 +113,7 @@ function noteValue(node, ordinal, measureId, cursor, previous, divisions) {
     const match = /^([LR])([1-5])$/.exec(fingers[0].textContent.trim());
     require(match && !['yes', 'true'].includes(fingers[0].getAttribute('substitution')) && !['yes', 'true'].includes(fingers[0].getAttribute('alternate')), 'ambiguous original fingering; needs reviewed explicit L/R');
     originalFingering = { hand: match[1], finger: Number(match[2]) };
+    if (fingers[0].getAttribute('parentheses') === 'yes') originalFingering.parenthesized = true;
   }
   const ties = [...children(node, 'tie'), ...(notations ? children(notations, 'tied') : [])];
   require(!ties.length || pitch, 'rest tie');
@@ -211,10 +214,14 @@ export async function indexScore(bytes, { slug, editionId, inventory = null }) {
     const measure = { measureId, sourceOrdinal: position + 1, sourceLabel: node.getAttribute('number'),
       nextMeasureId: position + 1 < sourceMeasures.length ? `m${String(position + 2).padStart(6, '0')}` : null,
       sourceNoteCount: 0, notes: [], events: [], contextChanges: [] };
-    supported(node, ['attributes', 'note', 'backup', 'forward', 'barline', 'print']);
+    supported(node, ['attributes', 'note', 'backup', 'forward', 'barline', 'print', 'direction']);
     let cursor = zero(), extent = zero(), previous = null;
     for (const child of node.children) {
       if (child.localName !== 'note') previous = null;
+      if (child.localName === 'direction') {
+        supported(child, ['direction-type', 'staff']);
+        for (const kind of children(child, 'direction-type')) supported(kind, ['words', 'dynamics', 'wedge', 'pedal']);
+      }
       if (child.localName === 'barline') supported(child, ['bar-style']);
       if (child.localName === 'attributes') attributes(child, state, cursor, measure.contextChanges, measure.sourceNoteCount > 0);
       if (['backup', 'forward'].includes(child.localName)) {

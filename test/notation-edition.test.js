@@ -25,7 +25,7 @@ test('enabled public pilot follows the exact complete notation version served by
 test('one complete notation representation binds all exact public dependencies and preserves the PNG declarations',async()=>{
   const result=await validateNotationFiles(piece,{root});
   assert.equal(result.version,piece.notation.version);assert.equal(descriptor.editionId,PILOT_EDITION);
-  assert.equal(catalog.filter(p=>p.notation).length,1);assert.equal(index.measures.length,34);
+  assert.equal(catalog.filter(p=>p.notation).length,2);assert.equal(index.measures.length,34);
   assert.deepEqual(descriptor.cards[0],{cardId:'m000034',measureId:'m000034',previewMeasureId:null});
   assert.deepEqual(descriptor.cards.at(-1),{cardId:'m000001',measureId:'m000001',previewMeasureId:'m000002'});
   assert.deepEqual(index.measures.at(-1).notes.map(n=>n.sourceNoteOrdinal),[1,2,3,6]);

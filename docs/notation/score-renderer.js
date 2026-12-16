@@ -44,6 +44,7 @@ function workingCopy(score, card, overrides) {
     if (!technical) { technical = document.createElement('technical'); notations.append(technical); }
     const finger = document.createElement('fingering');
     finger.textContent = `${value.hand === (entry.staff === 1 ? 'R' : 'L') ? '' : value.hand}${value.finger}`;
+    if (value.parenthesized) finger.textContent = `(${finger.textContent})`;
     technical.append(finger);
   }
   // The projection materializes context for standalone use. Verovio prints

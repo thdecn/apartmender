@@ -1,0 +1,12 @@
+{
+  "slug": "chopin-op28-no4-prelude",
+  "title": "Prelude in E minor, Op. 28 No. 4",
+  "composer": "Frédéric Chopin",
+  "source": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=468",
+  "engraver": "Magnus Lewis-Smith, after Peters (1879)",
+  "license": "Public Domain",
+  "sourcePackage": "artmended/chopin-op28-no4-prelude",
+  "editionId": "sha256:d8b5378d4e092a031a837af9f1199c283d8ee2d7223898bf0618192df43a8b9f",
+  "manifestSha256": "769ac0c97a1973e91cdfe9624c8731365ffbcc5d143bd542ef639c67757c1752",
+  "preparation": "Single-staff hand study; source-spelled pitches and rhythms verified against native LilyPond events. Right-hand cross-staff chords share the melody staff. Parenthesized suggestions come from the retained card edition. Hands together uses the original engraved cards."
+}
