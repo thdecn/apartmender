@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
     const bytes = new Uint8Array(await (await fetch(`${base}/score.musicxml`)).arrayBuffer());
     const inventory = await (await fetch(`${base}/review-inventory.json`)).json();
     window.score = await indexScore(bytes, { slug: inventory.slug, editionId: inventory.editionId, inventory });
-    window.project = id => projectMeasureCard(score, id);
+    window.project = (id, hands) => projectMeasureCard(score, id, hands);
     window.selected = [];
     window.renderer = createScoreRenderer(document.querySelector('#score'), { onSelect: id => selected.push(id) });
     window.render = (id = 'm000034', options = {}) => renderer.render({ score, card: project(id), ...options });
@@ -270,4 +270,46 @@ test('original fingerings, cross-staff chord heads and tie/grace preview identit
   });
   expect(result.heads).toEqual(['m000001-n000001','m000001-n000002','m000002-n000002','m000002-n000003','m000002-n000004']);
   expect(result.labels).toEqual(['3','3']);expect(result.outcome).toBe('rendered');expect(result.edited).toEqual(['R4']);
+});
+
+test('both Bach hands engrave on one staff with source timing, clefs and next-bar note targets', async ({page}) => {
+  test.setTimeout(120000);
+  const errors = await page.evaluate(async () => {
+    const errors = [];
+    const source = score.createDocument();
+    const sourceBars = [...source.querySelectorAll('part > measure')];
+    for (const [i, measure] of score.index.measures.entries()) {
+      for (const [hands, staff] of [['left','2'], ['right','1']]) {
+        const card = project(measure.measureId, hands);
+        const first = card.document.querySelector('part > measure');
+        const original = sourceBars[i];
+        const focused = [...original.querySelectorAll(':scope > note')].filter(note => note.querySelector('staff').textContent === staff);
+        const notes = [...first.querySelectorAll(':scope > note')];
+        // Staff renumbering is the sole allowed change to the focused source notes.
+        const match = focused.length === notes.length && focused.every((note, j) => {
+          const clone = note.cloneNode(true);
+          clone.querySelector('staff').textContent = '1';
+          return clone.isEqualNode(notes[j]);
+        });
+        const clefs = [...first.querySelectorAll('clef')].map(clef => [clef.getAttribute('number'),clef.querySelector('sign').textContent]);
+        const expectedClefs = [['1',measure.contextAtStart.clefs[staff].sign],
+          ...measure.contextChanges.filter(change => change.kind === 'clef' && change.staff === Number(staff)
+            && change.onset.numerator > 0).map(change => ['1',change.value.sign])];
+        const next = score.index.measures[i+1];
+        const preview = (next?.notes ?? []).filter(note => note.staff === Number(staff) && !note.tieStop && note.onset.numerator === 0);
+        const expected = [...focused.filter(note => note.querySelector('pitch')).map(note => note.id), ...preview.map(note => note.noteId)];
+        const result = await renderer.render({score, card});
+        const svg = document.querySelector('.score-viewport svg');
+        const hits = [...(svg?.querySelectorAll('[data-note-id]') ?? [])].map(hit => hit.dataset.noteId);
+        const staffCounts = [...(svg?.querySelectorAll('g.measure') ?? [])].map(bar => bar.querySelectorAll('g.staff').length);
+        if (!match || JSON.stringify(clefs) !== JSON.stringify(expectedClefs) || result.outcome !== 'rendered'
+          || card.previewMeasureId !== (next?.measureId ?? null) || JSON.stringify(hits) !== JSON.stringify(expected)
+          || staffCounts.length !== (next ? 2 : 1) || staffCounts.some(count => count !== 1)) {
+          errors.push({bar:i+1,hands,match,clefs,expectedClefs,outcome:result.outcome,message:result.error?.message,staffCounts,hits,expected});
+        }
+      }
+    }
+    return errors;
+  });
+  expect(errors).toEqual([]);
 });

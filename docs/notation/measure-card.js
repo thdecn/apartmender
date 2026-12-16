@@ -1,5 +1,8 @@
 // Musical projection only. Consume a validated indexScore() result, never edited XML.
 const check = (value, message) => { if (!value) throw Error(`Measure card: ${message}`); };
+const sourceStaves = Object.freeze({ together: null, left: 2, right: 1 });
+export const supportedHands = Object.freeze(Object.keys(sourceStaves));
+
 const direct = (node, name) => [...node.children].filter(child => child.localName === name);
 const childText = (node, name) => direct(node, name)[0]?.textContent.trim();
 const append = (parent, name, value, attributes = {}) => {
@@ -51,10 +54,8 @@ function completeCurrent(measure, entry) {
 function previewSelection(entry) {
   const attacks = entry.notes.filter(note => !note.grace && !note.tieStop && note.onset.numerator === 0);
   const mainIds = new Set(attacks.map(note => note.noteId));
-  const notes = entry.notes.filter(note => mainIds.has(note.noteId)
+  return entry.notes.filter(note => mainIds.has(note.noteId)
     || (note.grace && mainIds.has(note.graceMainNoteId)));
-  return { notes, byHand: { R: notes.filter(note => note.staff === 1).map(note => note.noteId),
-    L: notes.filter(note => note.staff === 2).map(note => note.noteId) } };
 }
 
 function trimSpans(note) {
@@ -106,11 +107,11 @@ function previewMeasure(source, entry, selected) {
   contextAttributes(measure, entry.contextAtStart);
   const sourceNotes = new Map(direct(source, 'note').map(note => [note.getAttribute('id'), note]));
   const voices = new Map();
-  for (const note of selected.notes) {
+  for (const note of selected) {
     if (!voices.has(note.voice)) voices.set(note.voice, []);
     voices.get(note.voice).push(note);
   }
-  const usedStaves = new Set(selected.notes.map(note => note.staff));
+  const usedStaves = new Set(selected.map(note => note.staff));
   const extent = ticks(entry.duration, entry.contextAtStart.divisions);
   let layer = 0;
   const startLayer = () => {
@@ -171,7 +172,27 @@ function boundaryTies(current, preview) {
   });
 }
 
-export function projectMeasureCard(score, measureId) {
+// The Bach edition encodes one complete voice per hand on consecutive staves.
+// Keep its source notes (including rests and chord members) and timed clefs.
+function retainStaff(measure, staff) {
+  for (const layer of direct(measure, 'backup')) layer.remove();
+  for (const event of [...direct(measure, 'note'), ...direct(measure, 'forward')]) {
+    const sourceStaff = direct(event, 'staff')[0];
+    if (Number(sourceStaff?.textContent ?? 1) !== staff) event.remove();
+    else if (sourceStaff) sourceStaff.textContent = '1';
+  }
+  for (const attrs of direct(measure, 'attributes')) {
+    for (const count of direct(attrs, 'staves')) count.textContent = '1';
+    for (const clef of direct(attrs, 'clef')) {
+      if (Number(clef.getAttribute('number') ?? 1) === staff) clef.setAttribute('number', '1');
+      else clef.remove();
+    }
+    if (!attrs.children.length) attrs.remove();
+  }
+}
+
+export function projectMeasureCard(score, measureId, hands = 'together') {
+  check(supportedHands.includes(hands), 'unknown hand choice');
   const { index } = score;
   check(index?.indexVersion === 1 && typeof score.createDocument === 'function', 'validated score required');
   const position = index.measures.findIndex(measure => measure.measureId === measureId);
@@ -184,14 +205,27 @@ export function projectMeasureCard(score, measureId) {
   check(measures.length === index.measures.length
     && measures.every((measure, i) => measure.getAttribute('id') === index.measures[i].measureId), 'source occurrence mismatch');
   const sourceCurrent = measures[position], sourceNext = next && measures[position + 1];
-  const selected = next ? previewSelection(next) : { notes: [], byHand: { R: [], L: [] } };
+  const selected = next ? previewSelection(next) : [];
   const preview = next ? previewMeasure(sourceNext, next, selected) : null;
   for (const measure of measures) if (measure !== sourceCurrent) measure.remove();
   completeCurrent(sourceCurrent, current);
   if (preview) parts[0].append(preview);
-  const byHand = Object.freeze({ R: Object.freeze(selected.byHand.R), L: Object.freeze(selected.byHand.L) });
+  const sourceStaff = sourceStaves[hands];
+  if (sourceStaff) {
+    retainStaff(sourceCurrent, sourceStaff);
+    if (preview) retainStaff(preview, sourceStaff);
+  }
+  const visible = note => !sourceStaff || note.staff === sourceStaff;
+  const currentNoteIds = current.notes.filter(visible).map(note => note.noteId);
+  const previewNotes = selected.filter(visible);
+  const previewNoteIds = previewNotes.map(note => note.noteId);
+  const visibleIds = new Set([...currentNoteIds, ...previewNoteIds]);
+  const ties = Object.fromEntries(Object.entries(boundaryTies(current, next))
+    .map(([edge, ids]) => [edge, Object.freeze(ids.filter(id => visibleIds.has(id)))]));
+  const previewIdsFor = staff => Object.freeze(previewNotes.filter(note => note.staff === staff).map(note => note.noteId));
+  const byHand = Object.freeze({ R: previewIdsFor(sourceStaves.right), L: previewIdsFor(sourceStaves.left) });
   return Object.freeze({ document: doc, slug: index.slug, editionId: index.editionId, projectionVersion: 1,
-    currentMeasureId: current.measureId, previewMeasureId: next?.measureId ?? null,
-    currentNoteIds: Object.freeze(current.notes.map(note => note.noteId)), previewNoteIds: Object.freeze(selected.notes.map(note => note.noteId)),
-    previewByHand: byHand, boundaryTies: boundaryTies(current, next) });
+    sourceStaff, currentMeasureId: current.measureId, previewMeasureId: next?.measureId ?? null,
+    currentNoteIds: Object.freeze(currentNoteIds), previewNoteIds: Object.freeze(previewNoteIds),
+    previewByHand: byHand, boundaryTies: Object.freeze(ties) });
 }

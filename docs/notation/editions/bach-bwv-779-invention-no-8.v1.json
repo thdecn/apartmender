@@ -17,6 +17,11 @@
     "assetsManifestUrl": "vendor/verovio/manifest.json",
     "assetsManifestSha256": "4dee62d52fcefe3132feb919a299d0c4f9ab734b5179fef98bb19c56347bf1b3"
   },
+  "supportedHands": [
+    "together",
+    "left",
+    "right"
+  ],
   "indexVersion": 1,
   "projectionVersion": 1,
   "preview": "downbeat-attacks",
@@ -218,15 +223,15 @@
     },
     {
       "url": "notation/measure-card.js",
-      "sha256": "349dce07022a53b8075047349934d9692788c046f3eaff32cb7c2068e257e585"
+      "sha256": "60d8ce2ecd66cf7fb8b2f5c9ce3dc4fc38a7ba9aecf01e9d56869525268349d0"
     },
     {
       "url": "notation/score-renderer.js",
-      "sha256": "20a4397573d1b5b244885e67d50769ae5476dc13e4f8f6b821d988edf313acc2"
+      "sha256": "5b4d3bff8597380fefe5c45949f9d87e69ed6a79b2c7c09563688f15eb24abc9"
     },
     {
       "url": "notation/score-preview.js",
-      "sha256": "c24e491bfa33ee0c9bfd4d0194ed6abed8a55685918d624669be33d0a8fcfbd7"
+      "sha256": "aebb8b2b611efb15ac1b15628f7603a775cc84e49b6b78cc11d02fc6a7ff81ca"
     },
     {
       "url": "notation/score-renderer.css",
@@ -234,7 +239,7 @@
     },
     {
       "url": "notation/edition-descriptor.js",
-      "sha256": "7cf16a4c8f7682df295c32dc4fb829e1610f5330f706a0f6728782792b032789"
+      "sha256": "baaf0feb240e41e29ddfcd2f35542067c1247a9ea9155d086336db74903e91d7"
     }
   ],
   "provenance": {

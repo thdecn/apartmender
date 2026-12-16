@@ -10,6 +10,10 @@ const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 export const publicAssetPath = value => typeof value === 'string' && /^[a-zA-Z0-9_-][a-zA-Z0-9_./-]*$/.test(value)
   && value.split('/').every(part => part && part !== '.' && part !== '..');
 
+export function verifyProjectorHands(descriptor, projectorHands = ['together']) {
+  check(JSON.stringify(descriptor.supportedHands) === JSON.stringify(projectorHands), 'unsupported Bach hand choices');
+}
+
 export function verifyNotationDescriptor(piece, descriptor, index, rendererManifest) {
   const d = descriptor;
   check(piece.id === PILOT_SLUG && piece.notation?.editionId === PILOT_EDITION

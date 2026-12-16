@@ -7,7 +7,7 @@ function writtenBar(label, cardId) {
   return { number, cardId };
 }
 
-function passageEdition(version, bars) {
+function passageEdition(version, bars, supportedHands = ['together']) {
   bars.sort((a, b) => a.number - b.number);
   if (!bars.length || bars.some((bar, i) => bar.number === bars[i - 1]?.number)) {
     throw Error('Expected a nonempty set of unique written bars');
@@ -16,7 +16,7 @@ function passageEdition(version, bars) {
     version,
     bars,
     wholePiece: { firstBar: bars[0].number, lastBar: bars.at(-1).number },
-    supportedHands: ['together'],
+    supportedHands,
   };
 }
 
@@ -41,7 +41,7 @@ export function scorePassageEdition(piece, descriptor, index) {
     return bar;
   });
   if (labels.size) throw Error('Missing practice card for a written bar');
-  return passageEdition(piece.notation.version, bars);
+  return passageEdition(piece.notation.version, bars, descriptor.supportedHands?.slice());
 }
 
 export function cardsForPassage(edition, { firstBar, lastBar } = edition.wholePiece) {

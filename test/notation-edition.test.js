@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
-import { validateNotationFiles, digest } from '../tools/notation-edition.mjs';
+import { validateNotationFiles, verifyNotationCandidate, digest } from '../tools/notation-edition.mjs';
 import { validateCatalogFiles } from '../tools/validate-catalog.mjs';
-import { verifyNotationDescriptor, PILOT_SLUG, PILOT_EDITION } from '../docs/notation/edition-descriptor.js';
+import { verifyNotationDescriptor, verifyProjectorHands, PILOT_SLUG, PILOT_EDITION } from '../docs/notation/edition-descriptor.js';
 import { generalPracticePieces } from '../docs/piece-catalog.js';
 import { buildAssignmentHome } from '../docs/login/practice/student-home.js';
+import { supportedHands } from '../docs/notation/measure-card.js';
 import { publicScorePilot } from '../docs/notation/public-score-pilot.js';
 
 const root=fileURLToPath(new URL('../docs/',import.meta.url));
@@ -46,6 +47,33 @@ for(const path of [descriptor.score.url,descriptor.manifest.url,descriptor.prove
   });
 }
 
+for (const [module, earlierSource] of [
+  ['measure-card.js','export const supportedHands = ["together"];'],
+  ['score-preview.js',`export function compactPreview(svg) {
+    if (svg.querySelectorAll('g.measure:last-child g.staff > path').length !== 10)
+      throw Error('Preview requires two five-line staves');
+  }`],
+  ['score-renderer.js',`import {compactPreview} from './score-preview.js';
+    export const trimCard = svg => compactPreview(svg);`],
+]) test(`a consistently hashed incompatible ${module} cannot advertise single-hand rendering`,async()=>{
+  const candidate=structuredClone(descriptor);
+  const asset=candidate.assets.find(asset=>asset.url==='notation/'+module);
+  const moduleBytes=Buffer.from(earlierSource);
+  asset.sha256=digest(moduleBytes);
+  const bytes=Buffer.from(JSON.stringify(candidate)), sha256=digest(bytes);
+  const pointer=piece.notation.descriptor;
+  const candidatePiece={...piece,notation:{...piece.notation,descriptor:{...pointer,sha256},version:'sha256:'+sha256}};
+  const options={root,readBytes:async path=>{
+    if(path===pointer.url)return bytes;
+    if(path===asset.url)return moduleBytes;
+    return readBytes(path);
+  }};
+  // The unreviewed candidate is internally consistent, but publication uses an
+  // independent pin that generating new descriptors and module hashes cannot move.
+  assert.equal((await verifyNotationCandidate(candidatePiece,options)).version,candidatePiece.notation.version);
+  await assert.rejects(validateNotationFiles(candidatePiece,options),/reviewed complete notation version/);
+});
+
 test('missing required assets fail validation',async()=>{
   await assert.rejects(validateNotationFiles(piece,{root,readBytes:async path=>{
     if(path==='vendor/verovio/verovio-module.mjs')throw Error('Missing runtime');return readBytes(path);
@@ -59,6 +87,7 @@ test('rehashed descriptor cannot invent extraction options, card identities or a
     d=>d.cards.reverse(),d=>d.assets.pop(),d=>d.assets[0].url=d.assets[1].url,
     d=>d.editionId='sha256:'+'f'.repeat(64),d=>d.renderer.version='7.0.0',
   ]){const changed=structuredClone(descriptor);mutate(changed);assert.throws(()=>verifyNotationDescriptor(piece,changed,index,runtime));}
+  assert.throws(()=>verifyProjectorHands({...descriptor,supportedHands:['right']},supportedHands),/hand choices/);
   const wrongIndex=structuredClone(index);wrongIndex.measures[0].notes.push(wrongIndex.measures[0].notes[0]);
   assert.throws(()=>verifyNotationDescriptor(piece,descriptor,wrongIndex,runtime),/pitched-note identity/);
   const wrongRuntime=structuredClone(runtime);wrongRuntime.embeddedWasm.version='other';
