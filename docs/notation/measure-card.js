@@ -56,8 +56,8 @@ function previewSelection(entry) {
   const mainIds = new Set(attacks.map(note => note.noteId));
   const notes = entry.notes.filter(note => mainIds.has(note.noteId)
     || (note.grace && mainIds.has(note.graceMainNoteId)));
-  return { notes, byHand: { R: notes.filter(note => note.staff === 1).map(note => note.noteId),
-    L: notes.filter(note => note.staff === 2).map(note => note.noteId) } };
+  return { notes, byHand: { R: notes.filter(note => note.staff === sourceStaves.right).map(note => note.noteId),
+    L: notes.filter(note => note.staff === sourceStaves.left).map(note => note.noteId) } };
 }
 
 function trimSpans(note) {
