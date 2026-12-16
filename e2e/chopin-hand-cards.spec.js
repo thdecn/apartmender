@@ -26,6 +26,8 @@ test('both Chopin hands engrave all 26 written bars with the same note IDs as th
             const ids = [...container.querySelectorAll('[data-note-id]')].map(n=>n.dataset.noteId);
             if (JSON.stringify(ids) !== JSON.stringify(expected.map(n=>n.noteId))) throw Error('Wrong note targets at '+position);
             if (container.querySelectorAll('.score-viewport g.staff').length !== (next ? 2 : 1)) throw Error('Wrong staff count at '+position);
+            if (position === 21 && hand === 'right' && !container.querySelector('g.hairpin polyline')) throw Error('Missing diminuendo into bar 22');
+            if (position === 24 && !container.querySelector('g.slur path')) throw Error('Missing slur into the ending for ' + hand);
             if (position === 12) {
               const cue = card.document.querySelector('part > measure:last-child');
               const mark = hand === 'right' ? 'direction dynamics p' : 'direction pedal[type="start"]';

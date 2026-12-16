@@ -3,6 +3,7 @@ from collections import defaultdict
 from fractions import Fraction
 from hashlib import sha256
 from pathlib import Path
+from typing import NamedTuple
 import json
 import re
 import sys
@@ -38,6 +39,12 @@ def spelled_pitches(token):
     return result
 
 
+class Rhythm(NamedTuple):
+    length: Fraction
+    kind: int
+    dotted: bool
+
+
 def written_duration(kind, dotted):
     return Fraction(3, 2 * kind) if dotted else Fraction(1, kind)
 
@@ -70,7 +77,7 @@ def lanes(measure, anchors, staff):
             # Both grace notes in this edition are isolated acciaccaturas.
             grace = bool(re.search(r"\\acciaccatura\s*$", source[:entry["source_start"]]))
         onset = offsets[voice]
-        attacks[onset, not grace].append((pitches, length, kind, dotted))
+        attacks[onset, not grace].append((pitches, Rhythm(length, kind, dotted)))
         if not grace:
             offsets[voice] += length
     assert all(value == (Fraction(1, 4) if measure["number"] == 0 else 1) for value in offsets.values())
@@ -87,9 +94,10 @@ def emit_hand(measure, groups, written_bar, hand, suggestions):
     cautionary = {("R", 5, 71), ("R", 12, 67), ("R", 18, 74),
                   ("L", 24, 35), ("L", 24, 47)}
     for (onset, principal), voices in sorted(groups.items()):
-        length, kind, dotted = voices[0][1:]
-        assert all(v[1:] == (length, kind, dotted) for v in voices)
-        pitches = sorted(pitch for notes, *_ in voices for pitch in notes)
+        rhythm = voices[0][1]
+        assert all(other == rhythm for _, other in voices)
+        length, kind, dotted = rhythm
+        pitches = sorted(pitch for notes, _ in voices for pitch in notes)
         first = suggestions if onset == 0 and principal else {}
         if first:
             assert sorted(first) == [p[0] for p in pitches]

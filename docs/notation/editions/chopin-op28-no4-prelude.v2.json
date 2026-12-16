@@ -183,7 +183,7 @@
     },
     {
       "url": "notation/measure-card.js",
-      "sha256": "639fe823f7923f9709641ee5106c9dd1a15a9608d3ba6581c525dc036c54ffb2"
+      "sha256": "ff90d6696d755325e58fefbd4bd4d9ddbd2e17f06dc6c95ae31570353fb2a1a6"
     },
     {
       "url": "notation/score-renderer.js",

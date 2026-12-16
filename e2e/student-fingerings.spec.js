@@ -206,5 +206,16 @@ test.describe('Chopin hybrid practice', () => {
       expect(calls.filter(c=>c.name.includes('save')).at(-1).args.requested_slug).toBe(chopin);
     }
     expect(values.size).toBe(2);
+    await page.route('**/login/notation-pilot.js', async route => {
+      const response = await route.fetch();
+      await route.fulfill({response, body:(await response.text()).replace('student: true', 'student: false')});
+    });
+    const beforeRollback = calls.length;
+    await openChopin();
+    await expect(page.locator('#card-image')).toHaveAttribute('src', /chopin-op28-no4-prelude\/01-m25.png$/);
+    await expect(page.locator('.notation-pilot-notice')).toContainText('Practice shows hands-together images');
+    await expect(page.locator('.notation-pilot-notice')).toContainText('PNG cards cannot display saved fingerings');
+    expect(calls.slice(beforeRollback).filter(call => call.name.includes('fingering'))).toEqual([]);
+    expect(values.size).toBe(2);
   });
 });

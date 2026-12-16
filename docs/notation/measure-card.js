@@ -79,10 +79,22 @@ function validateGraceBeams(group) {
   }
 }
 
-function closePreviewSpans(notes) {
+const spanKey = mark => `${mark.localName}:${mark.getAttribute('number') ?? '1'}`;
+
+// Both note-attached slurs and written directions can end on the preview note.
+function openAtBarline(marks) {
+  const open = new Set();
+  for (const mark of marks) {
+    if (mark.getAttribute('type') === 'stop') open.delete(spanKey(mark));
+    else open.add(spanKey(mark));
+  }
+  return open;
+}
+
+function closePreviewSpans(notes, incomingSlurs) {
   const open = new Map(), tuplets = new Set();
   for (const [position, note] of notes.entries()) for (const mark of [...note.querySelectorAll('slur, tuplet')]) {
-    const key = `${mark.localName}:${mark.getAttribute('number') ?? '1'}`;
+    const key = spanKey(mark);
     const type = mark.getAttribute('type');
     if (type === 'start') {
       check(!open.has(key), 'overlapping notation span'); open.set(key, { mark, position });
@@ -90,7 +102,8 @@ function closePreviewSpans(notes) {
       if (mark.localName === 'tuplet') for (let i = open.get(key).position; i <= position; i++) tuplets.add(notes[i]);
       open.delete(key);
     }
-    else mark.remove(); // Incoming/outside or layout-only continuation.
+    else if (!(mark.localName === 'slur' && type === 'stop'
+      && incomingSlurs?.delete(key))) mark.remove();
   }
   for (const { mark } of open.values()) mark.remove();
   for (const note of notes) {
@@ -105,15 +118,16 @@ function closePreviewSpans(notes) {
 
 // The Chopin cards print directions at the written downbeat, including pedal
 // starts. Close an open line at the end of the cue, as in the retained excerpts.
-function writtenCueDirections(note) {
+function writtenCueDirections(note, incomingLines) {
   const starts = [], ends = [];
   for (let el = note.previousElementSibling; el?.localName === 'direction'; el = el.previousElementSibling) {
     if (Number(childText(el, 'offset') ?? 0) !== 0) continue;
     const direction = el.cloneNode(true);
     const span = direction.querySelector('pedal, wedge, bracket');
-    if (span?.getAttribute('type') === 'stop') continue;
+    const isStop = span?.getAttribute('type') === 'stop';
+    if (isStop && !incomingLines.has(spanKey(span))) continue;
     starts.unshift(direction);
-    if (span) {
+    if (span && !isStop) {
       const ending = direction.cloneNode(true);
       ending.querySelector('pedal, wedge, bracket').setAttribute('type', 'stop');
       ends.push(ending);
@@ -141,12 +155,19 @@ function previewMeasure(source, entry, selected, writtenDownbeat) {
   for (const [voice, notes] of voices) {
     startLayer();
     const emitted = [], graceGroup = [], directionEnds = [];
+    const current = source.previousElementSibling;
+    const incomingLines = writtenDownbeat && openAtBarline(direct(current, 'direction')
+      .filter(el => Number(childText(el, 'staff')) === notes[0].staff)
+      .flatMap(el => [...el.querySelectorAll('pedal, wedge, bracket')]));
+    const incomingSlurs = writtenDownbeat ? openAtBarline(direct(current, 'note')
+      .filter(el => childText(el, 'voice') === voice)
+      .flatMap(el => [...el.querySelectorAll('slur')])) : null;
     let previous = null, duration = 0;
     for (const value of notes) {
       const original = sourceNotes.get(value.noteId);
       check(original, 'missing preview source identity');
       if (writtenDownbeat && !value.chord) {
-        const {starts, ends} = writtenCueDirections(original);
+        const {starts, ends} = writtenCueDirections(original, incomingLines);
         measure.append(...starts);
         directionEnds.push(...ends);
       }
@@ -165,7 +186,7 @@ function previewMeasure(source, entry, selected, writtenDownbeat) {
     }
     measure.append(...directionEnds);
     validateGraceBeams(graceGroup.filter(node => !direct(node, 'chord').length));
-    closePreviewSpans(emitted);
+    closePreviewSpans(emitted, incomingSlurs);
     check(duration > 0 && duration <= extent, 'preview voice extent');
     if (duration < extent) {
       const forward = append(measure, 'forward', null);
