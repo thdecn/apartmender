@@ -7,7 +7,7 @@ export const PILOT_INDEX_SHA = '85f4e0bbdc778d67d316949b695dc0a3717d7d4d54c17a6c
 export const CHOPIN_SLUG = 'chopin-op28-no4-prelude';
 export const editions = Object.freeze({
   [PILOT_SLUG]: {editionId: PILOT_EDITION, manifestSha256: PILOT_INDEX_SHA, version: 1, preview: 'downbeat-attacks', measures: 34, notes: 598},
-  [CHOPIN_SLUG]: {editionId: 'sha256:1d7de21f86060dcb5a1f17b39c6519a3d2bbec4e318344ee05f3df68427f4717', manifestSha256: 'f1ddc57279fd7282475686d4ee1ba775ad704badb77443d7e351171bd3ca1211', version: 2, preview: 'written-downbeat', measures: 26, notes: 602},
+  [CHOPIN_SLUG]: {editionId: 'sha256:3af1fc784fee51a26f287622fad02290fb7e4ba76f495b9ccb6a8a2ff6ff80a8', manifestSha256: '1734fad395649d9f19f7e61162b4ce8a9de1bcf162b9e30546f191cbbdc742dc', version: 2, preview: 'written-downbeat', measures: 26, notes: 602},
 });
 export const NOTATION_ASSETS = Object.freeze(['notation/score-index.js','notation/measure-card.js','notation/score-renderer.js',
   'notation/score-preview.js','notation/score-renderer.css','notation/edition-descriptor.js']);

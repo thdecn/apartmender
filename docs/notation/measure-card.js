@@ -52,8 +52,8 @@ function completeCurrent(measure, entry) {
 }
 
 function previewSelection(entry, includeContinuations) {
-  const attacks = entry.notes.filter(note => !note.grace && (includeContinuations || !note.tieStop) && note.onset.numerator === 0);
-  const mainIds = new Set(attacks.map(note => note.noteId));
+  const downbeatNotes = entry.notes.filter(note => !note.grace && (includeContinuations || !note.tieStop) && note.onset.numerator === 0);
+  const mainIds = new Set(downbeatNotes.map(note => note.noteId));
   return entry.notes.filter(note => mainIds.has(note.noteId)
     || (note.grace && mainIds.has(note.graceMainNoteId)));
 }
@@ -103,7 +103,26 @@ function closePreviewSpans(notes) {
   }
 }
 
-function previewMeasure(source, entry, selected) {
+// The Chopin cards print directions at the written downbeat, including pedal
+// starts. Close an open line at the end of the cue, as in the retained excerpts.
+function writtenCueDirections(note) {
+  const starts = [], ends = [];
+  for (let el = note.previousElementSibling; el?.localName === 'direction'; el = el.previousElementSibling) {
+    if (Number(childText(el, 'offset') ?? 0) !== 0) continue;
+    const direction = el.cloneNode(true);
+    const span = direction.querySelector('pedal, wedge, bracket');
+    if (span?.getAttribute('type') === 'stop') continue;
+    starts.unshift(direction);
+    if (span) {
+      const ending = direction.cloneNode(true);
+      ending.querySelector('pedal, wedge, bracket').setAttribute('type', 'stop');
+      ends.push(ending);
+    }
+  }
+  return {starts, ends};
+}
+
+function previewMeasure(source, entry, selected, writtenDownbeat) {
   const measure = source.cloneNode(false);
   measure.removeAttribute('width');
   contextAttributes(measure, entry.contextAtStart);
@@ -121,11 +140,16 @@ function previewMeasure(source, entry, selected) {
   };
   for (const [voice, notes] of voices) {
     startLayer();
-    const emitted = [], graceGroup = [];
+    const emitted = [], graceGroup = [], directionEnds = [];
     let previous = null, duration = 0;
     for (const value of notes) {
       const original = sourceNotes.get(value.noteId);
       check(original, 'missing preview source identity');
+      if (writtenDownbeat && !value.chord) {
+        const {starts, ends} = writtenCueDirections(original);
+        measure.append(...starts);
+        directionEnds.push(...ends);
+      }
       const note = original.cloneNode(true);
       trimSpans(note);
       // Filtering a tied chord head may leave a newly attacked member as the new head.
@@ -139,6 +163,7 @@ function previewMeasure(source, entry, selected) {
       }
       measure.append(note); emitted.push(note); previous = value;
     }
+    measure.append(...directionEnds);
     validateGraceBeams(graceGroup.filter(node => !direct(node, 'chord').length));
     closePreviewSpans(emitted);
     check(duration > 0 && duration <= extent, 'preview voice extent');
@@ -209,7 +234,7 @@ export function projectMeasureCard(score, measureId, hands = 'together', project
     && measures.every((measure, i) => measure.getAttribute('id') === index.measures[i].measureId), 'source occurrence mismatch');
   const sourceCurrent = measures[position], sourceNext = next && measures[position + 1];
   const selected = next ? previewSelection(next, projectionVersion === 2) : [];
-  const preview = next ? previewMeasure(sourceNext, next, selected) : null;
+  const preview = next ? previewMeasure(sourceNext, next, selected, projectionVersion === 2) : null;
   for (const measure of measures) if (measure !== sourceCurrent) measure.remove();
   completeCurrent(sourceCurrent, current);
   if (preview) parts[0].append(preview);

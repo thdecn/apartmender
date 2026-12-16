@@ -38,6 +38,10 @@ def spelled_pitches(token):
     return result
 
 
+def written_duration(kind, dotted):
+    return Fraction(3, 2 * kind) if dotted else Fraction(1, kind)
+
+
 def lanes(measure, anchors, staff):
     # The native event inventory supplies sounding durations (including tuplets)
     # and independently checks the spelling extracted from each LilyPond token.
@@ -54,7 +58,7 @@ def lanes(measure, anchors, staff):
         durations[voice] = value
         kind = int(value.rstrip("."))
         dotted = value.endswith(".")
-        written = Fraction(3, 2 * kind) if dotted else Fraction(1, kind)
+        written = written_duration(kind, dotted)
         pitches = spelled_pitches(entry["token"]) if entry["pitched"] else []
         grace = False
         length = written
@@ -122,7 +126,7 @@ def emit_hand(measure, groups, written_bar, hand, suggestions):
                     child(note, "accidental", {-2: "flat-flat", -1: "flat", 0: "natural",
                                                1: "sharp", 2: "double-sharp"}[alter])
                 accidentals[step, octave] = alter
-            nominal = Fraction(3 if dotted else 1, (2 if dotted else 1) * kind)
+            nominal = written_duration(kind, dotted)
             if nominal != length:
                 ratio = nominal / length
                 mod = child(note, "time-modification")
@@ -201,12 +205,19 @@ def expression(root, native):
                     key = (bar, i)
                     for tag, value in [("words", words.get(key)), ("dynamics", dynamics.get(key))]:
                         if value:
-                            mark_direction(measure, note, tag, value, staff, offset=24 if value == "stretto" else 0)
+                            mark_direction(measure, note, tag, value, staff)
                     for wedge in wedges.get(key, []):
                         offset = {(9, 2): 18, (16, 2): 12}.get(key, 0) if wedge == "stop" else 0
                         mark_direction(measure, note, "wedge", wedge, staff, offset)
                     if key in ((8, 1), (12, 2)):
                         child(child(notations(note), "articulations"), "accent")
+                # Clip the source text spanner at each barline for isolated cards.
+                # The native spacer voice starts at 16 + 1/4 and ends at 18 + 1/2.
+                if 16 <= bar <= 18:
+                    start = heads[2] if bar == 16 else heads[0]
+                    stop = heads[5] if bar == 18 else measure.find("backup")
+                    mark_direction(measure, start, "bracket", "start", staff)
+                    mark_direction(measure, stop, "bracket", "stop", staff)
             else:
                 anchors = [a for a in native["events"] if a["staff"] == name and a["measure"] == bar]
                 pitched = [n for n in heads if n.find("pitch") is not None]
@@ -226,12 +237,14 @@ def notations(note):
 
 
 def mark_direction(measure, note, tag, value, staff, offset=0):
-    direction = ET.Element("direction", placement="above" if value in ("Largo", "stretto") else "below")
+    direction = ET.Element("direction", placement="above" if tag == "bracket" or value in ("Largo", "stretto") else "below")
     kind = child(direction, "direction-type")
     if tag == "words":
         child(kind, tag, value)
     elif tag == "dynamics":
         child(child(kind, tag), value)
+    elif tag == "bracket":
+        child(kind, tag, type=value, **{"line-type": "dashed", "line-end": "none"})
     else:
         child(kind, tag, type=value, **({"line": "yes", "sign": "no"} if tag == "pedal" else {}))
     if offset:

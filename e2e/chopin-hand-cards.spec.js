@@ -26,6 +26,11 @@ test('both Chopin hands engrave all 26 written bars with the same note IDs as th
             const ids = [...container.querySelectorAll('[data-note-id]')].map(n=>n.dataset.noteId);
             if (JSON.stringify(ids) !== JSON.stringify(expected.map(n=>n.noteId))) throw Error('Wrong note targets at '+position);
             if (container.querySelectorAll('.score-viewport g.staff').length !== (next ? 2 : 1)) throw Error('Wrong staff count at '+position);
+            if (position === 12) {
+              const cue = card.document.querySelector('part > measure:last-child');
+              const mark = hand === 'right' ? 'direction dynamics p' : 'direction pedal[type="start"]';
+              if (!cue.querySelector(mark)) throw Error('Missing bar 13 preview direction for ' + hand);
+            }
             if (position === 16 && hand === 'right') {
               const glyphs = container.querySelectorAll('g.measure g.accid use');
               if (glyphs.length < 2) throw Error('Missing sharp or double-sharp in bar 16');

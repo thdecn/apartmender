@@ -6,7 +6,7 @@
   "engraver": "Magnus Lewis-Smith, after Peters (1879)",
   "license": "Public Domain",
   "sourcePackage": "artmended/chopin-op28-no4-prelude",
-  "editionId": "sha256:1d7de21f86060dcb5a1f17b39c6519a3d2bbec4e318344ee05f3df68427f4717",
-  "manifestSha256": "f1ddc57279fd7282475686d4ee1ba775ad704badb77443d7e351171bd3ca1211",
+  "editionId": "sha256:3af1fc784fee51a26f287622fad02290fb7e4ba76f495b9ccb6a8a2ff6ff80a8",
+  "manifestSha256": "1734fad395649d9f19f7e61162b4ce8a9de1bcf162b9e30546f191cbbdc742dc",
   "preparation": "Single-staff hand study; source-spelled pitches and rhythms verified against native LilyPond events. Right-hand cross-staff chords share the melody staff. Parenthesized suggestions come from the retained card edition. Hands together uses the original engraved cards."
 }
