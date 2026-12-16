@@ -75,5 +75,6 @@ export function createFingeringCard({ browserData, loadEdition = loadNotationEdi
     }
     if (!stale()) reload.disabled = false;
   }
-  return { supports: piece => notationPilot.student && piece.id === 'bach-bwv-779-invention-no-8', show, clear:() => reset(true) };
+  return { supports: piece => notationPilot.student && (piece.id === 'bach-bwv-779-invention-no-8'
+    || (piece.id === 'chopin-op28-no4-prelude' && ['left','right'].includes(piece.hands))), show, clear:() => reset(true) };
 }

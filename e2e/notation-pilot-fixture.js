@@ -21,7 +21,7 @@ export async function pilotFixture(context){
   });
   await context.route('**/pilot-rpc/*',async route=>{
     const name=route.request().url().split('/').at(-1),args=route.request().postDataJSON();
-    if(name==='student_warm_up_v1')return route.fulfill({json:{enabled:false}});
+    if(name==='student_warm_up_v1' || name==='student_ear_training_v1')return route.fulfill({json:{enabled:false}});
     state.calls.push({name,args});
     const isTeacher=name.startsWith('teacher_');
     if(isTeacher&&(!state.teacherAllowed||args.target_student_id!==studentId))return route.fulfill({status:403,json:{code:'42501'}});

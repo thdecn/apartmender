@@ -599,10 +599,10 @@
     "notation": {
       "editionId": "sha256:2d9973db07428c5390ea4f8c2c1518f29834022db5d788682f37d8fcf3765b49",
       "manifestSha256": "85f4e0bbdc778d67d316949b695dc0a3717d7d4d54c17a6ca9d09ce54ff6a057",
-      "version": "sha256:2cd4dccd717dd2680c2a2baf5fb4af38b664e312488db3e0c7be08ce683fbbe5",
+      "version": "sha256:618e37c2634640d5efaba66ffce09ebb5ae658ca5d942e90ea1bf4cb5ae35a1f",
       "descriptor": {
         "url": "notation/editions/bach-bwv-779-invention-no-8.v1.json",
-        "sha256": "2cd4dccd717dd2680c2a2baf5fb4af38b664e312488db3e0c7be08ce683fbbe5"
+        "sha256": "618e37c2634640d5efaba66ffce09ebb5ae658ca5d942e90ea1bf4cb5ae35a1f"
       }
     }
   },
@@ -1005,6 +1005,15 @@
         "sha256": "4f7c2a26a56803e577eeec9e71605956292d30db102e068ccf45a846af519038"
       }
     ],
-    "version": "sha256:480e8cfb0813e187527fe4faa61e0cc3062c5d1427c797fe19e3a18ca0067e4b"
+    "version": "sha256:480e8cfb0813e187527fe4faa61e0cc3062c5d1427c797fe19e3a18ca0067e4b",
+    "notation": {
+      "editionId": "sha256:3af1fc784fee51a26f287622fad02290fb7e4ba76f495b9ccb6a8a2ff6ff80a8",
+      "manifestSha256": "1734fad395649d9f19f7e61162b4ce8a9de1bcf162b9e30546f191cbbdc742dc",
+      "version": "sha256:41a353a35d56fe603133c4b8ced0e733eb8c8d2e426f0fcbc43f4b5c3955ac16",
+      "descriptor": {
+        "url": "notation/editions/chopin-op28-no4-prelude.v2.json",
+        "sha256": "41a353a35d56fe603133c4b8ced0e733eb8c8d2e426f0fcbc43f4b5c3955ac16"
+      }
+    }
   }
 ]

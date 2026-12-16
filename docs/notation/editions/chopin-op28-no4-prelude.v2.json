@@ -1,0 +1,209 @@
+{
+  "descriptorVersion": 2,
+  "slug": "chopin-op28-no4-prelude",
+  "title": "Chopin Prelude in E minor, Op. 28 No. 4",
+  "editionId": "sha256:3af1fc784fee51a26f287622fad02290fb7e4ba76f495b9ccb6a8a2ff6ff80a8",
+  "score": {
+    "url": "scores/chopin-op28-no4-prelude/score.musicxml",
+    "sha256": "3af1fc784fee51a26f287622fad02290fb7e4ba76f495b9ccb6a8a2ff6ff80a8"
+  },
+  "manifest": {
+    "url": "scores/chopin-op28-no4-prelude/score-index.json",
+    "sha256": "1734fad395649d9f19f7e61162b4ce8a9de1bcf162b9e30546f191cbbdc742dc"
+  },
+  "renderer": {
+    "name": "verovio",
+    "version": "6.3.0",
+    "assetsManifestUrl": "vendor/verovio/manifest.json",
+    "assetsManifestSha256": "4dee62d52fcefe3132feb919a299d0c4f9ab734b5179fef98bb19c56347bf1b3"
+  },
+  "supportedHands": [
+    "together",
+    "left",
+    "right"
+  ],
+  "indexVersion": 1,
+  "projectionVersion": 2,
+  "preview": "written-downbeat",
+  "engraving": {
+    "pageWidth": 1450,
+    "pageHeight": 650,
+    "scale": 50,
+    "font": "Leipzig",
+    "spacingStaff": 12,
+    "spacingBraceGroup": 12,
+    "spacingLinear": 0.15,
+    "spacingNonLinear": 0.8,
+    "breaks": "encoded",
+    "adjustPageHeight": true,
+    "condense": "none",
+    "minLastJustification": 0,
+    "header": "none",
+    "footer": "none",
+    "svgViewBox": true,
+    "svgHtml5": false,
+    "mnumInterval": 0
+  },
+  "cards": [
+    {
+      "cardId": "m000026",
+      "measureId": "m000026",
+      "previewMeasureId": null
+    },
+    {
+      "cardId": "m000025",
+      "measureId": "m000025",
+      "previewMeasureId": "m000026"
+    },
+    {
+      "cardId": "m000024",
+      "measureId": "m000024",
+      "previewMeasureId": "m000025"
+    },
+    {
+      "cardId": "m000023",
+      "measureId": "m000023",
+      "previewMeasureId": "m000024"
+    },
+    {
+      "cardId": "m000022",
+      "measureId": "m000022",
+      "previewMeasureId": "m000023"
+    },
+    {
+      "cardId": "m000021",
+      "measureId": "m000021",
+      "previewMeasureId": "m000022"
+    },
+    {
+      "cardId": "m000020",
+      "measureId": "m000020",
+      "previewMeasureId": "m000021"
+    },
+    {
+      "cardId": "m000019",
+      "measureId": "m000019",
+      "previewMeasureId": "m000020"
+    },
+    {
+      "cardId": "m000018",
+      "measureId": "m000018",
+      "previewMeasureId": "m000019"
+    },
+    {
+      "cardId": "m000017",
+      "measureId": "m000017",
+      "previewMeasureId": "m000018"
+    },
+    {
+      "cardId": "m000016",
+      "measureId": "m000016",
+      "previewMeasureId": "m000017"
+    },
+    {
+      "cardId": "m000015",
+      "measureId": "m000015",
+      "previewMeasureId": "m000016"
+    },
+    {
+      "cardId": "m000014",
+      "measureId": "m000014",
+      "previewMeasureId": "m000015"
+    },
+    {
+      "cardId": "m000013",
+      "measureId": "m000013",
+      "previewMeasureId": "m000014"
+    },
+    {
+      "cardId": "m000012",
+      "measureId": "m000012",
+      "previewMeasureId": "m000013"
+    },
+    {
+      "cardId": "m000011",
+      "measureId": "m000011",
+      "previewMeasureId": "m000012"
+    },
+    {
+      "cardId": "m000010",
+      "measureId": "m000010",
+      "previewMeasureId": "m000011"
+    },
+    {
+      "cardId": "m000009",
+      "measureId": "m000009",
+      "previewMeasureId": "m000010"
+    },
+    {
+      "cardId": "m000008",
+      "measureId": "m000008",
+      "previewMeasureId": "m000009"
+    },
+    {
+      "cardId": "m000007",
+      "measureId": "m000007",
+      "previewMeasureId": "m000008"
+    },
+    {
+      "cardId": "m000006",
+      "measureId": "m000006",
+      "previewMeasureId": "m000007"
+    },
+    {
+      "cardId": "m000005",
+      "measureId": "m000005",
+      "previewMeasureId": "m000006"
+    },
+    {
+      "cardId": "m000004",
+      "measureId": "m000004",
+      "previewMeasureId": "m000005"
+    },
+    {
+      "cardId": "m000003",
+      "measureId": "m000003",
+      "previewMeasureId": "m000004"
+    },
+    {
+      "cardId": "m000002",
+      "measureId": "m000002",
+      "previewMeasureId": "m000003"
+    },
+    {
+      "cardId": "m000001",
+      "measureId": "m000001",
+      "previewMeasureId": "m000002"
+    }
+  ],
+  "assets": [
+    {
+      "url": "notation/score-index.js",
+      "sha256": "c78e010cd43adbcf681db36ccb3776e330d0caf3a1416aef818c7cf21c02026d"
+    },
+    {
+      "url": "notation/measure-card.js",
+      "sha256": "ff90d6696d755325e58fefbd4bd4d9ddbd2e17f06dc6c95ae31570353fb2a1a6"
+    },
+    {
+      "url": "notation/score-renderer.js",
+      "sha256": "94e4415dbfbd2f20d603a05abf7e88f817c5362fe7649dece090bbaf93aa8a0e"
+    },
+    {
+      "url": "notation/score-preview.js",
+      "sha256": "aebb8b2b611efb15ac1b15628f7603a775cc84e49b6b78cc11d02fc6a7ff81ca"
+    },
+    {
+      "url": "notation/score-renderer.css",
+      "sha256": "d06842ea1af894f6e45c832118444e445f2c7f672a64b0e4502794f7348f702a"
+    },
+    {
+      "url": "notation/edition-descriptor.js",
+      "sha256": "17cb0a4ac26eeaa090859cd0b028512c6e5f2e7c75352427d1b6ffce08262fd9"
+    }
+  ],
+  "provenance": {
+    "url": "scores/chopin-op28-no4-prelude/provenance.json",
+    "sha256": "8b52d5321173e92c58a13902f5a47de533bb4b499fb0d747649b862fb148618a"
+  }
+}

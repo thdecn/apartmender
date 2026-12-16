@@ -3,6 +3,12 @@ import { CARD_ENGRAVING_OPTIONS } from './score-renderer.js';
 export const PILOT_SLUG = 'bach-bwv-779-invention-no-8';
 export const PILOT_EDITION = 'sha256:2d9973db07428c5390ea4f8c2c1518f29834022db5d788682f37d8fcf3765b49';
 export const PILOT_INDEX_SHA = '85f4e0bbdc778d67d316949b695dc0a3717d7d4d54c17a6ca9d09ce54ff6a057';
+// Pin each permanent Piece's accepted source and complete inventory independently.
+export const CHOPIN_SLUG = 'chopin-op28-no4-prelude';
+export const editions = Object.freeze({
+  [PILOT_SLUG]: {editionId: PILOT_EDITION, manifestSha256: PILOT_INDEX_SHA, version: 1, preview: 'downbeat-attacks', measures: 34, notes: 598},
+  [CHOPIN_SLUG]: {editionId: 'sha256:3af1fc784fee51a26f287622fad02290fb7e4ba76f495b9ccb6a8a2ff6ff80a8', manifestSha256: '1734fad395649d9f19f7e61162b4ce8a9de1bcf162b9e30546f191cbbdc742dc', version: 2, preview: 'written-downbeat', measures: 26, notes: 602},
+});
 export const NOTATION_ASSETS = Object.freeze(['notation/score-index.js','notation/measure-card.js','notation/score-renderer.js',
   'notation/score-preview.js','notation/score-renderer.css','notation/edition-descriptor.js']);
 const check = (value, message) => { if (!value) throw Error(`Notation edition: ${message}`); };
@@ -11,18 +17,19 @@ export const publicAssetPath = value => typeof value === 'string' && /^[a-zA-Z0-
   && value.split('/').every(part => part && part !== '.' && part !== '..');
 
 export function verifyProjectorHands(descriptor, projectorHands = ['together']) {
-  check(JSON.stringify(descriptor.supportedHands) === JSON.stringify(projectorHands), 'unsupported Bach hand choices');
+  check(JSON.stringify(descriptor.supportedHands) === JSON.stringify(projectorHands), 'unsupported score hand choices');
 }
 
 export function verifyNotationDescriptor(piece, descriptor, index, rendererManifest) {
   const d = descriptor;
-  check(piece.id === PILOT_SLUG && piece.notation?.editionId === PILOT_EDITION
-    && piece.notation.manifestSha256 === PILOT_INDEX_SHA, 'fixed edition changed; use a new permanent Piece identity');
-  check(d?.descriptorVersion === 1 && d.slug === piece.id && d.title === piece.label && d.editionId === PILOT_EDITION, 'descriptor identity mismatch');
-  check(d.score?.sha256 === PILOT_EDITION.slice(7) && publicAssetPath(d.score.url)
-    && d.manifest?.sha256 === PILOT_INDEX_SHA && publicAssetPath(d.manifest.url), 'score/index binding mismatch');
+  const edition = Object.hasOwn(editions,piece.id) && editions[piece.id];
+  check(edition && piece.notation?.editionId === edition.editionId
+    && piece.notation.manifestSha256 === edition.manifestSha256, 'fixed edition changed; use a new permanent Piece identity');
+  check(d?.descriptorVersion === edition.version && d.slug === piece.id && d.title === piece.label && d.editionId === edition.editionId, 'descriptor identity mismatch');
+  check(d.score?.sha256 === edition.editionId.slice(7) && publicAssetPath(d.score.url)
+    && d.manifest?.sha256 === edition.manifestSha256 && publicAssetPath(d.manifest.url), 'score/index binding mismatch');
   check(publicAssetPath(d.provenance?.url) && hash(d.provenance?.sha256), 'missing source provenance binding');
-  check(d.indexVersion === 1 && d.projectionVersion === 1 && d.preview === 'downbeat-attacks', 'unsupported extraction policy');
+  check(d.indexVersion === 1 && d.projectionVersion === edition.version && d.preview === edition.preview, 'unsupported extraction policy');
   check(Object.keys(d.engraving ?? {}).length === Object.keys(CARD_ENGRAVING_OPTIONS).length
     && Object.entries(CARD_ENGRAVING_OPTIONS).every(([key,value]) => d.engraving[key] === value), 'engraving settings mismatch');
   check(d.renderer?.name === 'verovio' && d.renderer.version === '6.3.0'
@@ -37,7 +44,7 @@ export function verifyNotationDescriptor(piece, descriptor, index, rendererManif
   check(Array.isArray(d.assets) && d.assets.length === NOTATION_ASSETS.length && new Set(d.assets.map(a => a.url)).size === d.assets.length
     && NOTATION_ASSETS.every(url => d.assets.some(a => a.url === url && hash(a.sha256))), 'incomplete or duplicate notation assets');
   check(index?.manifestVersion === 1 && index.indexVersion === 1 && index.slug === piece.id && index.editionId === d.editionId
-    && Array.isArray(index.measures) && index.measures.length === 34, 'index identity mismatch');
+    && Array.isArray(index.measures) && index.measures.length === edition.measures, 'index identity mismatch');
   const notes = new Set();
   for (const [i,measure] of index.measures.entries()) {
     const id = `m${String(i+1).padStart(6,'0')}`;
@@ -49,7 +56,7 @@ export function verifyNotationDescriptor(piece, descriptor, index, rendererManif
       notes.add(note.noteId);
     }
   }
-  check(notes.size === 598, 'incomplete pitched-note inventory');
+  check(notes.size === edition.notes, 'incomplete pitched-note inventory');
   check(Array.isArray(d.cards) && d.cards.length === index.measures.length, 'incomplete practice cards');
   for (const [i,card] of d.cards.entries()) {
     const measure = index.measures[index.measures.length-1-i];

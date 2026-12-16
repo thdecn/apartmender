@@ -101,7 +101,9 @@ function noteValue(node, ordinal, measureId, cursor, previous, divisions) {
     require(/^[A-G]$/.test(pitch.step), 'pitch step');
   }
   const notations = one(node, 'notations');
-  if (notations) supported(notations, ['tied', 'technical', 'slur', 'articulations', 'tuplet']);
+  if (notations) supported(notations, ['tied', 'technical', 'slur', 'articulations', 'tuplet', 'ornaments', 'fermata']);
+  const ornaments = notations && one(notations, 'ornaments');
+  if (ornaments) supported(ornaments, ['turn']);
   const technical = notations && one(notations, 'technical');
   if (technical) supported(technical, ['fingering']);
   const fingers = technical ? children(technical, 'fingering') : [];
@@ -211,10 +213,15 @@ export async function indexScore(bytes, { slug, editionId, inventory = null }) {
     const measure = { measureId, sourceOrdinal: position + 1, sourceLabel: node.getAttribute('number'),
       nextMeasureId: position + 1 < sourceMeasures.length ? `m${String(position + 2).padStart(6, '0')}` : null,
       sourceNoteCount: 0, notes: [], events: [], contextChanges: [] };
-    supported(node, ['attributes', 'note', 'backup', 'forward', 'barline', 'print']);
+    supported(node, ['attributes', 'note', 'backup', 'forward', 'barline', 'print', 'direction']);
     let cursor = zero(), extent = zero(), previous = null;
     for (const child of node.children) {
       if (child.localName !== 'note') previous = null;
+      if (child.localName === 'direction') {
+        supported(child, ['direction-type', 'offset', 'staff']);
+        if (one(child, 'offset')) integer(text(child, 'offset'), 0, state.divisions * 4, 'direction offset');
+        for (const kind of children(child, 'direction-type')) supported(kind, ['words', 'dynamics', 'wedge', 'pedal', 'bracket']);
+      }
       if (child.localName === 'barline') supported(child, ['bar-style']);
       if (child.localName === 'attributes') attributes(child, state, cursor, measure.contextChanges, measure.sourceNoteCount > 0);
       if (['backup', 'forward'].includes(child.localName)) {

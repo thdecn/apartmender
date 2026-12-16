@@ -51,16 +51,18 @@ function completeCurrent(measure, entry) {
   contextAttributes(measure, entry.contextAtStart);
 }
 
-function previewSelection(entry) {
-  const attacks = entry.notes.filter(note => !note.grace && !note.tieStop && note.onset.numerator === 0);
-  const mainIds = new Set(attacks.map(note => note.noteId));
+function previewSelection(entry, includeContinuations) {
+  const downbeatNotes = entry.notes.filter(note => !note.grace && (includeContinuations || !note.tieStop) && note.onset.numerator === 0);
+  const mainIds = new Set(downbeatNotes.map(note => note.noteId));
   return entry.notes.filter(note => mainIds.has(note.noteId)
     || (note.grace && mainIds.has(note.graceMainNoteId)));
 }
 
 function trimSpans(note) {
-  // Preview ties lead outside the attack-only excerpt; original flags remain in the index.
-  for (const item of [...note.querySelectorAll('tie, tied')]) item.remove();
+  // Keep the incoming tie when a written-downbeat preview includes its continuation.
+  for (const item of note.querySelectorAll('tie, tied')) {
+    if (item.getAttribute('type') !== 'stop') item.remove();
+  }
 }
 
 function validateGraceBeams(group) {
@@ -77,10 +79,22 @@ function validateGraceBeams(group) {
   }
 }
 
-function closePreviewSpans(notes) {
+const spanKey = mark => `${mark.localName}:${mark.getAttribute('number') ?? '1'}`;
+
+// Both note-attached slurs and written directions can end on the preview note.
+function openAtBarline(marks) {
+  const open = new Set();
+  for (const mark of marks) {
+    if (mark.getAttribute('type') === 'stop') open.delete(spanKey(mark));
+    else open.add(spanKey(mark));
+  }
+  return open;
+}
+
+function closePreviewSpans(notes, incomingSlurs) {
   const open = new Map(), tuplets = new Set();
   for (const [position, note] of notes.entries()) for (const mark of [...note.querySelectorAll('slur, tuplet')]) {
-    const key = `${mark.localName}:${mark.getAttribute('number') ?? '1'}`;
+    const key = spanKey(mark);
     const type = mark.getAttribute('type');
     if (type === 'start') {
       check(!open.has(key), 'overlapping notation span'); open.set(key, { mark, position });
@@ -88,7 +102,8 @@ function closePreviewSpans(notes) {
       if (mark.localName === 'tuplet') for (let i = open.get(key).position; i <= position; i++) tuplets.add(notes[i]);
       open.delete(key);
     }
-    else mark.remove(); // Incoming/outside or layout-only continuation.
+    else if (!(mark.localName === 'slur' && type === 'stop'
+      && incomingSlurs?.delete(key))) mark.remove();
   }
   for (const { mark } of open.values()) mark.remove();
   for (const note of notes) {
@@ -101,7 +116,27 @@ function closePreviewSpans(notes) {
   }
 }
 
-function previewMeasure(source, entry, selected) {
+// The Chopin cards print directions at the written downbeat, including pedal
+// starts. Close an open line at the end of the cue, as in the retained excerpts.
+function writtenCueDirections(note, incomingLines) {
+  const starts = [], ends = [];
+  for (let el = note.previousElementSibling; el?.localName === 'direction'; el = el.previousElementSibling) {
+    if (Number(childText(el, 'offset') ?? 0) !== 0) continue;
+    const direction = el.cloneNode(true);
+    const span = direction.querySelector('pedal, wedge, bracket');
+    const isStop = span?.getAttribute('type') === 'stop';
+    if (isStop && !incomingLines.has(spanKey(span))) continue;
+    starts.unshift(direction);
+    if (span && !isStop) {
+      const ending = direction.cloneNode(true);
+      ending.querySelector('pedal, wedge, bracket').setAttribute('type', 'stop');
+      ends.push(ending);
+    }
+  }
+  return {starts, ends};
+}
+
+function previewMeasure(source, entry, selected, writtenDownbeat) {
   const measure = source.cloneNode(false);
   measure.removeAttribute('width');
   contextAttributes(measure, entry.contextAtStart);
@@ -119,11 +154,23 @@ function previewMeasure(source, entry, selected) {
   };
   for (const [voice, notes] of voices) {
     startLayer();
-    const emitted = [], graceGroup = [];
+    const emitted = [], graceGroup = [], directionEnds = [];
+    const current = source.previousElementSibling;
+    const incomingLines = writtenDownbeat && openAtBarline(direct(current, 'direction')
+      .filter(el => Number(childText(el, 'staff')) === notes[0].staff)
+      .flatMap(el => [...el.querySelectorAll('pedal, wedge, bracket')]));
+    const incomingSlurs = writtenDownbeat ? openAtBarline(direct(current, 'note')
+      .filter(el => childText(el, 'voice') === voice)
+      .flatMap(el => [...el.querySelectorAll('slur')])) : null;
     let previous = null, duration = 0;
     for (const value of notes) {
       const original = sourceNotes.get(value.noteId);
       check(original, 'missing preview source identity');
+      if (writtenDownbeat && !value.chord) {
+        const {starts, ends} = writtenCueDirections(original, incomingLines);
+        measure.append(...starts);
+        directionEnds.push(...ends);
+      }
       const note = original.cloneNode(true);
       trimSpans(note);
       // Filtering a tied chord head may leave a newly attacked member as the new head.
@@ -137,8 +184,9 @@ function previewMeasure(source, entry, selected) {
       }
       measure.append(note); emitted.push(note); previous = value;
     }
+    measure.append(...directionEnds);
     validateGraceBeams(graceGroup.filter(node => !direct(node, 'chord').length));
-    closePreviewSpans(emitted);
+    closePreviewSpans(emitted, incomingSlurs);
     check(duration > 0 && duration <= extent, 'preview voice extent');
     if (duration < extent) {
       const forward = append(measure, 'forward', null);
@@ -176,7 +224,7 @@ function boundaryTies(current, preview) {
 // Keep its source notes (including rests and chord members) and timed clefs.
 function retainStaff(measure, staff) {
   for (const layer of direct(measure, 'backup')) layer.remove();
-  for (const event of [...direct(measure, 'note'), ...direct(measure, 'forward')]) {
+  for (const event of [...direct(measure, 'note'), ...direct(measure, 'forward'), ...direct(measure, 'direction')]) {
     const sourceStaff = direct(event, 'staff')[0];
     if (Number(sourceStaff?.textContent ?? 1) !== staff) event.remove();
     else if (sourceStaff) sourceStaff.textContent = '1';
@@ -191,7 +239,8 @@ function retainStaff(measure, staff) {
   }
 }
 
-export function projectMeasureCard(score, measureId, hands = 'together') {
+export function projectMeasureCard(score, measureId, hands = 'together', projectionVersion = 1) {
+  check([1, 2].includes(projectionVersion), 'unknown projection version');
   check(supportedHands.includes(hands), 'unknown hand choice');
   const { index } = score;
   check(index?.indexVersion === 1 && typeof score.createDocument === 'function', 'validated score required');
@@ -205,8 +254,8 @@ export function projectMeasureCard(score, measureId, hands = 'together') {
   check(measures.length === index.measures.length
     && measures.every((measure, i) => measure.getAttribute('id') === index.measures[i].measureId), 'source occurrence mismatch');
   const sourceCurrent = measures[position], sourceNext = next && measures[position + 1];
-  const selected = next ? previewSelection(next) : [];
-  const preview = next ? previewMeasure(sourceNext, next, selected) : null;
+  const selected = next ? previewSelection(next, projectionVersion === 2) : [];
+  const preview = next ? previewMeasure(sourceNext, next, selected, projectionVersion === 2) : null;
   for (const measure of measures) if (measure !== sourceCurrent) measure.remove();
   completeCurrent(sourceCurrent, current);
   if (preview) parts[0].append(preview);
@@ -224,7 +273,7 @@ export function projectMeasureCard(score, measureId, hands = 'together') {
     .map(([edge, ids]) => [edge, Object.freeze(ids.filter(id => visibleIds.has(id)))]));
   const previewIdsFor = staff => Object.freeze(previewNotes.filter(note => note.staff === staff).map(note => note.noteId));
   const byHand = Object.freeze({ R: previewIdsFor(sourceStaves.right), L: previewIdsFor(sourceStaves.left) });
-  return Object.freeze({ document: doc, slug: index.slug, editionId: index.editionId, projectionVersion: 1,
+  return Object.freeze({ document: doc, slug: index.slug, editionId: index.editionId, projectionVersion,
     sourceStaff, currentMeasureId: current.measureId, previewMeasureId: next?.measureId ?? null,
     currentNoteIds: Object.freeze(currentNoteIds), previewNoteIds: Object.freeze(previewNoteIds),
     previewByHand: byHand, boundaryTies: Object.freeze(ties) });
