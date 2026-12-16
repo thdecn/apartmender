@@ -19,10 +19,18 @@ export async function validateNotationFiles(piece, { root, readBytes = path => r
   const index = JSON.parse(await verified(descriptor.manifest?.url,descriptor.manifest?.sha256));
   const rendererManifest = JSON.parse(await verified(descriptor.renderer?.assetsManifestUrl,descriptor.renderer?.assetsManifestSha256));
   verifyNotationDescriptor(piece,descriptor,index,rendererManifest);
-  verifyProjectorHands(descriptor,supportedHands);
   await verified(descriptor.score.url,descriptor.score.sha256);
   await verified(descriptor.provenance.url,descriptor.provenance.sha256);
-  for (const asset of descriptor.assets) await verified(asset.url,asset.sha256);
+  for (const asset of descriptor.assets) {
+    const bytes = await verified(asset.url,asset.sha256);
+    if (asset.url === 'notation/measure-card.js' && descriptor.supportedHands !== undefined) {
+      // Only the reviewed projector can attest to these hand choices. Candidate
+      // roots may contain a separately hashed older projector at the same URL.
+      const reviewed = await readFile(new URL('../docs/notation/measure-card.js', import.meta.url));
+      if (!reviewed.equals(bytes)) throw Error('Unrecognized projector for declared hand choices');
+      verifyProjectorHands(descriptor,supportedHands);
+    }
+  }
   const folder = descriptor.renderer.assetsManifestUrl.slice(0,descriptor.renderer.assetsManifestUrl.lastIndexOf('/')+1);
   for (const asset of rendererManifest.files) {
     const bytes = await verified(folder+asset.path,asset.sha256);

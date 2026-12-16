@@ -47,6 +47,21 @@ for(const path of [descriptor.score.url,descriptor.manifest.url,descriptor.prove
   });
 }
 
+test('a candidate cannot advertise single-hand support with a different, consistently hashed projector',async()=>{
+  const candidate=structuredClone(descriptor);
+  const asset=candidate.assets.find(asset=>asset.url==='notation/measure-card.js');
+  const projector=Buffer.from('export const supportedHands = ["together"];');
+  asset.sha256=digest(projector);
+  const bytes=Buffer.from(JSON.stringify(candidate)), sha256=digest(bytes);
+  const pointer=piece.notation.descriptor;
+  const candidatePiece={...piece,notation:{...piece.notation,descriptor:{...pointer,sha256},version:'sha256:'+sha256}};
+  await assert.rejects(validateNotationFiles(candidatePiece,{root,readBytes:async path=>{
+    if(path===pointer.url)return bytes;
+    if(path===asset.url)return projector;
+    return readBytes(path);
+  }}),/Unrecognized projector for declared hand choices/);
+});
+
 test('missing required assets fail validation',async()=>{
   await assert.rejects(validateNotationFiles(piece,{root,readBytes:async path=>{
     if(path==='vendor/verovio/verovio-module.mjs')throw Error('Missing runtime');return readBytes(path);
