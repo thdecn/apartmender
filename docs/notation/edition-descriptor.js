@@ -6,8 +6,8 @@ export const PILOT_INDEX_SHA = '85f4e0bbdc778d67d316949b695dc0a3717d7d4d54c17a6c
 // Pin each permanent Piece's accepted source and complete inventory independently.
 export const CHOPIN_SLUG = 'chopin-op28-no4-prelude';
 export const editions = Object.freeze({
-  [PILOT_SLUG]: {editionId: PILOT_EDITION, manifestSha256: PILOT_INDEX_SHA, measures: 34, notes: 598},
-  [CHOPIN_SLUG]: {editionId: 'sha256:d8b5378d4e092a031a837af9f1199c283d8ee2d7223898bf0618192df43a8b9f', manifestSha256: '769ac0c97a1973e91cdfe9624c8731365ffbcc5d143bd542ef639c67757c1752', measures: 26, notes: 602},
+  [PILOT_SLUG]: {editionId: PILOT_EDITION, manifestSha256: PILOT_INDEX_SHA, version: 1, preview: 'downbeat-attacks', measures: 34, notes: 598},
+  [CHOPIN_SLUG]: {editionId: 'sha256:1d7de21f86060dcb5a1f17b39c6519a3d2bbec4e318344ee05f3df68427f4717', manifestSha256: 'f1ddc57279fd7282475686d4ee1ba775ad704badb77443d7e351171bd3ca1211', version: 2, preview: 'written-downbeat', measures: 26, notes: 602},
 });
 export const NOTATION_ASSETS = Object.freeze(['notation/score-index.js','notation/measure-card.js','notation/score-renderer.js',
   'notation/score-preview.js','notation/score-renderer.css','notation/edition-descriptor.js']);
@@ -25,11 +25,11 @@ export function verifyNotationDescriptor(piece, descriptor, index, rendererManif
   const edition = Object.hasOwn(editions,piece.id) && editions[piece.id];
   check(edition && piece.notation?.editionId === edition.editionId
     && piece.notation.manifestSha256 === edition.manifestSha256, 'fixed edition changed; use a new permanent Piece identity');
-  check(d?.descriptorVersion === 1 && d.slug === piece.id && d.title === piece.label && d.editionId === edition.editionId, 'descriptor identity mismatch');
+  check(d?.descriptorVersion === edition.version && d.slug === piece.id && d.title === piece.label && d.editionId === edition.editionId, 'descriptor identity mismatch');
   check(d.score?.sha256 === edition.editionId.slice(7) && publicAssetPath(d.score.url)
     && d.manifest?.sha256 === edition.manifestSha256 && publicAssetPath(d.manifest.url), 'score/index binding mismatch');
   check(publicAssetPath(d.provenance?.url) && hash(d.provenance?.sha256), 'missing source provenance binding');
-  check(d.indexVersion === 1 && d.projectionVersion === 1 && d.preview === 'downbeat-attacks', 'unsupported extraction policy');
+  check(d.indexVersion === 1 && d.projectionVersion === edition.version && d.preview === edition.preview, 'unsupported extraction policy');
   check(Object.keys(d.engraving ?? {}).length === Object.keys(CARD_ENGRAVING_OPTIONS).length
     && Object.entries(CARD_ENGRAVING_OPTIONS).every(([key,value]) => d.engraving[key] === value), 'engraving settings mismatch');
   check(d.renderer?.name === 'verovio' && d.renderer.version === '6.3.0'

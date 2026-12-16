@@ -113,7 +113,6 @@ function noteValue(node, ordinal, measureId, cursor, previous, divisions) {
     const match = /^([LR])([1-5])$/.exec(fingers[0].textContent.trim());
     require(match && !['yes', 'true'].includes(fingers[0].getAttribute('substitution')) && !['yes', 'true'].includes(fingers[0].getAttribute('alternate')), 'ambiguous original fingering; needs reviewed explicit L/R');
     originalFingering = { hand: match[1], finger: Number(match[2]) };
-    if (fingers[0].getAttribute('parentheses') === 'yes') originalFingering.parenthesized = true;
   }
   const ties = [...children(node, 'tie'), ...(notations ? children(notations, 'tied') : [])];
   require(!ties.length || pitch, 'rest tie');
@@ -219,7 +218,8 @@ export async function indexScore(bytes, { slug, editionId, inventory = null }) {
     for (const child of node.children) {
       if (child.localName !== 'note') previous = null;
       if (child.localName === 'direction') {
-        supported(child, ['direction-type', 'staff']);
+        supported(child, ['direction-type', 'offset', 'staff']);
+        if (one(child, 'offset')) integer(text(child, 'offset'), 0, state.divisions * 4, 'direction offset');
         for (const kind of children(child, 'direction-type')) supported(kind, ['words', 'dynamics', 'wedge', 'pedal']);
       }
       if (child.localName === 'barline') supported(child, ['bar-style']);

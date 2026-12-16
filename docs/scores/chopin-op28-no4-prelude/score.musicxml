@@ -2812,6 +2812,13 @@
         <staff>1</staff>
         <beam number="1">begin</beam>
       </note>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="stop" />
+        </direction-type>
+        <offset>18</offset>
+        <staff>1</staff>
+      </direction>
       <note>
         <pitch>
           <step>B</step>
@@ -2823,12 +2830,6 @@
         <staff>1</staff>
         <beam number="1">end</beam>
       </note>
-      <direction placement="below">
-        <direction-type>
-          <wedge type="stop" />
-        </direction-type>
-        <staff>1</staff>
-      </direction>
       <direction placement="below">
         <direction-type>
           <wedge type="diminuendo" />
@@ -5132,12 +5133,14 @@
         <direction-type>
           <words>stretto</words>
         </direction-type>
+        <offset>24</offset>
         <staff>1</staff>
       </direction>
       <direction placement="below">
         <direction-type>
           <wedge type="stop" />
         </direction-type>
+        <offset>12</offset>
         <staff>1</staff>
       </direction>
       <note>

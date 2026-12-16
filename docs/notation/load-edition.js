@@ -52,7 +52,8 @@ export async function loadNotationEdition(piece, { signal } = {}) {
     const { indexScore } = await import(moduleUrl('notation/score-index.js'));
     const { createScoreRenderer, createScorePages } = await import(moduleUrl('notation/score-renderer.js'));
     const score = await indexScore(bytes.get(descriptor.score.url), { slug: piece.id, editionId: descriptor.editionId, inventory: index });
-    return { score, descriptor, version: pointer.version, projectMeasureCard, createScoreRenderer, createScorePages,
+    return { score, descriptor, version: pointer.version,
+      projectMeasureCard: (source, id, hand) => projectMeasureCard(source, id, hand, descriptor.projectionVersion), createScoreRenderer, createScorePages,
       css: decode(bytes.get('notation/score-renderer.css')), release };
   } catch (error) { release(); throw error; }
 }

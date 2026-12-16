@@ -173,7 +173,7 @@ def expression(root, native):
              (18, 5): "dim.", (21, 0): "smorz."}
     dynamics = {(0, 0): "p", (13, 0): "p", (17, 0): "f", (19, 0): "p", (24, 0): "pp"}
     # The source's simultaneous hairpin/spacer voice is presented on the melody.
-    wedges = {(9, 1): ["crescendo"], (9, 3): ["stop", "diminuendo"], (9, 6): ["stop"],
+    wedges = {(9, 1): ["crescendo"], (9, 2): ["stop"], (9, 3): ["diminuendo"], (9, 6): ["stop"],
               (12, 2): ["crescendo"], (12, 5): ["stop"], (12, 6): ["diminuendo"], (12, 8): ["stop"],
               (16, 0): ["crescendo"], (16, 2): ["stop"], (16, 3): ["diminuendo"], (16, 5): ["stop"],
               (17, 0): ["crescendo"], (17, 3): ["stop"], (17, 4): ["diminuendo"], (18, 4): ["stop"],
@@ -201,9 +201,10 @@ def expression(root, native):
                     key = (bar, i)
                     for tag, value in [("words", words.get(key)), ("dynamics", dynamics.get(key))]:
                         if value:
-                            mark_direction(measure, note, tag, value, staff)
+                            mark_direction(measure, note, tag, value, staff, offset=24 if value == "stretto" else 0)
                     for wedge in wedges.get(key, []):
-                        mark_direction(measure, note, "wedge", wedge, staff)
+                        offset = {(9, 2): 18, (16, 2): 12}.get(key, 0) if wedge == "stop" else 0
+                        mark_direction(measure, note, "wedge", wedge, staff, offset)
                     if key in ((8, 1), (12, 2)):
                         child(child(notations(note), "articulations"), "accent")
             else:
@@ -224,7 +225,7 @@ def notations(note):
     return marks if marks is not None else child(note, "notations")
 
 
-def mark_direction(measure, note, tag, value, staff):
+def mark_direction(measure, note, tag, value, staff, offset=0):
     direction = ET.Element("direction", placement="above" if value in ("Largo", "stretto") else "below")
     kind = child(direction, "direction-type")
     if tag == "words":
@@ -233,6 +234,8 @@ def mark_direction(measure, note, tag, value, staff):
         child(child(kind, tag), value)
     else:
         child(kind, tag, type=value, **({"line": "yes", "sign": "no"} if tag == "pedal" else {}))
+    if offset:
+        child(direction, "offset", offset)
     child(direction, "staff", staff)
     measure.insert(list(measure).index(note), direction)
 
@@ -277,9 +280,39 @@ def build():
     return ET.tostring(root, encoding="utf-8", xml_declaration=True) + b"\n"
 
 
+def registration_inventory():
+    """Independently check the manifest against direct MusicXML note ordinals."""
+    folder = DEST.parent
+    provenance = json.loads((folder / "provenance.json").read_bytes())
+    xml = DEST.read_bytes()
+    manifest = (folder / "score-index.json").read_bytes()
+    index = json.loads(manifest)
+    if (provenance["editionId"] != "sha256:" + sha256(xml).hexdigest()
+            or provenance["manifestSha256"] != sha256(manifest).hexdigest()
+            or index["editionId"] != provenance["editionId"]
+            or index["slug"] != SLUG or provenance["slug"] != SLUG):
+        raise ValueError("Source or manifest differs from the pinned edition")
+    measures = ET.fromstring(xml).findall("part/measure")
+    inventory = []
+    for i, (bar, entry) in enumerate(zip(measures, index["measures"], strict=True), 1):
+        measure_id = f"m{i:06d}"
+        notes = bar.findall("note")
+        ordinals = [n for n, note in enumerate(notes, 1) if note.find("pitch") is not None]
+        if (entry["measureId"] != measure_id or entry["sourceOrdinal"] != i
+                or entry["sourceLabel"] != bar.get("number") or entry["sourceNoteCount"] != len(notes)
+                or [n["sourceNoteOrdinal"] for n in entry["notes"]] != ordinals
+                or [n["noteId"] for n in entry["notes"]] != [f"{measure_id}-n{n:06d}" for n in ordinals]):
+            raise ValueError(f"Registry targets differ from the source in {measure_id}")
+        inventory.append(ordinals)
+    if len(inventory) != 26 or sum(map(len, inventory)) != 602:
+        raise ValueError("Unexpected registry size")
+    return inventory
+
+
 if __name__ == "__main__":
-    output = build()
     if sys.argv[1:] == ["--write"]:
-        DEST.write_bytes(output)
-    elif sys.argv[1:] or DEST.read_bytes() != output:
+        DEST.write_bytes(build())
+    elif sys.argv[1:] == ["--registration-inventory"]:
+        print(json.dumps(registration_inventory(), separators=(",", ":")))
+    elif sys.argv[1:] or DEST.read_bytes() != build():
         sys.exit("Published score differs from the card edition; inspect before regenerating.")

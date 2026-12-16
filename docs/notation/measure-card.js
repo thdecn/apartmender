@@ -51,16 +51,18 @@ function completeCurrent(measure, entry) {
   contextAttributes(measure, entry.contextAtStart);
 }
 
-function previewSelection(entry) {
-  const attacks = entry.notes.filter(note => !note.grace && !note.tieStop && note.onset.numerator === 0);
+function previewSelection(entry, includeContinuations) {
+  const attacks = entry.notes.filter(note => !note.grace && (includeContinuations || !note.tieStop) && note.onset.numerator === 0);
   const mainIds = new Set(attacks.map(note => note.noteId));
   return entry.notes.filter(note => mainIds.has(note.noteId)
     || (note.grace && mainIds.has(note.graceMainNoteId)));
 }
 
 function trimSpans(note) {
-  // Preview ties lead outside the attack-only excerpt; original flags remain in the index.
-  for (const item of [...note.querySelectorAll('tie, tied')]) item.remove();
+  // Keep the incoming tie when a written-downbeat preview includes its continuation.
+  for (const item of note.querySelectorAll('tie, tied')) {
+    if (item.getAttribute('type') !== 'stop') item.remove();
+  }
 }
 
 function validateGraceBeams(group) {
@@ -191,7 +193,8 @@ function retainStaff(measure, staff) {
   }
 }
 
-export function projectMeasureCard(score, measureId, hands = 'together') {
+export function projectMeasureCard(score, measureId, hands = 'together', projectionVersion = 1) {
+  check([1, 2].includes(projectionVersion), 'unknown projection version');
   check(supportedHands.includes(hands), 'unknown hand choice');
   const { index } = score;
   check(index?.indexVersion === 1 && typeof score.createDocument === 'function', 'validated score required');
@@ -205,7 +208,7 @@ export function projectMeasureCard(score, measureId, hands = 'together') {
   check(measures.length === index.measures.length
     && measures.every((measure, i) => measure.getAttribute('id') === index.measures[i].measureId), 'source occurrence mismatch');
   const sourceCurrent = measures[position], sourceNext = next && measures[position + 1];
-  const selected = next ? previewSelection(next) : [];
+  const selected = next ? previewSelection(next, projectionVersion === 2) : [];
   const preview = next ? previewMeasure(sourceNext, next, selected) : null;
   for (const measure of measures) if (measure !== sourceCurrent) measure.remove();
   completeCurrent(sourceCurrent, current);
@@ -224,7 +227,7 @@ export function projectMeasureCard(score, measureId, hands = 'together') {
     .map(([edge, ids]) => [edge, Object.freeze(ids.filter(id => visibleIds.has(id)))]));
   const previewIdsFor = staff => Object.freeze(previewNotes.filter(note => note.staff === staff).map(note => note.noteId));
   const byHand = Object.freeze({ R: previewIdsFor(sourceStaves.right), L: previewIdsFor(sourceStaves.left) });
-  return Object.freeze({ document: doc, slug: index.slug, editionId: index.editionId, projectionVersion: 1,
+  return Object.freeze({ document: doc, slug: index.slug, editionId: index.editionId, projectionVersion,
     sourceStaff, currentMeasureId: current.measureId, previewMeasureId: next?.measureId ?? null,
     currentNoteIds: Object.freeze(currentNoteIds), previewNoteIds: Object.freeze(previewNoteIds),
     previewByHand: byHand, boundaryTies: Object.freeze(ties) });
