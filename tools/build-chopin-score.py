@@ -49,7 +49,7 @@ def written_duration(kind, dotted):
     return Fraction(3, 2 * kind) if dotted else Fraction(1, kind)
 
 
-def lanes(measure, anchors, staff):
+def group_attacks_by_onset(measure, anchors, staff):
     # The native event inventory supplies sounding durations (including tuplets)
     # and independently checks the spelling extracted from each LilyPond token.
     offsets = defaultdict(Fraction)
@@ -293,7 +293,7 @@ def build():
             assert source["number"] == bar
             if hand == "L":
                 child(child(measure, "backup"), "duration", 48 if bar == 0 else 192)
-            emit_hand(measure, lanes(source, anchors[staff], staff), bar, hand, suggestions.get((staff, bar), {}))
+            emit_hand(measure, group_attacks_by_onset(source, anchors[staff], staff), bar, hand, suggestions.get((staff, bar), {}))
     assert all(next(a, None) is None for a in anchors.values())
     assert len(root.findall(".//pitch")) == read("preparation/source-note-preservation.json")["pitched_note_count"]
     expression(root, native)
