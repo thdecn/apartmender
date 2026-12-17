@@ -5,3 +5,4 @@ playwright-report/
 .DS_Store
 supabase/.temp/
 supabase/.branches/
+__pycache__/

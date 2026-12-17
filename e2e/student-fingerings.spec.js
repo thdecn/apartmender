@@ -178,32 +178,34 @@ test('a left-hand edit reopens on the same note in both the single-hand and toge
   expect(values.size).toBe(1);
 });
 
-test.describe('Chopin hybrid practice', () => {
-  const chopin = 'chopin-op28-no4-prelude';
-  test.use({assignedSlug:chopin});
+for (const [slug, bar, leftNote] of [
+  ['chopin-op28-no4-prelude',25,'m000026-n000005'],
+  ['burgmuller-op-100-no-2-arabesque',33,'m000033-n000003'],
+]) test.describe(slug+' hybrid practice', () => {
+  test.use({assignedSlug:slug});
   test('both hands keep their editable note IDs after reopening; together uses the original PNG', async ({page}) => {
     let hands='together';
     await page.route('**/pieces.json',async route=>{
       const response=await route.fetch(), catalog=await response.json();
-      catalog.find(p=>p.id===chopin).hands=hands;
+      catalog.find(p=>p.id===slug).hands=hands;
       await route.fulfill({response,json:catalog});
     });
-    async function openChopin() {
+    async function openPiece() {
       await page.reload();
       await page.locator('.piece-btn').first().click();
     }
-    await openChopin();
-    await expect(page.locator('#card-image')).toHaveAttribute('src',/chopin-op28-no4-prelude\/01-m25.png$/);
-    for(const [hand,id] of [['left','m000026-n000005'],['right','m000026-n000001']]){
+    await openPiece();
+    await expect(page.locator('#card-image')).toHaveAttribute('src',new RegExp(slug+'/01-m'+bar+'\\.png$'));
+    for(const [hand,id] of [['left',leftNote],['right',leftNote.replace(/n[0-9]+$/, 'n000001')]]){
       hands=hand;
-      await openChopin(); await saved(page);
+      await openPiece(); await saved(page);
       const note=page.locator(`[data-note-id="${id}"]`);
       await note.click();
       await page.getByRole('button',{name:hand==='left'?'Left hand':'Right hand',exact:true}).click();
       await page.getByRole('button',{name:'3',exact:true}).click(); await saved(page);
-      await openChopin(); await saved(page);
+      await openPiece(); await saved(page);
       await expect(page.locator(`[data-fingering-for="${id}"]`)).toHaveText('3');
-      expect(calls.filter(c=>c.name.includes('save')).at(-1).args.requested_slug).toBe(chopin);
+      expect(calls.filter(c=>c.name.includes('save')).at(-1).args.requested_slug).toBe(slug);
     }
     expect(values.size).toBe(2);
     await page.route('**/login/notation-pilot.js', async route => {
@@ -211,8 +213,8 @@ test.describe('Chopin hybrid practice', () => {
       await route.fulfill({response, body:(await response.text()).replace('student: true', 'student: false')});
     });
     const beforeRollback = calls.length;
-    await openChopin();
-    await expect(page.locator('#card-image')).toHaveAttribute('src', /chopin-op28-no4-prelude\/01-m25.png$/);
+    await openPiece();
+    await expect(page.locator('#card-image')).toHaveAttribute('src', new RegExp(slug+'/01-m'+bar+'\\.png$'));
     await expect(page.locator('.notation-pilot-notice')).toContainText('Practice shows hands-together images');
     await expect(page.locator('.notation-pilot-notice')).toContainText('PNG cards cannot display saved fingerings');
     expect(calls.slice(beforeRollback).filter(call => call.name.includes('fingering'))).toEqual([]);

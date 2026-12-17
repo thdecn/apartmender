@@ -51,7 +51,17 @@ function completeCurrent(measure, entry) {
   contextAttributes(measure, entry.contextAtStart);
 }
 
-function previewSelection(entry, includeContinuations) {
+function previewSelection(entry, version) {
+  if (version === 3) {
+    // The Arabesque cards keep each staff's leading rests through its first chord.
+    const events = [...entry.notes, ...entry.rests].sort((a,b) => a.sourceNoteOrdinal - b.sourceNoteOrdinal);
+    const first = new Map();
+    for (const note of entry.notes) {
+      if (!first.has(note.staff)) first.set(note.staff, ticks(note.onset, entry.contextAtStart.divisions));
+    }
+    return events.filter(note => ticks(note.onset, entry.contextAtStart.divisions) <= (first.get(note.staff) ?? Infinity));
+  }
+  const includeContinuations = version === 2;
   const downbeatNotes = entry.notes.filter(note => !note.grace && (includeContinuations || !note.tieStop) && note.onset.numerator === 0);
   const mainIds = new Set(downbeatNotes.map(note => note.noteId));
   return entry.notes.filter(note => mainIds.has(note.noteId)
@@ -177,7 +187,7 @@ function previewMeasure(source, entry, selected, writtenDownbeat) {
       if (value.chord && (!previous || previous.grace !== value.grace)) direct(note, 'chord').forEach(node => node.remove());
       if (!value.grace) {
         direct(note, 'beam').forEach(node => node.remove()); // One downbeat chord cannot retain a beam into omitted later notes.
-        if (!direct(note, 'chord').length) duration = ticks(value.duration, entry.contextAtStart.divisions);
+        if (!direct(note, 'chord').length) duration += ticks(value.duration, entry.contextAtStart.divisions);
       } else {
         if (direct(note, 'chord').length) direct(note, 'beam').forEach(node => node.remove());
         graceGroup.push(note);
@@ -203,7 +213,12 @@ function previewMeasure(source, entry, selected, writtenDownbeat) {
     append(rest, 'voice', `preview-empty-${staff}`);
     append(rest, 'staff', staff);
   }
+  for (const line of direct(source, 'barline')) {
+    if (line.getAttribute('location') === 'left') measure.insertBefore(line.cloneNode(true), measure.firstElementChild.nextSibling);
+  }
   const barline = append(measure, 'barline', null, { location: 'right' });
+  const ending = source.querySelector('barline[location="left"] > ending');
+  if (ending) append(barline, 'ending', null, {number: ending.getAttribute('number'), type:'discontinue'});
   append(barline, 'bar-style', 'none');
   return measure;
 }
@@ -240,7 +255,7 @@ function retainStaff(measure, staff) {
 }
 
 export function projectMeasureCard(score, measureId, hands = 'together', projectionVersion = 1) {
-  check([1, 2].includes(projectionVersion), 'unknown projection version');
+  check([1, 2, 3].includes(projectionVersion), 'unknown projection version');
   check(supportedHands.includes(hands), 'unknown hand choice');
   const { index } = score;
   check(index?.indexVersion === 1 && typeof score.createDocument === 'function', 'validated score required');
@@ -254,10 +269,20 @@ export function projectMeasureCard(score, measureId, hands = 'together', project
   check(measures.length === index.measures.length
     && measures.every((measure, i) => measure.getAttribute('id') === index.measures[i].measureId), 'source occurrence mismatch');
   const sourceCurrent = measures[position], sourceNext = next && measures[position + 1];
-  const selected = next ? previewSelection(next, projectionVersion === 2) : [];
-  const preview = next ? previewMeasure(sourceNext, next, selected, projectionVersion === 2) : null;
+  const selected = next ? previewSelection(next, projectionVersion) : [];
+  const preview = next ? previewMeasure(sourceNext, next, selected, projectionVersion >= 2) : null;
   for (const measure of measures) if (measure !== sourceCurrent) measure.remove();
   completeCurrent(sourceCurrent, current);
+  if (projectionVersion === 3) {
+    // An isolated Arabesque card omits stops whose starts predate this bar.
+    // Verovio can otherwise consume a later, complete slur with the same number.
+    const active = new Set();
+    for (const mark of sourceCurrent.querySelectorAll('slur')) {
+      const key = spanKey(mark);
+      if (mark.getAttribute('type') === 'start') active.add(key);
+      else if (!active.delete(key)) mark.remove();
+    }
+  }
   if (preview) parts[0].append(preview);
   const sourceStaff = sourceStaves[hands];
   if (sourceStaff) {
@@ -266,7 +291,7 @@ export function projectMeasureCard(score, measureId, hands = 'together', project
   }
   const visible = note => !sourceStaff || note.staff === sourceStaff;
   const currentNoteIds = current.notes.filter(visible).map(note => note.noteId);
-  const previewNotes = selected.filter(visible);
+  const previewNotes = selected.filter(note => note.pitch && visible(note));
   const previewNoteIds = previewNotes.map(note => note.noteId);
   const visibleIds = new Set([...currentNoteIds, ...previewNoteIds]);
   const ties = Object.fromEntries(Object.entries(boundaryTies(current, next))

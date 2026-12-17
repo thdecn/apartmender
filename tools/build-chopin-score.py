@@ -9,6 +9,8 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
+from score_registration import registration_inventory
+
 ROOT = Path(__file__).resolve().parents[1]
 SLUG = "chopin-op28-no4-prelude"
 PACKAGE = ROOT / "artmended" / SLUG
@@ -301,39 +303,10 @@ def build():
     return ET.tostring(root, encoding="utf-8", xml_declaration=True) + b"\n"
 
 
-def registration_inventory():
-    """Independently check the manifest against direct MusicXML note ordinals."""
-    folder = DEST.parent
-    provenance = json.loads((folder / "provenance.json").read_bytes())
-    xml = DEST.read_bytes()
-    manifest = (folder / "score-index.json").read_bytes()
-    index = json.loads(manifest)
-    if (provenance["editionId"] != "sha256:" + sha256(xml).hexdigest()
-            or provenance["manifestSha256"] != sha256(manifest).hexdigest()
-            or index["editionId"] != provenance["editionId"]
-            or index["slug"] != SLUG or provenance["slug"] != SLUG):
-        raise ValueError("Source or manifest differs from the pinned edition")
-    measures = ET.fromstring(xml).findall("part/measure")
-    inventory = []
-    for i, (bar, entry) in enumerate(zip(measures, index["measures"], strict=True), 1):
-        measure_id = f"m{i:06d}"
-        notes = bar.findall("note")
-        ordinals = [n for n, note in enumerate(notes, 1) if note.find("pitch") is not None]
-        if (entry["measureId"] != measure_id or entry["sourceOrdinal"] != i
-                or entry["sourceLabel"] != bar.get("number") or entry["sourceNoteCount"] != len(notes)
-                or [n["sourceNoteOrdinal"] for n in entry["notes"]] != ordinals
-                or [n["noteId"] for n in entry["notes"]] != [f"{measure_id}-n{n:06d}" for n in ordinals]):
-            raise ValueError(f"Registry targets differ from the source in {measure_id}")
-        inventory.append(ordinals)
-    if len(inventory) != 26 or sum(map(len, inventory)) != 602:
-        raise ValueError("Unexpected registry size")
-    return inventory
-
-
 if __name__ == "__main__":
     if sys.argv[1:] == ["--write"]:
         DEST.write_bytes(build())
     elif sys.argv[1:] == ["--registration-inventory"]:
-        print(json.dumps(registration_inventory(), separators=(",", ":")))
+        print(json.dumps(registration_inventory(DEST, SLUG, 26, 602), separators=(",", ":")))
     elif sys.argv[1:] or DEST.read_bytes() != build():
         sys.exit("Published score differs from the card edition; inspect before regenerating.")

@@ -5,7 +5,9 @@ export const PILOT_EDITION = 'sha256:2d9973db07428c5390ea4f8c2c1518f29834022db5d
 export const PILOT_INDEX_SHA = '85f4e0bbdc778d67d316949b695dc0a3717d7d4d54c17a6ca9d09ce54ff6a057';
 // Pin each permanent Piece's accepted source and complete inventory independently.
 export const CHOPIN_SLUG = 'chopin-op28-no4-prelude';
+export const ARABESQUE_SLUG = 'burgmuller-op-100-no-2-arabesque';
 export const editions = Object.freeze({
+  [ARABESQUE_SLUG]: {editionId: 'sha256:1f01245079376a67c4a45bce2707a56546726dc1010f85a678c55cd4ff316d13', manifestSha256: '3ef4d43c2d04d910f86776736e8b854cb0da424679a7c5c88918e1836a8a3767', version: 3, preview: 'first-onset-per-staff', measures: 33, notes: 285},
   [PILOT_SLUG]: {editionId: PILOT_EDITION, manifestSha256: PILOT_INDEX_SHA, version: 1, preview: 'downbeat-attacks', measures: 34, notes: 598},
   [CHOPIN_SLUG]: {editionId: 'sha256:3af1fc784fee51a26f287622fad02290fb7e4ba76f495b9ccb6a8a2ff6ff80a8', manifestSha256: '1734fad395649d9f19f7e61162b4ce8a9de1bcf162b9e30546f191cbbdc742dc', version: 2, preview: 'written-downbeat', measures: 26, notes: 602},
 });

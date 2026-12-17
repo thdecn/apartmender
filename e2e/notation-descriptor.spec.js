@@ -11,7 +11,8 @@ test.afterEach(async({page})=>{await page.close();await site.close();});
 test('served public descriptor binds independently parsed immutable score, reverse cards and exact runtime/glue bytes',async({page})=>{
   const requests=[];page.on('request',r=>requests.push(r.url()));
   const result=await page.evaluate(async()=>{
-    const catalog=await(await fetch('/pieces.json')).json(),piece=catalog.find(p=>p.notation);
+    const {publicScorePilot} = await import('/notation/public-score-pilot.js');
+    const catalog=await(await fetch('/pieces.json')).json(),piece=catalog.find(p=>p.id === publicScorePilot.slug);
     const sha=async bytes=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join('');
     const verified=async(url,expected)=>{
       const r=await fetch('/'+url);if(!r.ok)throw Error('Missing asset');const bytes=await r.arrayBuffer();
