@@ -53,8 +53,14 @@ function completeCurrent(measure, entry) {
   contextAttributes(measure, entry.contextAtStart);
 }
 
-function previewSelection(entry, version) {
-  if (version === 3) {
+const projectionRules = {
+  1: {writtenDownbeat:false, firstSoundingCue:false, clipSlursToCard:false},
+  2: {writtenDownbeat:true, firstSoundingCue:false, clipSlursToCard:false},
+  3: {writtenDownbeat:true, firstSoundingCue:true, clipSlursToCard:true},
+};
+
+function previewSelection(entry, {writtenDownbeat, firstSoundingCue}) {
+  if (firstSoundingCue) {
     // The Arabesque cards keep each staff's leading rests through its first chord.
     const events = [...entry.notes, ...entry.rests].sort((a,b) => a.sourceNoteOrdinal - b.sourceNoteOrdinal);
     const first = new Map();
@@ -63,8 +69,7 @@ function previewSelection(entry, version) {
     }
     return events.filter(note => ticks(note.onset, entry.contextAtStart.divisions) <= (first.get(note.staff) ?? Infinity));
   }
-  const includeContinuations = version === 2;
-  const downbeatNotes = entry.notes.filter(note => !note.grace && (includeContinuations || !note.tieStop) && note.onset.numerator === 0);
+  const downbeatNotes = entry.notes.filter(note => !note.grace && (writtenDownbeat || !note.tieStop) && note.onset.numerator === 0);
   const mainIds = new Set(downbeatNotes.map(note => note.noteId));
   return entry.notes.filter(note => mainIds.has(note.noteId)
     || (note.grace && mainIds.has(note.graceMainNoteId)));
@@ -149,8 +154,7 @@ function writtenCueDirections(note, incomingLines) {
   return {starts, ends};
 }
 
-function previewMeasure(source, entry, selected, version) {
-  const writtenDownbeat = version >= 2;
+function previewMeasure(source, entry, selected, {writtenDownbeat, clipSlursToCard}) {
   const measure = source.cloneNode(false);
   measure.removeAttribute('width');
   contextAttributes(measure, entry.contextAtStart);
@@ -200,7 +204,7 @@ function previewMeasure(source, entry, selected, version) {
     }
     measure.append(...directionEnds);
     validateGraceBeams(graceGroup.filter(node => !direct(node, 'chord').length));
-    closePreviewSpans(emitted, incomingSlurs, version === 3);
+    closePreviewSpans(emitted, incomingSlurs, clipSlursToCard);
     check(duration > 0 && duration <= extent, 'preview voice extent');
     if (duration < extent) {
       const forward = append(measure, 'forward', null);
@@ -291,7 +295,7 @@ function retainStaff(measure, staff) {
 }
 
 export function projectMeasureCard(score, measureId, hands = 'together', projectionVersion = 1) {
-  check([1, 2, 3].includes(projectionVersion), 'unknown projection version');
+  check(Number.isInteger(projectionVersion) && Object.hasOwn(projectionRules, projectionVersion), 'unknown projection version');
   check(supportedHands.includes(hands), 'unknown hand choice');
   const { index } = score;
   check(index?.indexVersion === 1 && typeof score.createDocument === 'function', 'validated score required');
@@ -305,11 +309,12 @@ export function projectMeasureCard(score, measureId, hands = 'together', project
   check(measures.length === index.measures.length
     && measures.every((measure, i) => measure.getAttribute('id') === index.measures[i].measureId), 'source occurrence mismatch');
   const sourceCurrent = measures[position], sourceNext = next && measures[position + 1];
-  const selected = next ? previewSelection(next, projectionVersion) : [];
-  const preview = next ? previewMeasure(sourceNext, next, selected, projectionVersion) : null;
+  const rules = projectionRules[projectionVersion];
+  const selected = next ? previewSelection(next, rules) : [];
+  const preview = next ? previewMeasure(sourceNext, next, selected, rules) : null;
   for (const measure of measures) if (measure !== sourceCurrent) measure.remove();
   completeCurrent(sourceCurrent, current);
-  if (projectionVersion === 3) clipCardSlurs(sourceCurrent, preview);
+  if (rules.clipSlursToCard) clipCardSlurs(sourceCurrent, preview);
   if (preview) parts[0].append(preview);
   const sourceStaff = sourceStaves[hands];
   if (sourceStaff) {

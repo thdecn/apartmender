@@ -230,10 +230,10 @@
     "notation": {
       "editionId": "sha256:1f01245079376a67c4a45bce2707a56546726dc1010f85a678c55cd4ff316d13",
       "manifestSha256": "3ef4d43c2d04d910f86776736e8b854cb0da424679a7c5c88918e1836a8a3767",
-      "version": "sha256:2b9d56f3add39c4b807be9a6611f9985c85359aae376f015a9c407a5fe997a8e",
+      "version": "sha256:f83aedd453ae089eff7e09b769d0460438962409ac3e0f84893dc61130658526",
       "descriptor": {
         "url": "notation/editions/burgmuller-op-100-no-2-arabesque.v3.json",
-        "sha256": "2b9d56f3add39c4b807be9a6611f9985c85359aae376f015a9c407a5fe997a8e"
+        "sha256": "f83aedd453ae089eff7e09b769d0460438962409ac3e0f84893dc61130658526"
       }
     }
   },
@@ -608,10 +608,10 @@
     "notation": {
       "editionId": "sha256:2d9973db07428c5390ea4f8c2c1518f29834022db5d788682f37d8fcf3765b49",
       "manifestSha256": "85f4e0bbdc778d67d316949b695dc0a3717d7d4d54c17a6ca9d09ce54ff6a057",
-      "version": "sha256:0e426071338fd6c37ab2113be7bff5ca6b51ab928b0f87afb88cd20c3f814b14",
+      "version": "sha256:e99540154469663b5d1a42a05a72357511bd70f46f66bf9b6665619dde4c4386",
       "descriptor": {
         "url": "notation/editions/bach-bwv-779-invention-no-8.v1.json",
-        "sha256": "0e426071338fd6c37ab2113be7bff5ca6b51ab928b0f87afb88cd20c3f814b14"
+        "sha256": "e99540154469663b5d1a42a05a72357511bd70f46f66bf9b6665619dde4c4386"
       }
     }
   },
@@ -1018,10 +1018,10 @@
     "notation": {
       "editionId": "sha256:3af1fc784fee51a26f287622fad02290fb7e4ba76f495b9ccb6a8a2ff6ff80a8",
       "manifestSha256": "1734fad395649d9f19f7e61162b4ce8a9de1bcf162b9e30546f191cbbdc742dc",
-      "version": "sha256:25215531ffc6f78a63db45a3d4aaaac3311407962a2592cb5202edda83a47e66",
+      "version": "sha256:51423eb0cab6b568ab6dac50e92c68ab023e81bbfbbcbc735f550dadc67aad8c",
       "descriptor": {
         "url": "notation/editions/chopin-op28-no4-prelude.v2.json",
-        "sha256": "25215531ffc6f78a63db45a3d4aaaac3311407962a2592cb5202edda83a47e66"
+        "sha256": "51423eb0cab6b568ab6dac50e92c68ab023e81bbfbbcbc735f550dadc67aad8c"
       }
     }
   }

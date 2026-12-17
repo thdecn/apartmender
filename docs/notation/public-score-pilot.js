@@ -3,9 +3,9 @@
 export const publicScorePilot = Object.freeze({
   enabled: true,
   slug: 'bach-bwv-779-invention-no-8',
-  version: 'sha256:0e426071338fd6c37ab2113be7bff5ca6b51ab928b0f87afb88cd20c3f814b14',
+  version: 'sha256:e99540154469663b5d1a42a05a72357511bd70f46f66bf9b6665619dde4c4386',
 });
 
 // Independent publication pin for the hands-separate Chopin edition.
-export const chopinHandsVersion = 'sha256:25215531ffc6f78a63db45a3d4aaaac3311407962a2592cb5202edda83a47e66';
-export const arabesqueHandsVersion = 'sha256:2b9d56f3add39c4b807be9a6611f9985c85359aae376f015a9c407a5fe997a8e';
+export const chopinHandsVersion = 'sha256:51423eb0cab6b568ab6dac50e92c68ab023e81bbfbbcbc735f550dadc67aad8c';
+export const arabesqueHandsVersion = 'sha256:f83aedd453ae089eff7e09b769d0460438962409ac3e0f84893dc61130658526';
