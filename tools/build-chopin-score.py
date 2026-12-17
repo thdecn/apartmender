@@ -9,6 +9,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
+from musicxml_elements import child
 from score_registration import registration_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,13 +24,6 @@ PITCH = re.compile(r"([a-g])(isis|eses|is|es)?([,']*)[!?]*")
 
 def read(name):
     return json.loads((PACKAGE / name).read_bytes())
-
-
-def child(parent, name, value=None, **attrs):
-    node = ET.SubElement(parent, name, attrs)
-    if value is not None:
-        node.text = str(value)
-    return node
 
 
 def spelled_pitches(token):

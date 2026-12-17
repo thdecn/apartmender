@@ -5,6 +5,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
+from musicxml_elements import child
 from score_registration import registration_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,13 +14,6 @@ SOURCE = ROOT / "artmended" / SLUG
 TARGET = ROOT / "docs/scores" / SLUG / "score.musicxml"
 PITCH = re.compile(r"([a-g])(is|es)?([,']*)(!)?(?:-([1-5]))?")
 NOTE_TYPES = {2: "half", 4: "quarter", 8: "eighth", 16: "16th"}
-
-
-def add(parent, name, value=None, **attrs):
-    element = ET.SubElement(parent, name, attrs)
-    if value is not None:
-        element.text = str(value)
-    return element
 
 
 def pitches(event):
@@ -31,13 +25,13 @@ def pitches(event):
 
 
 def direction(bar, staff, label, dynamic=False, above=False):
-    mark = add(bar, "direction", placement="above" if above else "below")
-    dest = add(mark, "direction-type")
+    mark = child(bar, "direction", placement="above" if above else "below")
+    dest = child(mark, "direction-type")
     if dynamic:
-        add(add(dest, "dynamics"), label)
+        child(child(dest, "dynamics"), label)
     else:
-        add(dest, "words", label, **{"font-style": "italic"})
-    add(mark, "staff", staff)
+        child(dest, "words", label, **{"font-style": "italic"})
+    child(mark, "staff", staff)
 
 
 def write_staff(bar, measure, staff, fingering):
@@ -68,20 +62,20 @@ def write_staff(bar, measure, staff, fingering):
         stop = "]" in suffix or (kind == 16 and i == 3)
         beam = beam or start
         for member, pitch in enumerate(names or [None]):
-            note = add(bar, "note")
+            note = child(bar, "note")
             if member:
-                add(note, "chord")
+                child(note, "chord")
             accidental = finger = None
             suggestion = False
             if pitch:
                 step, alteration, marks, forced, digit = pitch
                 octave = 3 + marks.count("'") - marks.count(",")
                 alter = {"is": 1, "es": -1, None: 0}[alteration]
-                dest = add(note, "pitch")
-                add(dest, "step", step.upper())
+                dest = child(note, "pitch")
+                child(dest, "step", step.upper())
                 if alter:
-                    add(dest, "alter", alter)
-                add(dest, "octave", octave)
+                    child(dest, "alter", alter)
+                child(dest, "octave", octave)
                 if forced or alter != accidentals.get((step, octave), 0):
                     accidental = ["flat", "natural", "sharp"][alter+1]
                 accidentals[step, octave] = alter
@@ -94,8 +88,8 @@ def write_staff(bar, measure, staff, fingering):
                     finger = first["inferred_fingers"][member]
                     suggestion = first["original_fingers"][member] is None
             else:
-                add(note, "rest")
-            add(note, "duration", ticks)
+                child(note, "rest")
+            child(note, "duration", ticks)
             tie = None
             if staff == 1 and pitch:
                 if "~" in suffix:
@@ -103,30 +97,30 @@ def write_staff(bar, measure, staff, fingering):
                 elif measure["number"] in (9, 26) and i == 0:
                     tie = "stop"
             if tie:
-                add(note, "tie", type=tie)
-            add(note, "voice", staff)
-            add(note, "type", NOTE_TYPES[kind])
+                child(note, "tie", type=tie)
+            child(note, "voice", staff)
+            child(note, "type", NOTE_TYPES[kind])
             if dotted:
-                add(note, "dot")
+                child(note, "dot")
             if accidental:
-                add(note, "accidental", accidental)
-            add(note, "staff", staff)
+                child(note, "accidental", accidental)
+            child(note, "staff", staff)
             if beam and not member:
                 for level in range(1, 3 if kind == 16 else 2):
-                    add(note, "beam", "begin" if start else "end" if stop else "continue", number=str(level))
-            marks = add(note, "notations")
+                    child(note, "beam", "begin" if start else "end" if stop else "continue", number=str(level))
+            marks = child(note, "notations")
             if tie:
-                add(marks, "tied", type=tie)
+                child(marks, "tied", type=tie)
             if not member:
                 for symbol in re.findall(r"[()]", suffix):
-                    add(marks, "slur", type="start" if symbol == "(" else "stop", number=str(staff))
+                    child(marks, "slur", type="start" if symbol == "(" else "stop", number=str(staff))
                 if "-." in suffix or re.search(r"[-_]>", suffix):
-                    arts = add(marks, "articulations")
-                    add(arts, "staccato" if "-." in suffix else "accent")
+                    arts = child(marks, "articulations")
+                    child(arts, "staccato" if "-." in suffix else "accent")
                 if r"\fermata" in suffix:
-                    add(marks, "fermata")
+                    child(marks, "fermata")
             if finger:
-                add(add(marks, "technical"), "fingering", ("R" if staff == 1 else "L")+str(finger),
+                child(child(marks, "technical"), "fingering", ("R" if staff == 1 else "L")+str(finger),
                     **({"parentheses": "yes"} if suggestion else {}))
             if not len(marks):
                 note.remove(marks)
@@ -138,55 +132,55 @@ def write_staff(bar, measure, staff, fingering):
 
 
 def barline(bar, location, repeat=None, ending=None):
-    line = add(bar, "barline", location=location)
+    line = child(bar, "barline", location=location)
     if repeat:
-        add(line, "bar-style", "heavy-light" if repeat == "forward" else "light-heavy")
+        child(line, "bar-style", "heavy-light" if repeat == "forward" else "light-heavy")
     if ending:
         label, kind = ending
-        add(line, "ending", number=str(label), type=kind)
+        child(line, "ending", number=str(label), type=kind)
     if repeat:
-        add(line, "repeat", direction=repeat)
+        child(line, "repeat", direction=repeat)
 
 
 def build():
     score = json.loads((SOURCE / "score.json").read_bytes())
     fingers = {(r["staff"], r["measure"]): r for r in json.loads((SOURCE / "fingering.json").read_bytes())["records"]}
     root = ET.Element("score-partwise", version="4.0")
-    add(add(add(root, "part-list"), "score-part", id="P1"), "part-name", "Piano")
-    part = add(root, "part", id="P1")
+    child(child(child(root, "part-list"), "score-part", id="P1"), "part-name", "Piano")
+    part = child(root, "part", id="P1")
     endings = {10: 1, 11: 2, 27: 1, 28: 2}
     for number in range(1, 34):
-        bar = add(part, "measure", number=str(number))
+        bar = child(part, "measure", number=str(number))
         if number in (1,17,20):
-            attrs = add(bar, "attributes")
+            attrs = child(bar, "attributes")
             if number == 1:
-                add(attrs, "divisions", 4)
-                key = add(attrs, "key")
-                add(key, "fifths", 0)
-                add(key, "mode", "minor")
-                time = add(attrs, "time")
-                add(time, "beats", 2)
-                add(time, "beat-type", 4)
-                add(attrs, "staves", 2)
+                child(attrs, "divisions", 4)
+                key = child(attrs, "key")
+                child(key, "fifths", 0)
+                child(key, "mode", "minor")
+                time = child(attrs, "time")
+                child(time, "beats", 2)
+                child(time, "beat-type", 4)
+                child(attrs, "staves", 2)
             for staff in ([1,2] if number == 1 else [2]):
                 treble = staff == 1 or number == 17
-                clef = add(attrs, "clef", number=str(staff))
-                add(clef, "sign", "G" if treble else "F")
-                add(clef, "line", 2 if treble else 4)
+                clef = child(attrs, "clef", number=str(staff))
+                child(clef, "sign", "G" if treble else "F")
+                child(clef, "line", 2 if treble else 4)
         if number in (3,12):
             barline(bar, "left", repeat="forward")
         if number in endings:
             barline(bar, "left", ending=(endings[number], "start"))
         for staff, name in [(1,"upper"), (2,"lower")]:
             if staff == 2:
-                add(add(bar, "backup"), "duration", 8)
+                child(child(bar, "backup"), "duration", 8)
             write_staff(bar, score[name+"_staff"]["measures"][number-1], staff, fingers.get((name,number)))
         if number in endings:
             first = endings[number] == 1
             barline(bar, "right", repeat="backward" if first else None,
                     ending=(endings[number], "stop" if first else "discontinue"))
         elif number == 33:
-            add(add(bar, "barline", location="right"), "bar-style", "light-heavy")
+            child(child(bar, "barline", location="right"), "bar-style", "light-heavy")
     ET.indent(root, space="  ")
     return ET.tostring(root, encoding="utf-8", xml_declaration=True) + b"\n"
 
