@@ -576,13 +576,25 @@ export function createBrowserData({
     }
   }
 
-  async function ingestPractice(event) {
+  async function ingestPractice(event, expectedUserId) {
     if (!validatedUserId) return { outcome: "unauthenticated" };
     if (pendingRecoveryProgress(validatedUserId)) return { outcome: "account_denied" };
     try {
+      let accessToken;
+      if (expectedUserId !== undefined) {
+        const { data, error } = await client.auth.getSession();
+        if (error) return { outcome: "retry" };
+        if (!data?.session) return { outcome: "unauthenticated" };
+        if (data.session.user?.id !== expectedUserId || validatedUserId !== expectedUserId)
+          return { outcome: "identity_changed" };
+        accessToken = data.session.access_token;
+        if (!accessToken) return { outcome: "retry" };
+      }
       const version = event.eventVersion === 2 ? 2 : 1;
-      const { data, error, status } = await client.rpc(
-        `student_ingest_practice_session_v${version}`, { payload: event });
+      const request = client.rpc(`student_ingest_practice_session_v${version}`, { payload: event });
+      // Bind this upload to the same session we checked, even if Auth switches in flight.
+      if (accessToken) request.setHeader("Authorization", `Bearer ${accessToken}`);
+      const { data, error, status } = await request;
       if (error) {
         if (status === 401) return { outcome: "unauthenticated" };
         if (error.code === "42501") return { outcome: "account_denied" };

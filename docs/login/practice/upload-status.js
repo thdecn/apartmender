@@ -9,6 +9,9 @@ export function createUploadStatus() {
       else return state; // An access decision must reach the owning route immediately.
       return this.current();
     },
+    isSyncing() {
+      return [...states.values()].includes("syncing");
+    },
     current() {
       const active = [...states.values()];
       return priority.find(state => active.includes(state)) ?? 'idle';

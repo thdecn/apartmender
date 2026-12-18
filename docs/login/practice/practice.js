@@ -5,7 +5,7 @@ import { createSessionJournal, createMemorySessionJournal } from "./session-jour
 import { createSessionRecorder, scopedPartition } from "./session-recorder.js?passages=1";
 import { createUploadStatus } from "./upload-status.js";
 import { createSessionOwnership } from "./session-ownership.js";
-import { createPracticeStart } from "./practice-start.js?passages=1";
+import { createPracticeStart, practiceAccessLost } from "./practice-start.js?passages=1";
 import { safeLocalStorage, summarySnapshot } from "./weekly-summary-cache.js";
 import { createFingeringCard } from './fingering-card.js?passages=1';
 import { notationPilot, legacyFingeringNotice } from '../notation-pilot.js';
@@ -159,7 +159,7 @@ async function initialize() {
       syncStatus.textContent = "Account access has changed. Please contact your teacher.";
       return;
     }
-    if (["unauthenticated", "account_denied", "identity_changed"].includes(status)) {
+    if (practiceAccessLost(status)) {
       blockPracticeAccess();
       void practiceHost?.finish();
       if (status === "identity_changed") {
@@ -195,7 +195,8 @@ async function initialize() {
     function createRecorder(partitionKey) {
       // Keep v2 markers and pending events out of legacy clients' v1 bucket.
       // Both versions still share the same Student-wide ownership lock.
-      const options = {userId: current.userId, partitionKey, submit: event => browserData.ingestPractice(event)};
+      const options = {userId: current.userId, partitionKey, submit: event => accessBlocked || leaving
+        ? Promise.resolve({outcome:"retry"}) : browserData.ingestPractice(event, current.userId)};
       const currentRecorder = createSessionRecorder({...options, journal, onStatus:state => queueStatus(partitionKey,state),
         ownership: memoryOnly ? undefined : createSessionOwnership(locks, current.userId),
         syncWhenAnotherTabActive: Boolean(accessChannel)});
@@ -220,7 +221,7 @@ async function initialize() {
   ]);
   if (leaving || accessBlocked) return;
   const deniedRead = [assignmentRead, generationRead].find((read) =>
-    ["account_denied", "unauthenticated", "identity_changed"].includes(read.outcome));
+    practiceAccessLost(read.outcome));
   if (deniedRead) {
     onRecorderStatus(deniedRead.outcome);
     return;
@@ -280,10 +281,12 @@ async function initialize() {
     const latest = await readPlan();
     if (request !== homeRead || leaving || accessBlocked || !practiceHost.isHome()) return;
     if (latest.outcome === "assignments_loaded") practiceHost.updatePieces(assignmentHome(latest.assignments));
-    if (["account_denied","unauthenticated","identity_changed"].includes(latest.outcome)) onRecorderStatus(latest.outcome);
+    if (practiceAccessLost(latest.outcome)) onRecorderStatus(latest.outcome);
   }
 
-  const syncAll = () => Promise.all(recorders.map((entry) => entry.sync()));
+  const syncAll = async () => {
+    if (!accessBlocked && !leaving) await Promise.all(recorders.map(entry => entry.sync()));
+  };
   window.addEventListener("online", () => { void syncAll().catch(() => {}); });
   retrySync.addEventListener("click", () => { void syncAll().catch(() => {}); });
   const authorizeStart = createPracticeStart({
@@ -304,7 +307,7 @@ async function initialize() {
         pieceStatus.textContent = piece.instructionId ? "The assignments changed. Choose a current slot." : "This Piece is no longer assigned.";
         return false;
       }
-      if (["account_denied", "unauthenticated", "identity_changed"].includes(authority.outcome)) {
+      if (practiceAccessLost(authority.outcome)) {
         onRecorderStatus(authority.outcome);
         pieceStatus.textContent = "Account access has changed. Please sign in again.";
         return false;

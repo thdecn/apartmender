@@ -16,11 +16,16 @@ test.beforeEach(async ({page}) => {
   await page.route('**/login/supabase.js?*', route => route.fulfill({contentType:'text/javascript',body:`
     import {createBrowserData} from '/login/browser-data.js?auth=operator-onboarding-v1&passages=1';
     const user = {id:'${student}'};
-    const auth = {getUser:async()=>({data:{user}}), getSession:async()=>({data:{session:{user:{id:sessionStorage.getItem('test-actor') ?? user.id}}}}),
+    const auth = {getUser:async()=>({data:{user}}), getSession:async()=>({data:{session:{access_token:'fixture-token',user:{id:sessionStorage.getItem('test-actor') ?? user.id}}}}),
       onAuthStateChange(cb){queueMicrotask(()=>cb('INITIAL_SESSION',{user}));return {data:{subscription:{unsubscribe(){}}}};}};
-    const client = {auth, rpc:async(name,args)=>{
-      const r=await fetch('/rpc/'+name,{method:'POST',body:JSON.stringify(args??{})});
-      const result=await r.json(); return {status:r.status,data:r.ok?result:null,error:r.ok?null:result};
+    const client = {auth, rpc(name,args){
+      const headers = {};
+      return {
+        setHeader(key,value){headers[key]=value;return this;},
+        then(resolve,reject){return fetch('/rpc/'+name,{method:'POST',headers,body:JSON.stringify(args??{})})
+          .then(async r=>{const result=await r.json();return {status:r.status,data:r.ok?result:null,error:r.ok?null:result};})
+          .then(resolve,reject);}
+      };
     }};
     const data=createBrowserData({config:{projectUrl:location.origin,publishableKey:'fixture'},createClient:()=>client,storage:localStorage,location,history});
     export const browserData={...data,acceptInvitation:async()=>({outcome:'no_invitation'}),
@@ -126,23 +131,27 @@ test('a failed private card cannot be scored until its reload displays the music
   await expect(page.locator('#good-btn')).toBeEnabled();
 });
 
+async function seedBothQueues(page) {
+  await page.evaluate(async ({student,assignmentId,instructionId})=>{
+    const {createSessionJournal} = await import('/login/practice/session-journal.js');
+    const journal = createSessionJournal(indexedDB);
+    for (const version of [1,2]) {
+      const eventId = crypto.randomUUID();
+      const event = {eventId,eventVersion:version,assignmentId,credentialGeneration:1,
+        clientStartedAt:'2026-01-01T10:00:00Z',clientEndedAt:'2026-01-01T10:00:31Z',durationSeconds:31};
+      if (version === 2) event.instructionId = instructionId;
+      await journal.change(version === 2 ? student+':slots-v2' : student, bucket=>{
+        bucket.queue[eventId] = {event,state:'pending',pieceVersion:'fixture'};
+      });
+    }
+  },{student,assignmentId,instructionId:slots[0].instructionId});
+}
+
 test('both Practice and Weekly Summary retain the legacy retry after a scoped upload succeeds',async({page})=>{
   await page.route('**/rpc/student_ingest_practice_session_v1', route => route.abort());
   for (const [path, retry] of [['/login/practice/','#retry-sync'],['/login/practice/weekly-summary/','#retry-upload']]) {
     const previousUploads = uploads.length;
-    await page.evaluate(async ({student,assignmentId,instructionId})=>{
-      const {createSessionJournal} = await import('/login/practice/session-journal.js');
-      const journal = createSessionJournal(indexedDB);
-      for (const version of [1,2]) {
-        const eventId = crypto.randomUUID();
-        const event = {eventId,eventVersion:version,assignmentId,credentialGeneration:1,
-          clientStartedAt:'2026-01-01T10:00:00Z',clientEndedAt:'2026-01-01T10:00:31Z',durationSeconds:31};
-        if (version === 2) event.instructionId = instructionId;
-        await journal.change(version === 2 ? student+':slots-v2' : student, bucket=>{
-          bucket.queue[eventId] = {event,state:'pending',pieceVersion:'fixture'};
-        });
-      }
-    },{student,assignmentId,instructionId:slots[0].instructionId});
+    await seedBothQueues(page);
     await page.goto(site.origin+path);
     await expect.poll(()=>uploads.length).toBeGreaterThan(previousUploads);
     await expect(page.locator(retry)).toBeVisible();
@@ -184,6 +193,14 @@ test('a stale unavailable hand refreshes to the playable replacement before chec
 });
 
 test('a tab-local identity change stops its own slot without broadcasting an account ban', async({page})=>{
+  const attempts = [];
+  await page.route(/\/rpc\/student_ingest_practice_session_v[12]$/, async route=>{
+    const event=route.request().postDataJSON().payload;
+    attempts.push(event);
+    expect(route.request().headers().authorization).toBe('Bearer fixture-token');
+    await route.fulfill({json:{contractVersion:event.eventVersion,outcome:'accepted',eventId:event.eventId}});
+  });
+  await seedBothQueues(page);
   await page.evaluate(id=>{
     window.peerNotices = [];
     window.peer = new BroadcastChannel('apartmender-practice-access:'+id);
@@ -193,5 +210,39 @@ test('a tab-local identity change stops its own slot without broadcasting an acc
   await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
   await expect(page.locator('#pieces-section')).toBeHidden();
   await expect(page.locator('#sync-status')).toContainText('Sign in again');
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  const queued = await page.evaluate(async id=>{
+    const {createSessionJournal} = await import('/login/practice/session-journal.js');
+    const journal = createSessionJournal(indexedDB);
+    const buckets = await Promise.all([journal.read(id),journal.read(id+':slots-v2')]);
+    return buckets.flatMap(bucket=>Object.values(bucket.queue).map(item=>item.state));
+  },student);
+  expect(queued).toEqual(['pending','pending']);
+  expect(attempts).toEqual([]);
   expect(await page.evaluate(()=>window.peerNotices)).toEqual([]);
+  await page.evaluate(()=>sessionStorage.removeItem('test-actor'));
+  await page.reload();
+  await expect.poll(()=>attempts.map(event=>event.eventVersion).sort()).toEqual([1,2]);
+});
+
+test('Weekly Summary shows a scoped upload in flight alongside a quarantined legacy event',async({page})=>{
+  await seedBothQueues(page);
+  await page.evaluate(async id=>{
+    const {createSessionJournal} = await import('/login/practice/session-journal.js');
+    await createSessionJournal(indexedDB).change(id,bucket => {
+      Object.values(bucket.queue)[0].state='rejected';
+    });
+  },student);
+  let release;
+  const held = new Promise(resolve=>{release=resolve;});
+  await page.route('**/rpc/student_ingest_practice_session_v2', async route=>{
+    await held;
+    const event=route.request().postDataJSON().payload;
+    await route.fulfill({json:{contractVersion:2,outcome:'accepted',eventId:event.eventId}});
+  });
+  try {
+    await page.goto(site.origin+'/login/practice/weekly-summary/');
+    await expect(page.locator('#upload-status')).toHaveText('Practice still syncing');
+  } finally { release(); }
+  await expect(page.locator('#upload-status')).toContainText('rejected');
 });

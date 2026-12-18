@@ -60,10 +60,10 @@ async function initialize() {
     ownership: createSessionOwnership(locks, userId),
     syncWhenAnotherTabActive: true,
     submit: (event) => authorizedOnline && navigator.onLine
-      ? browserData.ingestPractice(event) : Promise.resolve({ outcome: "retry" }),
+      ? browserData.ingestPractice(event, userId) : Promise.resolve({ outcome: "retry" }),
     onStatus: (state) => {
       if (accessBlocked) return;
-      if (["account_denied", "unauthenticated", "disabled", "hard_revoked",
+      if (["account_denied", "unauthenticated", "identity_changed", "disabled", "hard_revoked",
         "missing_identity", "password_change_required"].includes(state)) {
         denyAccess();
         return;
@@ -168,7 +168,7 @@ async function initialize() {
       const retryable = pending && navigator.onLine && (state === "retry" || uploads.current() === "retry");
       uploadStatus.textContent = retryable
         ? "Not synced—retry" :
-        pending && uploads.current() === "syncing" ? "Practice still syncing" :
+        pending && uploads.isSyncing() ? "Practice still syncing" :
           pending ? "Waiting to sync" : rejected ? "A Practice Session was rejected." : "";
       retryUpload.hidden = !retryable;
     } catch {
