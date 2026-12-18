@@ -1124,3 +1124,20 @@ test("scoped Practice preserves recovery intent through an Auth outage and disti
     {outcome:"password_completion_required"});
   assert.deepEqual(await data.readPracticeGeneration("student-a"),{outcome:"password_completion_required"});
 });
+
+test("recovery that begins while Auth is resolving prevents an owner-bound upload",async () => {
+  const local = new MapStorage();
+  const client = fakeClient({user:{id:"student-a"}});
+  const data = createBrowserData({config,createClient:()=>client,storage:local,history:{},location:{hash:""}});
+  await data.validateCurrentUser();
+  let resolveSession;
+  client.auth.getSession = () => new Promise(resolve=>{resolveSession=resolve;});
+  let submissions = 0;
+  client.rpc = () => { submissions++; };
+  const submit = data.ingestPractice({eventVersion:2},"student-a");
+  local.setItem("apartmender-auth-session-recovery-student-a",JSON.stringify({
+    version:1,operationId:"mid-refresh",phase:"setup"}));
+  resolveSession({data:{session:{user:{id:"student-a"},access_token:"fixture"}}});
+  assert.deepEqual(await submit,{outcome:"password_completion_required"});
+  assert.equal(submissions,0);
+});

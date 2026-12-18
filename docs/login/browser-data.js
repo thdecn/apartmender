@@ -599,6 +599,7 @@ export function createBrowserData({
         if (!data?.session) return { outcome: "unauthenticated" };
         if (data.session.user?.id !== expectedUserId || validatedUserId !== expectedUserId)
           return { outcome: "identity_changed" };
+        if (pendingRecoveryProgress(expectedUserId)) return { outcome: "password_completion_required" };
         accessToken = data.session.access_token;
         if (!accessToken) return { outcome: "retry" };
       }
