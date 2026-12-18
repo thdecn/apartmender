@@ -1099,11 +1099,28 @@ test("an unreachable session refresh preserves verified offline starts and expli
   client.rpc = async name => ({error:{code:denial && name === "student_practice_slots_v1" ? "42501" : "503"}});
   const start = createPracticeStart({durable:true,initialGeneration:7,
     readAssignments:()=>data.readAssignments({practiceSlots:true,expectedUserId:"student-a"}),
-    readGeneration:()=>data.readPracticeGeneration()});
+    readGeneration:()=>data.readPracticeGeneration("student-a")});
   const piece = {assignmentId:"assignment",instructionId:"instruction",position:1};
   assert.deepEqual(await start(piece),{outcome:"ready",credentialGeneration:7});
   denial = true;
   assert.deepEqual(await start(piece),{outcome:"account_denied"});
   client.auth.getSession = async () => ({data:{session:null}});
   assert.deepEqual(await start(piece),{outcome:"unauthenticated"});
+});
+
+test("scoped Practice preserves recovery intent through an Auth outage and distinguishes expired upload sessions",async () => {
+  const client = fakeClient({user:{id:"student-a"}});
+  const local = new MapStorage();
+  const data = createBrowserData({config,createClient:()=>client,storage:local,history:{},location:{hash:""}});
+  await data.validateCurrentUser();
+  client.auth.getSession = async () => ({error:{status:503}});
+  assert.deepEqual(await data.ingestPractice({eventVersion:2},"student-a"),{outcome:"retry"});
+  client.auth.getSession = async () => ({error:{status:401}});
+  assert.deepEqual(await data.ingestPractice({eventVersion:1},"student-a"),{outcome:"unauthenticated"});
+  client.auth.getSession = async () => ({error:{status:503}});
+  local.setItem("apartmender-auth-session-recovery-student-a",JSON.stringify({
+    version:1,operationId:"recovery-test",phase:"setup"}));
+  assert.deepEqual(await data.readAssignments({practiceSlots:true,expectedUserId:"student-a"}),
+    {outcome:"password_completion_required"});
+  assert.deepEqual(await data.readPracticeGeneration("student-a"),{outcome:"password_completion_required"});
 });

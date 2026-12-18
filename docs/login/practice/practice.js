@@ -226,7 +226,7 @@ async function initialize() {
   }
   const readPlan = () => browserData.readAssignments({practiceSlots:true, expectedUserId:current.userId});
   const [assignmentRead, generationRead] = await Promise.all([
-    readPlan(), browserData.readPracticeGeneration(),
+    readPlan(), browserData.readPracticeGeneration(current.userId),
   ]);
   if (leaving || accessBlocked) return;
   const deniedRead = [assignmentRead, generationRead].find((read) =>
@@ -300,7 +300,7 @@ async function initialize() {
   retrySync.addEventListener("click", () => { void syncAll().catch(() => {}); });
   const authorizeStart = createPracticeStart({
     readAssignments: readPlan,
-    readGeneration: () => browserData.readPracticeGeneration(),
+    readGeneration: () => browserData.readPracticeGeneration(current.userId),
     initialGeneration: generationRead.credentialGeneration,
     durable: !memoryOnly,
   });
