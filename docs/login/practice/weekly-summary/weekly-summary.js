@@ -1,6 +1,7 @@
 import { browserData } from "../../supabase.js?auth=operator-onboarding-v1&passages=1";
 import { createSessionJournal } from "../session-journal.js";
 import { createSessionRecorder, scopedPartition } from "../session-recorder.js?passages=1";
+import { createUploadStatus } from "../upload-status.js";
 import { createSessionOwnership } from "../session-ownership.js";
 import { buildWeeklySummary } from "../weekly-summary-model.js";
 import { safeLocalStorage, summarySnapshot } from "../weekly-summary-cache.js";
@@ -54,7 +55,7 @@ async function initialize() {
   let locks = null;
   try { locks = window.navigator.locks; } catch { /* Web Locks are unavailable. */ }
   const partitions = [userId, scopedPartition(userId)];
-  const uploadStates = new Map();
+  const uploads = createUploadStatus();
   const recorders = partitions.map(partitionKey => createSessionRecorder({ userId, partitionKey, journal,
     ownership: createSessionOwnership(locks, userId),
     syncWhenAnotherTabActive: true,
@@ -67,7 +68,7 @@ async function initialize() {
         denyAccess();
         return;
       }
-      uploadStates.set(partitionKey, state);
+      uploads.update(partitionKey, state);
       if (state === "synced") void refreshSummary();
       void showQueue();
     },
@@ -164,10 +165,10 @@ async function initialize() {
       if (accessBlocked) return;
       const pending = entries.some((item) => item.state === "pending");
       const rejected = entries.some((item) => item.state === "rejected");
-      const retryable = pending && navigator.onLine && (state === "retry" || [...uploadStates.values()].includes("retry"));
+      const retryable = pending && navigator.onLine && (state === "retry" || uploads.current() === "retry");
       uploadStatus.textContent = retryable
         ? "Not synced—retry" :
-        pending && [...uploadStates.values()].includes("syncing") ? "Practice still syncing" :
+        pending && uploads.current() === "syncing" ? "Practice still syncing" :
           pending ? "Waiting to sync" : rejected ? "A Practice Session was rejected." : "";
       retryUpload.hidden = !retryable;
     } catch {

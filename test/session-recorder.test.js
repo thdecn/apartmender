@@ -315,3 +315,21 @@ test('older clients cannot recover or drain a scoped marker or its queued event'
   await createSessionRecorder({...options,partitionKey,submit:async()=>({outcome:'duplicate',contractVersion:2,eventId})}).sync();
   assert.deepEqual(await store.read(partitionKey),{open:{},queue:{}});
 });
+
+test("a failed pending upload keeps retry visible alongside a rejection until another tab drains the queue", async () => {
+  const journal = createMemorySessionJournal(), states = [];
+  await journal.change("student", bucket => {
+    bucket.queue.old = {state:"rejected"};
+    bucket.queue.next = {state:"pending", event:{eventVersion:1}};
+  });
+  const recorder = createSessionRecorder({userId:"student", journal, onStatus:state => states.push(state),
+    submit:async () => ({outcome:"retry"})});
+  await recorder.sync();
+  assert.equal(states.at(-1), "retry");
+  await journal.change("student", bucket => { delete bucket.queue.next; });
+  await recorder.sync();
+  assert.equal(states.at(-1), "rejected");
+  await journal.change("student", bucket => { delete bucket.queue.old; });
+  await recorder.sync();
+  assert.equal(states.at(-1), "idle");
+});

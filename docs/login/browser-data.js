@@ -463,7 +463,7 @@ export function createBrowserData({
       const plan = await readPracticeSlots();
       const identity = await sessionIdentity();
       if (identity.outcome !== 'authenticated') return identity;
-      return identity.userId === expectedUserId ? plan : {outcome:'account_denied'};
+      return identity.userId === expectedUserId ? plan : {outcome:'identity_changed'};
     }
     return callProtectedRpc("student_active_assignments_v1", (data) => {
       if (data?.contractVersion !== 1 || data.outcome !== "assignments"
@@ -580,15 +580,16 @@ export function createBrowserData({
     if (!validatedUserId) return { outcome: "unauthenticated" };
     if (pendingRecoveryProgress(validatedUserId)) return { outcome: "account_denied" };
     try {
+      const version = event.eventVersion === 2 ? 2 : 1;
       const { data, error, status } = await client.rpc(
-        event.eventVersion === 2 ? "student_ingest_practice_session_v2" : "student_ingest_practice_session_v1", { payload: event });
+        `student_ingest_practice_session_v${version}`, { payload: event });
       if (error) {
         if (status === 401) return { outcome: "unauthenticated" };
         if (error.code === "42501") return { outcome: "account_denied" };
         if (error.code === "55000") return { outcome: "practice_not_ready" };
         return { outcome: "retry" };
       }
-      return data?.contractVersion === (event.eventVersion === 2 ? 2 : 1) ? data : { outcome: "retry" };
+      return data?.contractVersion === version ? data : { outcome: "retry" };
     } catch {
       return { outcome: "retry" };
     }

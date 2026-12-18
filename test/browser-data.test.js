@@ -1086,5 +1086,5 @@ test('scoped Home falls back only when the slot RPC is absent and keeps reads bo
   assert.equal((await data.readAssignments(options)).outcome,'account_denied');
   assert.deepEqual(calls,['student_practice_slots_v1']);
   reason = 'PGRST202';
-  assert.equal((await data.readAssignments({...options,expectedUserId:'previous-student'})).outcome,'account_denied');
+  assert.equal((await data.readAssignments({...options,expectedUserId:'previous-student'})).outcome,'identity_changed');
 });

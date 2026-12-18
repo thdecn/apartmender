@@ -7,8 +7,7 @@ export function createPracticeStart({ readAssignments, readGeneration,
   return async selected => {
     const slot = typeof selected === "string" ? {assignmentId:selected} : selected;
     const assignments = await readAssignments();
-    if (assignments.outcome === "account_denied"
-      || assignments.outcome === "unauthenticated") return { outcome: assignments.outcome };
+    if (["account_denied", "unauthenticated", "identity_changed"].includes(assignments.outcome)) return { outcome: assignments.outcome };
     if (assignments.outcome === "assignments_loaded"
       && !assignments.assignments.some((item) => item.assignmentId === slot.assignmentId
         && item.instructionId === slot.instructionId && (!item.instructionId || item.position === slot.position))) {

@@ -16,7 +16,7 @@ test.beforeEach(async ({page}) => {
   await page.route('**/login/supabase.js?*', route => route.fulfill({contentType:'text/javascript',body:`
     import {createBrowserData} from '/login/browser-data.js?auth=operator-onboarding-v1&passages=1';
     const user = {id:'${student}'};
-    const auth = {getUser:async()=>({data:{user}}), getSession:async()=>({data:{session:{user}}}),
+    const auth = {getUser:async()=>({data:{user}}), getSession:async()=>({data:{session:{user:{id:sessionStorage.getItem('test-actor') ?? user.id}}}}),
       onAuthStateChange(cb){queueMicrotask(()=>cb('INITIAL_SESSION',{user}));return {data:{subscription:{unsubscribe(){}}}};}};
     const client = {auth, rpc:async(name,args)=>{
       const r=await fetch('/rpc/'+name,{method:'POST',body:JSON.stringify(args??{})});
@@ -66,6 +66,7 @@ test('overlapping slots browse independently, preserve the next-bar cue and uplo
   await expect(page.locator('#counter')).toHaveText('1');
   await page.locator('#mistake-btn').click(); await expect(page.locator('#counter')).toHaveText('0');
   await scoreThree(page); await measure(page,5);
+  await expect(page.locator('#practice-timer-value')).not.toHaveText('0:00');
   slots[0] = makeSlot(3,'right',6,6); holdUploads = true;
   await scoreThree(page); await measure(page,6);
   await scoreThree(page);
@@ -166,4 +167,31 @@ test('new private entrypoints bypass a cached pre-passages adapter and presenter
     .filter(url=>url.searchParams.get('passages')==='1').map(url=>url.pathname));
   for (const name of ['/login/supabase.js','/login/browser-data.js','/login/practice/fingering-card.js'])
     expect(versioned).toContain(name);
+});
+
+test('a stale unavailable hand refreshes to the playable replacement before checking renderer support', async({page})=>{
+  const piece = 'czerny-op-821-no-2';
+  slots[0] = {...makeSlot(1,'left',1,1),slug:piece};
+  await page.reload();
+  const old = page.getByRole('button',{name:/Slot 1 .*Left hand/});
+  await expect(old).toBeVisible();
+  slots[0] = {...makeSlot(3,'together',1,1),slug:piece};
+  await old.click();
+  const replacement = page.getByRole('button',{name:/Slot 1 .*Hands together/});
+  await expect(replacement).toBeVisible();
+  await replacement.click();
+  await expect(page.locator('#good-btn')).toBeEnabled();
+});
+
+test('a tab-local identity change stops its own slot without broadcasting an account ban', async({page})=>{
+  await page.evaluate(id=>{
+    window.peerNotices = [];
+    window.peer = new BroadcastChannel('apartmender-practice-access:'+id);
+    window.peer.onmessage = event => window.peerNotices.push(event.data);
+    sessionStorage.setItem('test-actor','55555555-5555-4555-8555-555555555555');
+  },student);
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  await expect(page.locator('#sync-status')).toContainText('Sign in again');
+  expect(await page.evaluate(()=>window.peerNotices)).toEqual([]);
 });

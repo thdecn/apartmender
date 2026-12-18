@@ -56,7 +56,7 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
         onStatus("syncing");
         let outcome;
         try { outcome = await submit(queued.event); }
-        catch { onStatus("retry"); break; }
+        catch { onStatus("retry"); return; }
         if (ACKNOWLEDGED.has(outcome?.outcome) && outcome.eventId === id && outcome.contractVersion === queued.event.eventVersion) {
           await journal.change(partitionKey, (partition) => {
             if (JSON.stringify(partition.queue[id]?.event) === JSON.stringify(queued.event)) {
@@ -77,13 +77,14 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
             || (outcome.contractVersion === undefined
               && TRANSPORT_ACCESS_BLOCKED.has(outcome.outcome)))) {
           onStatus(outcome.outcome);
-          break;
+          return;
         } else {
           onStatus("retry");
-          break;
+          return;
         }
       }
       if (hasRejected) onStatus("rejected");
+      else if (!Object.keys(queue).length) onStatus("idle");
     })().finally(() => { syncing = null; });
     return syncing;
   }

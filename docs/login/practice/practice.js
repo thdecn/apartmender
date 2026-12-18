@@ -3,6 +3,7 @@ import { mountPractice } from "../../practice-host.js?passages=1";
 import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1";
 import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js";
 import { createSessionRecorder, scopedPartition } from "./session-recorder.js?passages=1";
+import { createUploadStatus } from "./upload-status.js";
 import { createSessionOwnership } from "./session-ownership.js";
 import { createPracticeStart } from "./practice-start.js?passages=1";
 import { safeLocalStorage, summarySnapshot } from "./weekly-summary-cache.js";
@@ -158,9 +159,13 @@ async function initialize() {
       syncStatus.textContent = "Account access has changed. Please contact your teacher.";
       return;
     }
-    if (status === "unauthenticated" || status === "account_denied") {
+    if (["unauthenticated", "account_denied", "identity_changed"].includes(status)) {
       blockPracticeAccess();
       void practiceHost?.finish();
+      if (status === "identity_changed") {
+        display.textContent = "";
+        commentsSection.hidden = true;
+      }
       syncStatus.textContent = "Sign in again to sync Practice.";
       retrySync.hidden = true;
       return;
@@ -185,13 +190,8 @@ async function initialize() {
     }
   });
   try {
-    const uploadStates = new Map();
-    function queueStatus(key, state) {
-      if (!["syncing", "synced", "retry", "rejected"].includes(state)) return onRecorderStatus(state);
-      uploadStates.set(key, state);
-      const states = [...uploadStates.values()];
-      onRecorderStatus(["retry", "rejected", "syncing"].find(value => states.includes(value)) ?? "synced");
-    }
+    const uploads = createUploadStatus();
+    const queueStatus = (key, state) => onRecorderStatus(uploads.update(key, state));
     function createRecorder(partitionKey) {
       // Keep v2 markers and pending events out of legacy clients' v1 bucket.
       // Both versions still share the same Student-wide ownership lock.
@@ -220,7 +220,7 @@ async function initialize() {
   ]);
   if (leaving || accessBlocked) return;
   const deniedRead = [assignmentRead, generationRead].find((read) =>
-    read.outcome === "account_denied" || read.outcome === "unauthenticated");
+    ["account_denied", "unauthenticated", "identity_changed"].includes(read.outcome));
   if (deniedRead) {
     onRecorderStatus(deniedRead.outcome);
     return;
@@ -280,7 +280,7 @@ async function initialize() {
     const latest = await readPlan();
     if (request !== homeRead || leaving || accessBlocked || !practiceHost.isHome()) return;
     if (latest.outcome === "assignments_loaded") practiceHost.updatePieces(assignmentHome(latest.assignments));
-    if (["account_denied","unauthenticated"].includes(latest.outcome)) onRecorderStatus(latest.outcome);
+    if (["account_denied","unauthenticated","identity_changed"].includes(latest.outcome)) onRecorderStatus(latest.outcome);
   }
 
   const syncAll = () => Promise.all(recorders.map((entry) => entry.sync()));
@@ -296,10 +296,6 @@ async function initialize() {
     onHome: refreshHome,
     open: async (piece) => {
       if (accessBlocked) return false;
-      if (piece.instructionId && piece.hands !== "together" && !fingeringCard.supports(piece)) {
-        pieceStatus.textContent = "The assigned hand is unavailable in this edition.";
-        return false;
-      }
       homeRead++;
       const authority = await authorizeStart(piece);
       if (leaving || accessBlocked) return false;
@@ -308,7 +304,7 @@ async function initialize() {
         pieceStatus.textContent = piece.instructionId ? "The assignments changed. Choose a current slot." : "This Piece is no longer assigned.";
         return false;
       }
-      if (authority.outcome === "account_denied" || authority.outcome === "unauthenticated") {
+      if (["account_denied", "unauthenticated", "identity_changed"].includes(authority.outcome)) {
         onRecorderStatus(authority.outcome);
         pieceStatus.textContent = "Account access has changed. Please sign in again.";
         return false;
@@ -320,6 +316,10 @@ async function initialize() {
         return false;
       }
       if (accessBlocked) return false;
+      if (piece.instructionId && piece.hands !== "together" && !fingeringCard.supports(piece)) {
+        pieceStatus.textContent = "The assigned hand is unavailable in this edition.";
+        return false;
+      }
       recorder = piece.instructionId ? scopedRecorder : legacyRecorder;
       const opened = await recorder.open({
         assignmentId: piece.assignmentId,
