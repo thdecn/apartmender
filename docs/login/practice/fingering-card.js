@@ -3,7 +3,7 @@ import { createFingeringControls } from '../fingering-controls.js';
 import { notationPilot } from '../notation-pilot.js';
 
 // Private presentation injected into the existing host; it owns no Practice state.
-export function createFingeringCard({ browserData, loadEdition = loadNotationEdition }) {
+export function createFingeringCard({ browserData, visitContext, loadEdition = loadNotationEdition }) {
   let generation = 0, renderer, view, edition, controller, selected = null, active = null;
   const panel = document.createElement('div'), scoreArea = document.createElement('div');
   const editor = createFingeringControls({onSave:(id,operation)=>{void view?.save(id,operation);},onRetry:id=>{void view?.retry(id);}});
@@ -64,8 +64,11 @@ export function createFingeringCard({ browserData, loadEdition = loadNotationEdi
       // open() emits not_loaded while constructing its new scope: only subscribe
       // after that initial read, so the loading event cannot destroy the renderer.
       let opened = false;
-      view = browserData.createFingerings({onChange:data => { if (opened) void render(data); }});
+      const visit = input.piece.instructionId ? visitContext() : {};
+      if (input.piece.instructionId && !visit.visitToken) throw Error('Practice visit ended.');
+      view = browserData.createFingerings({...visit,onChange:data => { if (opened) void render(data); }});
       const result = await view.open({assignmentId:input.piece.assignmentId,index:edition.score.index,
+        visibleNoteIds:[...card.currentNoteIds,...card.previewNoteIds],
         measureIds:[card.currentMeasureId,...(card.previewMeasureId ? [card.previewMeasureId] : [])]});
       if (stale()) return;
       if (result.outcome !== 'fingerings') throw Error('Latest fingerings could not be loaded.');

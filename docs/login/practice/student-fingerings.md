@@ -43,3 +43,19 @@ poisoned bare module caches. These are not new hosted or manual device
 results. Fresh macOS Safari, iPhone Safari, iPad Firefox and owner usability
 observations remain final #66 / `.19` and `.8` gates. Teacher host integration
 and public route integration retain their own issues.
+
+## Assigned passage visits
+
+When a slot uses personalized notation, Practice opens a Sludge fingering visit
+before creating its timing marker. Both use the same event UUID. Each displayed
+card reads and saves by written bar using the in-memory visit token, including
+the selected hand's normal preview. This lets a Student finish the original
+passage after the Teacher clears or replaces the last slot. Returning Home
+closes the visit, refreshes the plan, and leaves the original timing event in
+the usual retry queue. A new personalized visit requires a current online
+authorization. Timing recovery never restores a token.
+
+The two-role regression in `e2e/student-fingering-visits-local.spec.js` runs
+against a freshly reset **disposable local** Sludge stack with the visit
+migration. It covers both Teacher changes, preview edits, normal completion,
+early exit and retry after a lost timing acknowledgement.

@@ -1,13 +1,13 @@
-import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1";
+import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1";
 import { mountPractice } from "../../practice-host.js?passages=1";
-import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1";
+import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1";
 import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js";
-import { createSessionRecorder, scopedPartition } from "./session-recorder.js?passages=1";
+import { createSessionRecorder, scopedPartition } from "./session-recorder.js?passages=1&visits=1";
 import { createUploadStatus } from "./upload-status.js";
 import { createSessionOwnership } from "./session-ownership.js";
 import { createPracticeStart, practiceAccessLost } from "./practice-start.js?passages=1";
 import { safeLocalStorage, summarySnapshot } from "./weekly-summary-cache.js";
-import { createFingeringCard } from './fingering-card.js?passages=1';
+import { createFingeringCard } from './fingering-card.js?passages=1&visits=1';
 import { notationPilot, legacyFingeringNotice } from '../notation-pilot.js';
 import { mountStudentEarTraining } from "./ear-training-entry.js";
 import { mountStudentWarmUp } from "./warm-up-entry.js";
@@ -42,7 +42,26 @@ async function initialize() {
   let practiceHost;
   let currentUserId = null;
   let warmUp, earTraining;
-  const fingeringCard = createFingeringCard({ browserData });
+  let visitToken;
+  let pageDeparted = false;
+  let visitOpening = false;
+  let restoreHome = false;
+  const fingeringCard = createFingeringCard({ browserData, visitContext: () => ({visitToken, expectedActorId:currentUserId}) });
+  function closeVisit() {
+    const token = visitToken;
+    visitToken = undefined;
+    if (token) void browserData.closeFingeringVisit(token, currentUserId);
+  }
+  window.addEventListener("pagehide", () => {
+    pageDeparted = true;
+    restoreHome = Boolean(visitToken || visitOpening);
+    if (visitToken) fingeringCard.clear();
+    closeVisit();
+  });
+  window.addEventListener("pageshow", event => {
+    if (event.persisted && restoreHome) window.location.reload();
+    else pageDeparted = false;
+  });
   if (!notationPilot.student) {
     const notice = document.createElement('p');
     notice.className = 'notation-pilot-notice'; notice.setAttribute('role', 'status');
@@ -51,6 +70,7 @@ async function initialize() {
   }
   function blockPracticeAccess() {
     accessBlocked = true;
+    closeVisit();
     activityMessage.textContent = "";
     warmUp?.dispose();
     earTraining?.dispose();
@@ -74,6 +94,7 @@ async function initialize() {
     event.preventDefault();
     if (leaving) return;
     leaving = true;
+    closeVisit();
     warmUp?.dispose();
     earTraining?.dispose();
     fingeringCard.clear();
@@ -337,24 +358,65 @@ async function initialize() {
         return false;
       }
       recorder = piece.instructionId ? scopedRecorder : legacyRecorder;
-      const opened = await recorder.open({
-        assignmentId: piece.assignmentId,
-        instructionId: piece.instructionId,
-        pieceVersion: fingeringCard.supports(piece) ? piece.notation?.version ?? piece.version : piece.version,
-        credentialGeneration: authority.credentialGeneration,
-      });
-      if (!opened) pieceStatus.textContent = "Practice is already open in another tab or unavailable here.";
-      if (accessBlocked) {
+      let entryFailure;
+      const needsVisit = piece.instructionId && fingeringCard.supports(piece);
+      async function authorizeVisit(eventId) {
+        const visit = await browserData.openFingeringVisit(piece, eventId, authority.credentialGeneration, currentUserId);
+        if (visit.outcome !== "opened") {
+          entryFailure = visit.outcome;
+          return false;
+        }
+        visitToken = visit.visitToken;
+        if (!leaving && !accessBlocked && !pageDeparted) return true;
+        closeVisit();
+        return false;
+      }
+      let opened;
+      try {
+        visitOpening = Boolean(needsVisit);
+        opened = await recorder.open({
+          assignmentId: piece.assignmentId,
+          instructionId: piece.instructionId,
+          pieceVersion: fingeringCard.supports(piece) ? piece.notation?.version ?? piece.version : piece.version,
+          credentialGeneration: authority.credentialGeneration,
+        }, needsVisit ? authorizeVisit : undefined);
+      } catch (error) {
+        closeVisit();
+        throw error;
+      } finally {
+        visitOpening = false;
+      }
+      if (!opened && entryFailure === "visit_denied") {
+        const latest = await readPlan();
+        if (leaving || accessBlocked || pageDeparted) return false;
+        if (latest.outcome === "assignments_loaded") practiceHost.updatePieces(assignmentHome(latest.assignments));
+        if (practiceAccessLost(latest.outcome)) onRecorderStatus(latest.outcome);
+        pieceStatus.textContent = "The passage could not be opened. Choose a current slot.";
+      } else if (practiceAccessLost(entryFailure)) {
+        onRecorderStatus(entryFailure);
+      } else if (!opened) {
+        pieceStatus.textContent = entryFailure ? "Personalized notation is unavailable. Reconnect and reopen the passage."
+          : "Practice is already open in another tab or unavailable here.";
+      }
+      if (accessBlocked || leaving || pageDeparted) {
+        closeVisit();
         await recorder.cancelOpen();
         return false;
       }
       return opened;
     },
-    canContinue: () => !accessBlocked,
-    cancel: () => recorder.cancelOpen(),
+    canContinue: () => !accessBlocked && !leaving && !pageDeparted,
+    cancel: () => { closeVisit(); return recorder.cancelOpen(); },
     pause: (elapsedMs) => recorder.pause(elapsedMs),
-    resume: () => recorder.resume(),
-    finish: (elapsedMs) => recorder.finish(elapsedMs),
+    resume: async () => {
+      const resumed = await recorder.resume();
+      if (!resumed) closeVisit();
+      return resumed;
+    },
+    finish: async elapsedMs => {
+      await recorder.finish(elapsedMs);
+      closeVisit();
+    },
     onUnavailable: (message) => { pieceStatus.textContent = message; },
   } });
   piecesSection.hidden = false;

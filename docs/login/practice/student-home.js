@@ -41,7 +41,7 @@ function scopedPiece(piece, slot) {
   const passageCards = cardsForPassage(imagePassageEdition(piece), {firstBar, lastBar});
   passageCards.reverse(); // The Practice host browses a reverse-chronological card list.
   const bars = firstBar === null ? "Whole piece" : firstBar === lastBar ? "Bar " + firstBar : "Bars " + firstBar + "–" + lastBar;
-  return {...piece, assignmentId, instructionId, hands, position, passageCards,
+  return {...piece, assignmentId, instructionId, hands, firstBar, lastBar, position, passageCards,
     slotLabel:"Slot " + position + " · " + piece.label + " · " + handLabel[hands] + " · " + bars};
 }
 

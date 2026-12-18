@@ -121,15 +121,19 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
       }
       await recoverWithLock(release);
     },
-    async open({ assignmentId, instructionId, pieceVersion, credentialGeneration }) {
+    async open({ assignmentId, instructionId, pieceVersion, credentialGeneration }, authorizeEvent) {
       if (!assignmentId || !pieceVersion || !Number.isSafeInteger(credentialGeneration)
         || credentialGeneration < 1) return false;
       const release = await ownership.claim();
       if (!release) return false;
       const id = uuid();
-      const startedAt = now();
       let recovered = false;
       try {
+        if (authorizeEvent && !(await authorizeEvent(id))) {
+          await release();
+          return false;
+        }
+        const startedAt = now();
         await journal.change(partitionKey, (partition) => {
           for (const [openId, marker] of Object.entries(partition.open)) {
             finalize(partition, openId, marker.lastActiveAt, marker.elapsedMs);
