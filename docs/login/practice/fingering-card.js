@@ -27,6 +27,7 @@ export function createFingeringCard({ browserData, loadEdition = loadNotationEdi
     selected = null; snapshot = null; active = null; editor.unavailable(''); panel.remove();
   }
   async function show(input) {
+    input.onDisplay?.(false);
     const retained = active?.piece.assignmentId === input.piece.assignmentId ? selected : null;
     const keepEdition = edition?.version === input.piece.notation?.version;
     reset(keepEdition); active = input; selected = retained;
@@ -50,13 +51,14 @@ export function createFingeringCard({ browserData, loadEdition = loadNotationEdi
         if (stale()) return;
         snapshot = data;
         if (data.outcome !== 'fingerings') {
-          controls.hidden = true; renderer?.destroy();
+          input.onDisplay?.(false); controls.hidden = true; renderer?.destroy();
           status.textContent = 'Fingering access changed. Reopen this Piece after signing in.'; return;
         }
         const overrides = Object.fromEntries(data.overrides.map(row => [row.noteId,row]));
         for (const draft of data.drafts) overrides[draft.noteId] = draft.operation;
         controls.hidden = false; updateControls();
         const result = await renderer.render({score:edition.score,card,overrides,selectedNoteId:selected});
+        if (!stale() && result.outcome !== 'superseded') input.onDisplay?.(result.outcome === 'rendered');
         if (!stale() && result.outcome === 'error') { controls.hidden = true; status.textContent = 'Score rendering failed. Reload fingerings to retry.'; }
       };
       // open() emits not_loaded while constructing its new scope: only subscribe
@@ -70,7 +72,7 @@ export function createFingeringCard({ browserData, loadEdition = loadNotationEdi
       opened = true; await render(result);
     } catch (error) {
       if (stale()) return;
-      renderer?.destroy(); controls.hidden = true;
+      input.onDisplay?.(false); renderer?.destroy(); controls.hidden = true;
       status.textContent = 'Latest fingerings unavailable. Personalized notation is not shown. Reconnect and reload.';
     }
     if (!stale()) reload.disabled = false;

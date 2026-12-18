@@ -9,6 +9,7 @@
     "rec-demo:test": "npm --prefix experiments/rec-demo test",
     "rec-demo:test:browser": "npm --prefix experiments/rec-demo run test:browser",
     "test": "node --test",
+    "test:student-passages": "playwright test e2e/student-passages.spec.js --workers=1",
     "test:public": "playwright test e2e/catalog.spec.js e2e/public-practice.spec.js e2e/public-score.spec.js e2e/notation-descriptor.spec.js --workers=1",
     "test:notation": "playwright test --config=playwright.notation.config.mjs",
     "test:notation:evidence": "node tools/check-notation-evidence.mjs",

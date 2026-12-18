@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { createPracticeStart } from "../docs/login/practice/practice-start.js";
 import { createBrowserData } from "../docs/login/browser-data.js";
 import { readPublicSupabaseConfig } from "../docs/login/config.js";
 
@@ -1068,3 +1069,75 @@ function fakeClient({ user = null } = {}) {
     from: () => ({ select: async () => ({ data: [], error: null, status: 200 }) }),
   };
 }
+
+test('scoped Home falls back only when the slot RPC is absent and keeps reads bound to the signed-in Student', async () => {
+  const client = fakeClient({user:{id:"student-a"}});
+  client.auth.getSession = async () => ({data:{session:{user:{id:"student-a"}}}});
+  const calls = [];
+  let reason = 'PGRST202';
+  client.rpc = async name => {
+    calls.push(name);
+    if (name === 'student_practice_slots_v1') return {error:{code:reason},status:404};
+    return {data:{contractVersion:1,outcome:'assignments',assignments:[]},status:200};
+  };
+  const data = createData(client), options = {practiceSlots:true,expectedUserId:'student-a'};
+  assert.deepEqual(await data.readAssignments(options),{outcome:'assignments_loaded',assignments:[]});
+  assert.deepEqual(calls,['student_practice_slots_v1','student_active_assignments_v1']);
+  reason = '42501'; calls.length = 0;
+  assert.equal((await data.readAssignments(options)).outcome,'account_denied');
+  assert.deepEqual(calls,['student_practice_slots_v1']);
+  reason = 'PGRST202';
+  assert.equal((await data.readAssignments({...options,expectedUserId:'previous-student'})).outcome,'identity_changed');
+});
+
+test("an unreachable session refresh preserves verified offline starts and explicit slot denials",async () => {
+  const client = fakeClient({user:{id:"student-a"}});
+  const data = createData(client);
+  await data.validateCurrentUser();
+  client.auth.getSession = async () => ({error:{status:503}});
+  let denial = false;
+  client.rpc = async name => ({error:{code:denial && name === "student_practice_slots_v1" ? "42501" : "503"}});
+  const start = createPracticeStart({durable:true,initialGeneration:7,
+    readAssignments:()=>data.readAssignments({practiceSlots:true,expectedUserId:"student-a"}),
+    readGeneration:()=>data.readPracticeGeneration("student-a")});
+  const piece = {assignmentId:"assignment",instructionId:"instruction",position:1};
+  assert.deepEqual(await start(piece),{outcome:"ready",credentialGeneration:7});
+  denial = true;
+  assert.deepEqual(await start(piece),{outcome:"account_denied"});
+  client.auth.getSession = async () => ({data:{session:null}});
+  assert.deepEqual(await start(piece),{outcome:"unauthenticated"});
+});
+
+test("scoped Practice preserves recovery intent through an Auth outage and distinguishes expired upload sessions",async () => {
+  const client = fakeClient({user:{id:"student-a"}});
+  const local = new MapStorage();
+  const data = createBrowserData({config,createClient:()=>client,storage:local,history:{},location:{hash:""}});
+  await data.validateCurrentUser();
+  client.auth.getSession = async () => ({error:{status:503}});
+  assert.deepEqual(await data.ingestPractice({eventVersion:2},"student-a"),{outcome:"retry"});
+  client.auth.getSession = async () => ({error:{status:401}});
+  assert.deepEqual(await data.ingestPractice({eventVersion:1},"student-a"),{outcome:"unauthenticated"});
+  client.auth.getSession = async () => ({error:{status:503}});
+  local.setItem("apartmender-auth-session-recovery-student-a",JSON.stringify({
+    version:1,operationId:"recovery-test",phase:"setup"}));
+  assert.deepEqual(await data.readAssignments({practiceSlots:true,expectedUserId:"student-a"}),
+    {outcome:"password_completion_required"});
+  assert.deepEqual(await data.readPracticeGeneration("student-a"),{outcome:"password_completion_required"});
+});
+
+test("recovery that begins while Auth is resolving prevents an owner-bound upload",async () => {
+  const local = new MapStorage();
+  const client = fakeClient({user:{id:"student-a"}});
+  const data = createBrowserData({config,createClient:()=>client,storage:local,history:{},location:{hash:""}});
+  await data.validateCurrentUser();
+  let resolveSession;
+  client.auth.getSession = () => new Promise(resolve=>{resolveSession=resolve;});
+  let submissions = 0;
+  client.rpc = () => { submissions++; };
+  const submit = data.ingestPractice({eventVersion:2},"student-a");
+  local.setItem("apartmender-auth-session-recovery-student-a",JSON.stringify({
+    version:1,operationId:"mid-refresh",phase:"setup"}));
+  resolveSession({data:{session:{user:{id:"student-a"},access_token:"fixture"}}});
+  assert.deepEqual(await submit,{outcome:"password_completion_required"});
+  assert.equal(submissions,0);
+});

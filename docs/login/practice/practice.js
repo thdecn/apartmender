@@ -1,12 +1,13 @@
-import { browserData } from "../supabase.js?auth=operator-onboarding-v1";
-import { mountPractice } from "../../practice-host.js";
-import { buildAssignmentHome, studentComments } from "./student-home.js";
+import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1";
+import { mountPractice } from "../../practice-host.js?passages=1";
+import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1";
 import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js";
-import { createSessionRecorder } from "./session-recorder.js";
+import { createSessionRecorder, scopedPartition } from "./session-recorder.js?passages=1";
+import { createUploadStatus } from "./upload-status.js";
 import { createSessionOwnership } from "./session-ownership.js";
-import { createPracticeStart } from "./practice-start.js";
+import { createPracticeStart, practiceAccessLost } from "./practice-start.js?passages=1";
 import { safeLocalStorage, summarySnapshot } from "./weekly-summary-cache.js";
-import { createFingeringCard } from './fingering-card.js';
+import { createFingeringCard } from './fingering-card.js?passages=1';
 import { notationPilot, legacyFingeringNotice } from '../notation-pilot.js';
 import { mountStudentEarTraining } from "./ear-training-entry.js";
 import { mountStudentWarmUp } from "./warm-up-entry.js";
@@ -23,6 +24,9 @@ const piecesSection = document.querySelector("#pieces-section");
 const pieceList = document.querySelector("#piece-list");
 const pieceStatus = document.querySelector("#piece-status");
 const syncStatus = document.querySelector("#sync-status");
+const uploadMessage = document.createTextNode("");
+const activityMessage = document.createTextNode("");
+syncStatus.append(uploadMessage, " ", activityMessage);
 const retrySync = document.querySelector("#retry-sync");
 const modePicker = document.querySelector("#student-practice-mode");
 const summaryLink = document.querySelector("#weekly-summary-link");
@@ -32,7 +36,7 @@ initialize();
 
 async function initialize() {
   let leaving = false;
-  let recorder;
+  let recorder, legacyRecorder, scopedRecorder;
   const recorders = [];
   let accessBlocked = false;
   let practiceHost;
@@ -47,6 +51,7 @@ async function initialize() {
   }
   function blockPracticeAccess() {
     accessBlocked = true;
+    activityMessage.textContent = "";
     warmUp?.dispose();
     earTraining?.dispose();
     fingeringCard.clear();
@@ -155,22 +160,35 @@ async function initialize() {
     if (status === "disabled" || status === "password_change_required") {
       blockPracticeAccess();
       void practiceHost?.finish();
-      syncStatus.textContent = "Account access has changed. Please contact your teacher.";
+      uploadMessage.textContent = "Account access has changed. Please contact your teacher.";
       return;
     }
-    if (status === "unauthenticated" || status === "account_denied") {
+    if (status === "password_completion_required") {
+      blockPracticeAccess();
+      display.textContent = "";
+      commentsSection.hidden = true;
+      const login = new URL("../", practiceDirectory());
+      login.hash = location.hash;
+      void Promise.resolve(practiceHost?.finish()).finally(() => window.location.replace(login.href));
+      return;
+    }
+    if (practiceAccessLost(status)) {
       blockPracticeAccess();
       void practiceHost?.finish();
-      syncStatus.textContent = "Sign in again to sync Practice.";
+      if (status === "identity_changed") {
+        display.textContent = "";
+        commentsSection.hidden = true;
+      }
+      uploadMessage.textContent = "Sign in again to sync Practice.";
       retrySync.hidden = true;
       return;
     }
     if (status === "practice_not_ready") {
-      syncStatus.textContent = "Practice upload is not ready yet. Your session remains saved.";
+      uploadMessage.textContent = "Practice upload is not ready yet. Your session remains saved.";
       retrySync.hidden = true;
       return;
     }
-    syncStatus.textContent = {
+    uploadMessage.textContent = {
       retry: memoryOnly
         ? "Practice is unsaved on this device. Retry before closing this page."
         : "Practice is waiting to sync. Retry when connected.",
@@ -185,38 +203,38 @@ async function initialize() {
     }
   });
   try {
-    const recorderOptions = {
-      userId: current.userId,
-      submit: (event) => browserData.ingestPractice(event),
-      onStatus: onRecorderStatus,
-    };
-    recorder = createSessionRecorder({
-      ...recorderOptions,
-      journal,
-      ownership: memoryOnly ? undefined
-        : createSessionOwnership(locks, current.userId),
-      syncWhenAnotherTabActive: Boolean(accessChannel),
-    });
-    recorders.push(recorder);
-    if (backlogJournal) {
-      recorders.push(createSessionRecorder({
-        ...recorderOptions,
-        journal: backlogJournal,
-        ownership: createSessionOwnership(null, current.userId),
-      }));
+    const uploads = createUploadStatus();
+    const queueStatus = (key, state) => onRecorderStatus(uploads.update(key, state));
+    function createRecorder(partitionKey) {
+      // Keep v2 markers and pending events out of legacy clients' v1 bucket.
+      // Both versions still share the same Student-wide ownership lock.
+      const options = {userId: current.userId, partitionKey, submit: event => accessBlocked || leaving
+        ? Promise.resolve({outcome:"retry"}) : browserData.ingestPractice(event, current.userId)};
+      const currentRecorder = createSessionRecorder({...options, journal, onStatus:state => queueStatus(partitionKey,state),
+        ownership: memoryOnly ? undefined : createSessionOwnership(locks, current.userId),
+        syncWhenAnotherTabActive: Boolean(accessChannel)});
+      recorders.push(currentRecorder);
+      if (backlogJournal) recorders.push(createSessionRecorder({...options, journal:backlogJournal, onStatus:state => queueStatus("backlog:"+partitionKey,state),
+        ownership:createSessionOwnership(null, current.userId)}));
+      return currentRecorder;
     }
-    await Promise.all(recorders.map((entry) => entry.recover()));
-    if (accessBlocked || leaving) return;
+    legacyRecorder = createRecorder(current.userId);
+    scopedRecorder = createRecorder(scopedPartition(current.userId));
+    for (const entry of recorders) {
+      await entry.recover();
+      if (accessBlocked || leaving) return;
+    }
   } catch {
     pieceStatus.textContent = "Practice storage is unavailable. Please reconnect later.";
     return;
   }
+  const readPlan = () => browserData.readAssignments({practiceSlots:true, expectedUserId:current.userId});
   const [assignmentRead, generationRead] = await Promise.all([
-    browserData.readAssignments(), browserData.readPracticeGeneration(),
+    readPlan(), browserData.readPracticeGeneration(current.userId),
   ]);
   if (leaving || accessBlocked) return;
   const deniedRead = [assignmentRead, generationRead].find((read) =>
-    read.outcome === "account_denied" || read.outcome === "unauthenticated");
+    practiceAccessLost(read.outcome));
   if (deniedRead) {
     onRecorderStatus(deniedRead.outcome);
     return;
@@ -253,38 +271,56 @@ async function initialize() {
 
   const catalog = await loadCatalog();
   if (leaving || accessBlocked) return;
-  const home = buildAssignmentHome(assignmentRead.assignments, catalog ?? []);
-
-  if (catalog === null) {
-    pieceStatus.textContent = "Pieces are unavailable right now.";
-  } else if (home.pieces.length === 0 && !home.hasAssignedPiece) {
-    pieceStatus.textContent = "No Pieces assigned yet.";
-  } else if (home.pieces.length === 0) {
-    pieceStatus.textContent = "Assigned Pieces are unavailable right now.";
-  } else if (home.unavailable > 0) {
-    pieceStatus.textContent = "Some assigned Pieces are unavailable.";
-  } else {
-    pieceStatus.textContent = "";
+  function assignmentHome(assignments) {
+    const home = buildAssignmentHome(assignments, catalog ?? []);
+    if (catalog === null) {
+      pieceStatus.textContent = "Pieces are unavailable right now.";
+    } else if (home.pieces.length === 0 && !home.hasAssignedPiece) {
+      pieceStatus.textContent = "No Pieces assigned yet.";
+    } else if (home.pieces.length === 0) {
+      pieceStatus.textContent = "Assigned Pieces are unavailable right now.";
+    } else if (home.unavailable > 0) {
+      pieceStatus.textContent = "Some assigned Pieces are unavailable.";
+    } else {
+      pieceStatus.textContent = "";
+    }
+    return home.pieces;
+  }
+  const initialPieces = assignmentHome(assignmentRead.assignments);
+  let homeRead = 0;
+  async function refreshHome() {
+    if (leaving || accessBlocked || !practiceHost?.isHome()) return;
+    const request = ++homeRead;
+    const latest = await readPlan();
+    if (request !== homeRead || leaving || accessBlocked || !practiceHost.isHome()) return;
+    if (latest.outcome === "assignments_loaded") practiceHost.updatePieces(assignmentHome(latest.assignments));
+    if (practiceAccessLost(latest.outcome)) onRecorderStatus(latest.outcome);
   }
 
-  const syncAll = () => Promise.all(recorders.map((entry) => entry.sync()));
+  const syncAll = async () => {
+    if (!accessBlocked && !leaving) await Promise.all(recorders.map(entry => entry.sync()));
+  };
   window.addEventListener("online", () => { void syncAll().catch(() => {}); });
   retrySync.addEventListener("click", () => { void syncAll().catch(() => {}); });
   const authorizeStart = createPracticeStart({
-    readAssignments: () => browserData.readAssignments(),
-    readGeneration: () => browserData.readPracticeGeneration(),
+    readAssignments: readPlan,
+    readGeneration: () => browserData.readPracticeGeneration(current.userId),
     initialGeneration: generationRead.credentialGeneration,
     durable: !memoryOnly,
   });
-  practiceHost = mountPractice({ pieces: home.pieces, presentation: fingeringCard, lifecycle: {
+  practiceHost = mountPractice({ pieces: initialPieces, presentation: fingeringCard, lifecycle: {
+    onHome: refreshHome,
     open: async (piece) => {
       if (accessBlocked) return false;
-      const authority = await authorizeStart(piece.assignmentId);
+      homeRead++;
+      const authority = await authorizeStart(piece);
+      if (leaving || accessBlocked) return false;
       if (authority.outcome === "archived") {
-        pieceStatus.textContent = "This Piece is no longer assigned.";
+        practiceHost.updatePieces(assignmentHome(authority.assignments));
+        pieceStatus.textContent = piece.instructionId ? "The assignments changed. Choose a current slot." : "This Piece is no longer assigned.";
         return false;
       }
-      if (authority.outcome === "account_denied" || authority.outcome === "unauthenticated") {
+      if (practiceAccessLost(authority.outcome)) {
         onRecorderStatus(authority.outcome);
         pieceStatus.textContent = "Account access has changed. Please sign in again.";
         return false;
@@ -296,8 +332,14 @@ async function initialize() {
         return false;
       }
       if (accessBlocked) return false;
+      if (piece.instructionId && piece.hands !== "together" && !fingeringCard.supports(piece)) {
+        pieceStatus.textContent = "The assigned hand is unavailable in this edition.";
+        return false;
+      }
+      recorder = piece.instructionId ? scopedRecorder : legacyRecorder;
       const opened = await recorder.open({
         assignmentId: piece.assignmentId,
+        instructionId: piece.instructionId,
         pieceVersion: fingeringCard.supports(piece) ? piece.notation?.version ?? piece.version : piece.version,
         credentialGeneration: authority.credentialGeneration,
       });
@@ -322,7 +364,7 @@ async function initialize() {
     home: document.querySelector("#home"), pieceList,
     canOpen: () => !leaving && !accessBlocked && practiceHost.isHome() && document.querySelector("#warm-up")?.hidden !== false,
     onAccessLost(outcome) {
-      if (outcome === "identity_changed") syncStatus.textContent = "Account has changed. Reload to use Ear Training.";
+      if (outcome === "identity_changed") activityMessage.textContent = "Account has changed. Reload to use Ear Training.";
       else onRecorderStatus(outcome);
     } });
   warmUp = mountStudentWarmUp({ browserData, actorId: current.userId,
@@ -331,7 +373,7 @@ async function initialize() {
       if (outcome === "identity_changed") {
         // Warm Up's old actor view is disposed. Existing Practice/fingering
         // session policy continues to own its separate account transitions.
-        syncStatus.textContent = "Account has changed. Reload to use Warm Up.";
+        activityMessage.textContent = "Account has changed. Reload to use Warm Up.";
       } else onRecorderStatus(outcome);
     } });
 }

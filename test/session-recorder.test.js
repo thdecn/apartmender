@@ -293,3 +293,43 @@ test("cancelling a start after access changes removes only its Open marker", asy
   assert.equal(Object.keys(partition.open).length, 0);
   assert.equal(Object.keys(partition.queue).length, 1);
 });
+
+test('older clients cannot recover or drain a scoped marker or its queued event', async () => {
+  const store = createMemorySessionJournal(), userId = 'student-a';
+  const partitionKey = userId + ':slots-v2';
+  let time = 1_000_000;
+  const options = {userId,journal:store,now:()=>time,uuid:()=>eventId,submit:async()=>({outcome:'retry'})};
+  const scoped = createSessionRecorder({...options,partitionKey});
+  await scoped.open({...details,instructionId:'instruction-before-edit'});
+  time += 5_000; await scoped.pause(4200);
+  await createSessionRecorder(options).recover();
+  assert.equal((await store.read(partitionKey)).open[eventId].instructionId,'instruction-before-edit');
+  const recovered = createSessionRecorder({...options,partitionKey});
+  await recovered.recover();
+  assert.deepEqual(await store.read(userId),{open:{},queue:{}});
+  const event = (await store.read(partitionKey)).queue[eventId].event;
+  assert.equal(event.eventVersion,2); assert.equal(event.instructionId,'instruction-before-edit');
+  assert.equal(event.durationSeconds,4);
+  await createSessionRecorder({...options,partitionKey,submit:async()=>({outcome:'accepted',contractVersion:1,eventId})}).sync();
+  assert.deepEqual((await store.read(partitionKey)).queue[eventId].event,event);
+  await createSessionRecorder({...options,partitionKey,submit:async()=>({outcome:'duplicate',contractVersion:2,eventId})}).sync();
+  assert.deepEqual(await store.read(partitionKey),{open:{},queue:{}});
+});
+
+test("a failed pending upload keeps retry visible alongside a rejection until another tab drains the queue", async () => {
+  const journal = createMemorySessionJournal(), states = [];
+  await journal.change("student", bucket => {
+    bucket.queue.old = {state:"rejected"};
+    bucket.queue.next = {state:"pending", event:{eventVersion:1}};
+  });
+  const recorder = createSessionRecorder({userId:"student", journal, onStatus:state => states.push(state),
+    submit:async () => ({outcome:"retry"})});
+  await recorder.sync();
+  assert.equal(states.at(-1), "retry");
+  await journal.change("student", bucket => { delete bucket.queue.next; });
+  await recorder.sync();
+  assert.equal(states.at(-1), "rejected");
+  await journal.change("student", bucket => { delete bucket.queue.old; });
+  await recorder.sync();
+  assert.equal(states.at(-1), "idle");
+});

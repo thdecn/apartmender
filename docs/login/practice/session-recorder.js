@@ -1,18 +1,20 @@
+export const scopedPartition = userId => userId + ":slots-v2";
+
 const PAUSE_LIMIT_MS = 24 * 60 * 60 * 1000;
 const ACKNOWLEDGED = new Set(["accepted", "duplicate"]);
 const PERMANENT = new Set([
-  "invalid_event", "unsupported_version", "assignment_not_found",
+  "invalid_event", "unsupported_version", "assignment_not_found", "instruction_not_found",
   "stale_credential_generation", "event_id_conflict",
 ]);
 const TRANSPORT_ACCESS_BLOCKED = new Set([
-  "unauthenticated", "account_denied", "practice_not_ready",
+  "unauthenticated", "account_denied", "identity_changed", "password_completion_required", "practice_not_ready",
 ]);
 const ACCESS_BLOCKED = new Set([
   "password_change_required", "disabled", "hard_revoked", "missing_identity",
   ...TRANSPORT_ACCESS_BLOCKED,
 ]);
 
-export function createSessionRecorder({ userId, journal, submit, now = Date.now,
+export function createSessionRecorder({ userId, partitionKey = userId, journal, submit, now = Date.now,
   uuid = () => crypto.randomUUID(), onStatus = () => {},
   ownership = { claim: async () => () => {} }, syncWhenAnotherTabActive = false }) {
   let activeId = null;
@@ -27,7 +29,8 @@ export function createSessionRecorder({ userId, journal, submit, now = Date.now,
     const seconds = Math.floor(Math.max(0, elapsedMs) / 1000);
     if (seconds < 1 || endedAt <= marker.startedAt) return null;
     const event = {
-      eventVersion: 1,
+      eventVersion: marker.instructionId ? 2 : 1,
+      ...(marker.instructionId ? {instructionId:marker.instructionId} : {}),
       eventId: id,
       assignmentId: marker.assignmentId,
       clientStartedAt: new Date(marker.startedAt).toISOString(),
@@ -46,23 +49,23 @@ export function createSessionRecorder({ userId, journal, submit, now = Date.now,
       return sync();
     }
     syncing = (async () => {
-      const { queue } = await journal.read(userId);
+      const { queue } = await journal.read(partitionKey);
       let hasRejected = Object.values(queue).some((item) => item.state === "rejected");
       for (const [id, queued] of Object.entries(queue)) {
         if (queued.state !== "pending") continue;
         onStatus("syncing");
         let outcome;
         try { outcome = await submit(queued.event); }
-        catch { onStatus("retry"); break; }
-        if (ACKNOWLEDGED.has(outcome?.outcome) && outcome.eventId === id && outcome.contractVersion === 1) {
-          await journal.change(userId, (partition) => {
+        catch { onStatus("retry"); return; }
+        if (ACKNOWLEDGED.has(outcome?.outcome) && outcome.eventId === id && outcome.contractVersion === queued.event.eventVersion) {
+          await journal.change(partitionKey, (partition) => {
             if (JSON.stringify(partition.queue[id]?.event) === JSON.stringify(queued.event)) {
               delete partition.queue[id];
             }
           });
           onStatus("synced");
-        } else if (PERMANENT.has(outcome?.outcome) && outcome.contractVersion === 1) {
-          await journal.change(userId, (partition) => {
+        } else if (PERMANENT.has(outcome?.outcome) && outcome.contractVersion === queued.event.eventVersion) {
+          await journal.change(partitionKey, (partition) => {
             if (partition.queue[id]) {
               partition.queue[id].state = "rejected";
               partition.queue[id].reason = outcome.outcome;
@@ -70,24 +73,25 @@ export function createSessionRecorder({ userId, journal, submit, now = Date.now,
           });
           hasRejected = true;
         } else if (ACCESS_BLOCKED.has(outcome?.outcome)
-          && (outcome.contractVersion === 1
+          && (outcome.contractVersion === queued.event.eventVersion
             || (outcome.contractVersion === undefined
               && TRANSPORT_ACCESS_BLOCKED.has(outcome.outcome)))) {
           onStatus(outcome.outcome);
-          break;
+          return;
         } else {
           onStatus("retry");
-          break;
+          return;
         }
       }
       if (hasRejected) onStatus("rejected");
+      else if (!Object.keys(queue).length) onStatus("idle");
     })().finally(() => { syncing = null; });
     return syncing;
   }
 
   async function recoverWithLock(release) {
     try {
-      await journal.change(userId, (partition) => {
+      await journal.change(partitionKey, (partition) => {
         for (const [id, marker] of Object.entries(partition.open)) {
           finalize(partition, id, marker.lastActiveAt, marker.elapsedMs);
         }
@@ -117,7 +121,7 @@ export function createSessionRecorder({ userId, journal, submit, now = Date.now,
       }
       await recoverWithLock(release);
     },
-    async open({ assignmentId, pieceVersion, credentialGeneration }) {
+    async open({ assignmentId, instructionId, pieceVersion, credentialGeneration }) {
       if (!assignmentId || !pieceVersion || !Number.isSafeInteger(credentialGeneration)
         || credentialGeneration < 1) return false;
       const release = await ownership.claim();
@@ -126,12 +130,13 @@ export function createSessionRecorder({ userId, journal, submit, now = Date.now,
       const startedAt = now();
       let recovered = false;
       try {
-        await journal.change(userId, (partition) => {
+        await journal.change(partitionKey, (partition) => {
           for (const [openId, marker] of Object.entries(partition.open)) {
             finalize(partition, openId, marker.lastActiveAt, marker.elapsedMs);
             recovered = true;
           }
           partition.open[id] = { assignmentId, pieceVersion, credentialGeneration,
+            ...(instructionId ? {instructionId} : {}),
             startedAt, lastActiveAt: startedAt, elapsedMs: 0, pausedAt: null };
         });
         activeId = id;
@@ -146,7 +151,7 @@ export function createSessionRecorder({ userId, journal, submit, now = Date.now,
     async pause(elapsedMs) {
       if (!activeId) return;
       const checkpointAt = now();
-      await journal.change(userId, (partition) => {
+      await journal.change(partitionKey, (partition) => {
         const marker = partition.open[activeId];
         if (!marker) return;
         marker.elapsedMs = elapsedMs;
@@ -157,7 +162,7 @@ export function createSessionRecorder({ userId, journal, submit, now = Date.now,
     async resume() {
       if (!activeId) return false;
       const resumedAt = now();
-      const resumed = await journal.change(userId, (partition) => {
+      const resumed = await journal.change(partitionKey, (partition) => {
         const marker = partition.open[activeId];
         if (!marker) return false;
         if (marker.pausedAt !== null && resumedAt - marker.pausedAt >= PAUSE_LIMIT_MS) {
@@ -179,7 +184,7 @@ export function createSessionRecorder({ userId, journal, submit, now = Date.now,
       if (!activeId) return;
       const id = activeId;
       const finishedAt = now();
-      await journal.change(userId, (partition) => {
+      await journal.change(partitionKey, (partition) => {
         const marker = partition.open[id];
         if (!marker) return;
         finalize(partition, id, marker.pausedAt ?? finishedAt,
@@ -193,7 +198,7 @@ export function createSessionRecorder({ userId, journal, submit, now = Date.now,
     async cancelOpen() {
       if (!activeId) return;
       const id = activeId;
-      await journal.change(userId, (partition) => { delete partition.open[id]; });
+      await journal.change(partitionKey, (partition) => { delete partition.open[id]; });
       activeId = null;
       await releaseActive?.();
       releaseActive = null;
@@ -201,7 +206,7 @@ export function createSessionRecorder({ userId, journal, submit, now = Date.now,
     sync,
     async clear() {
       activeId = null;
-      try { await journal.remove(userId); }
+      try { await journal.remove(partitionKey); }
       finally { await releaseActive?.(); releaseActive = null; }
     },
   });

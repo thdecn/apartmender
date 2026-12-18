@@ -38,7 +38,7 @@ test("Student summary reads local Sludge, retains a failed-refresh snapshot, and
       const rpcResponses = [];
       page.on("response", async (response) => {
         if (response.url().includes("/rest/v1/rpc/")) {
-          rpcResponses.push(`${new URL(response.url()).pathname}: ${response.status()} ${await response.text()}`);
+          rpcResponses.push(`${new URL(response.url()).pathname}: ${response.status()} ${await response.text().catch(() => "response unavailable after navigation")}`);
         }
       });
       await page.route(/\/auth\/v1\/token\?grant_type=password/, (route) =>
@@ -155,7 +155,7 @@ test("Student summary reads local Sludge, retains a failed-refresh snapshot, and
         }, userId)).toBe(true);
         expect(await page.evaluate(async (id) => {
           const { createSessionJournal } = await import("/login/practice/session-journal.js");
-          return Object.keys((await createSessionJournal(indexedDB).read(id)).open).length;
+          return Object.keys((await createSessionJournal(indexedDB).read(id + ":slots-v2")).open).length;
         }, userId)).toBe(1);
         await expect(practiceTab.locator("#practice")).toBeVisible();
         await practiceTab.getByRole("button", { name: "Back home" }).click();

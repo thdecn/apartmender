@@ -1,6 +1,7 @@
-import { browserData } from "../../supabase.js?auth=operator-onboarding-v1";
+import { browserData } from "../../supabase.js?auth=operator-onboarding-v1&passages=1";
 import { createSessionJournal } from "../session-journal.js";
-import { createSessionRecorder } from "../session-recorder.js";
+import { createSessionRecorder, scopedPartition } from "../session-recorder.js?passages=1";
+import { createUploadStatus } from "../upload-status.js";
 import { createSessionOwnership } from "../session-ownership.js";
 import { buildWeeklySummary } from "../weekly-summary-model.js";
 import { safeLocalStorage, summarySnapshot } from "../weekly-summary-cache.js";
@@ -53,22 +54,34 @@ async function initialize() {
   const journal = createSessionJournal(window.indexedDB);
   let locks = null;
   try { locks = window.navigator.locks; } catch { /* Web Locks are unavailable. */ }
-  const recorder = createSessionRecorder({ userId, journal,
+  const partitions = [userId, scopedPartition(userId)];
+  const uploads = createUploadStatus();
+  const recorders = partitions.map(partitionKey => createSessionRecorder({ userId, partitionKey, journal,
     ownership: createSessionOwnership(locks, userId),
     syncWhenAnotherTabActive: true,
     submit: (event) => authorizedOnline && navigator.onLine
-      ? browserData.ingestPractice(event) : Promise.resolve({ outcome: "retry" }),
+      ? browserData.ingestPractice(event, userId) : Promise.resolve({ outcome: "retry" }),
     onStatus: (state) => {
       if (accessBlocked) return;
-      if (["account_denied", "unauthenticated", "disabled", "hard_revoked",
+      if (state === "password_completion_required") {
+        denyAccess();
+        window.location.replace(new URL("../../", import.meta.url).href);
+        return;
+      }
+      if (["account_denied", "unauthenticated", "identity_changed", "disabled", "hard_revoked",
         "missing_identity", "password_change_required"].includes(state)) {
         denyAccess();
         return;
       }
+      uploads.update(partitionKey, state);
       if (state === "synced") void refreshSummary();
-      void showQueue(state);
+      void showQueue();
     },
-  });
+  }));
+
+  async function syncQueues() {
+    for (const recorder of recorders) if (!accessBlocked) await recorder.sync();
+  }
 
   function clearSummaryView() {
     requestNumber += 1;
@@ -152,15 +165,17 @@ async function initialize() {
   async function showQueue(state = "") {
     if (accessBlocked) return;
     try {
-      const { queue } = await journal.read(userId);
+      const buckets = await Promise.all(partitions.map(key => journal.read(key)));
+      const entries = buckets.flatMap(bucket => Object.values(bucket.queue));
       if (accessBlocked) return;
-      const pending = Object.values(queue).some((item) => item.state === "pending");
-      const rejected = Object.values(queue).some((item) => item.state === "rejected");
-      uploadStatus.textContent = state === "retry" && pending && navigator.onLine
+      const pending = entries.some((item) => item.state === "pending");
+      const rejected = entries.some((item) => item.state === "rejected");
+      const retryable = pending && navigator.onLine && (state === "retry" || uploads.current() === "retry");
+      uploadStatus.textContent = retryable
         ? "Not synced—retry" :
-        pending && state === "syncing" ? "Practice still syncing" :
+        pending && uploads.isSyncing() ? "Practice still syncing" :
           pending ? "Waiting to sync" : rejected ? "A Practice Session was rejected." : "";
-      retryUpload.hidden = !(state === "retry" && pending && navigator.onLine);
+      retryUpload.hidden = !retryable;
     } catch {
       uploadStatus.textContent = "Practice storage is unavailable.";
     }
@@ -179,19 +194,19 @@ async function initialize() {
   await refreshSummary();
   await showQueue();
   if (!accessBlocked) {
-    try { await recorder.recover(); } catch { await showQueue("retry"); }
+    try { for (const recorder of recorders) if (!accessBlocked) await recorder.recover(); } catch { await showQueue("retry"); }
   }
   window.addEventListener("online", () => {
     void (async () => {
       await refreshSummary();
       if (!accessBlocked) {
-        try { await recorder.sync(); } catch { await showQueue("retry"); }
+        try { await syncQueues(); } catch { await showQueue("retry"); }
       }
     })();
   });
   window.addEventListener("offline", () => { void refreshSummary(); void showQueue(); });
   retryUpload.addEventListener("click", () => {
-    void recorder.sync().catch(() => showQueue("retry"));
+    void syncQueues().catch(() => showQueue("retry"));
   });
   retrySummary.addEventListener("click", () => { void refreshSummary(); });
   async function recheckIdentity() {

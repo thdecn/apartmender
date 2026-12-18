@@ -1,4 +1,4 @@
-import { createPracticeFlow } from "./practice-flow.js";
+import { createPracticeFlow } from "./practice-flow.js?passages=1";
 import { mountPracticeScreen } from "./practice-screen.js";
 import { attachCardSwipes } from "./card-swipes.js";
 
@@ -182,13 +182,15 @@ async function updateActiveTiming() {
   updateRotateHint();
 }
 
-function renderHome() {
+function renderHome(otherEntries = []) {
   pieceListEl.replaceChildren(
+    ...otherEntries,
     ...pieces.map((piece) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "piece-btn";
-      btn.textContent = piece.label;
+      btn.setAttribute('data-practice-piece', piece.id);
+      btn.textContent = piece.slotLabel ?? piece.label;
       btn.addEventListener("click", () => startPiece(piece));
       return btn;
     }),
@@ -205,17 +207,28 @@ function updateCardNavigation() {
   nextCardBtn.disabled = !state?.canBrowseNext;
 }
 
+let displayed = true, displayGeneration = 0;
+
+function canScore(state) {
+  return Boolean(state && displayed && !state.isBrowsing);
+}
+
+function canAdvanceOrResume(state) {
+  return state.canAdvance && (state.isBrowsing || displayed);
+}
+
 function updateControls() {
   const state = practiceFlow?.snapshot();
   if (!state) return;
   counterEl.textContent = String(state.streak);
-  mistakeBtn.disabled = state.isBrowsing;
-  goodBtn.disabled = state.isBrowsing;
+  const scoreDisabled = !canScore(state);
+  mistakeBtn.disabled = scoreDisabled;
+  goodBtn.disabled = scoreDisabled;
   advanceBtn.textContent = state.isBrowsing ? "Resume" : "Advance";
-  advanceBtn.disabled = !state.canAdvance;
+  advanceBtn.disabled = !canAdvanceOrResume(state);
   if (activePiece) {
     const measureLabel = measureLabelForCard(state.currentCard);
-    const position = `${state.currentCardIndex + 1} / ${activePiece.cards.length}`;
+    const position = `${state.currentCardIndex + 1} / ${(activePiece.passageCards ?? activePiece.cards).length}`;
     cardMetaEl.textContent = measureLabel ? `m. ${measureLabel} · ${position}` : position;
     cardMetaEl.setAttribute(
       "aria-label",
@@ -229,15 +242,27 @@ function showCard() {
   if (!activePiece || !practiceFlow) return;
   const state = practiceFlow.snapshot();
   const file = state.currentCard;
+  const generation = ++displayGeneration;
+  displayed = !activePiece.instructionId;
+  const onDisplay = ready => {
+    if (generation !== displayGeneration || !practiceFlow || !activePiece?.instructionId) return;
+    displayed = ready;
+    updateControls();
+  };
   const custom = cardPresentation?.supports(activePiece);
   cardImageEl.hidden = Boolean(custom);
   // Cached base CSS can override the native hidden attribute for card images.
   cardImageEl.style.display = custom ? 'none' : '';
   if (custom) {
     cardImageEl.removeAttribute('src');
-    void cardPresentation.show({piece:activePiece,cardIndex:state.currentCardIndex,container:cardFrameEl});
+    void cardPresentation.show({piece:activePiece,cardIndex:activePiece.cards.indexOf(file),container:cardFrameEl,onDisplay});
   } else {
     cardPresentation?.clear();
+    cardImageEl.onload = () => onDisplay(true);
+    cardImageEl.onerror = () => {
+      onDisplay(false);
+      if (activePiece?.instructionId) cardImageEl.alt = "Card unavailable. Return Home and reopen the slot to retry.";
+    };
     cardImageEl.src = new URL(`./cards/${activePiece.id}/${file}`, import.meta.url).href;
     cardImageEl.alt = `${activePiece.label} card ${state.currentCardIndex + 1}`;
   }
@@ -274,8 +299,8 @@ async function startPiece(piece) {
   }
   resetPracticeTimer();
   activePiece = piece;
-  practiceFlow = createPracticeFlow(piece.cards, { mode: practiceMode });
-  pieceTitleEl.textContent = piece.label;
+  practiceFlow = createPracticeFlow(piece.passageCards ?? piece.cards, { mode: practiceMode, singleHand: Boolean(piece.instructionId && piece.hands !== "together") });
+  pieceTitleEl.textContent = piece.slotLabel ?? piece.label;
   homeEl.hidden = true;
   practiceEl.hidden = false;
   showCard();
@@ -305,10 +330,11 @@ async function goHome({ finalized = false } = {}) {
   cardImageEl.removeAttribute("src");
   updateRotateHint();
   await releaseWakeLock();
+  void lifecycle?.onHome?.();
 }
 
 function onMistake() {
-  if (!practiceFlow || practiceFlow.snapshot().isBrowsing) return;
+  if (!canScore(practiceFlow?.snapshot())) return;
   practiceFlow.dispatch({ type: "mistake" });
   updateControls();
   haptic([40, 30, 40]);
@@ -316,8 +342,9 @@ function onMistake() {
 }
 
 function onGood() {
-  if (!practiceFlow || practiceFlow.snapshot().isBrowsing) return;
-  const previousStreak = practiceFlow.snapshot().streak;
+  const state = practiceFlow?.snapshot();
+  if (!canScore(state)) return;
+  const previousStreak = state.streak;
   practiceFlow.dispatch({ type: "good" });
   if (practiceFlow.snapshot().streak === previousStreak) {
     haptic(8);
@@ -331,7 +358,7 @@ function onGood() {
 async function onAdvance() {
   if (!activePiece || !practiceFlow) return;
   const state = practiceFlow.snapshot();
-  if (!state.canAdvance) return;
+  if (!canAdvanceOrResume(state)) return;
   haptic(state.isBrowsing ? 12 : 24);
   practiceFlow.dispatch({ type: "advance" });
   if (practiceFlow.snapshot().status === "complete") {
@@ -424,6 +451,10 @@ export function mountPractice({ pieces: availablePieces, lifecycle: visitLifecyc
   updateRotateHint();
   return Object.freeze({
     isHome: () => practiceEl.hidden && !opening,
+    updatePieces(list) {
+      pieces = list;
+      renderHome([...pieceListEl.children].filter(entry => !entry.hasAttribute('data-practice-piece')));
+    },
     finish: () => goHome(),
     stop: () => goHome({ finalized: true }),
   });

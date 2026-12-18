@@ -1,0 +1,260 @@
+import { test, expect } from '@playwright/test';
+import { serveSite } from './site.js';
+
+const student = '11111111-1111-4111-8111-111111111111';
+const assignmentId = '33333333-3333-4333-8333-333333333333';
+const slug = 'bach-bwv-779-invention-no-8';
+const makeSlot = (id, hands, firstBar, lastBar) => ({assignmentId, slug, hands, firstBar, lastBar,
+  instructionId:'44444444-4444-4444-8444-44444444444'+id});
+let site, slots, uploads, holdUploads;
+
+test.use({viewport:{width:1024,height:768}});
+test.beforeEach(async ({page}) => {
+  slots = [makeSlot(1,'left',4,6),null,makeSlot(2,'together',4,6)];
+  uploads = []; holdUploads = false; site = await serveSite();
+  await page.route(/https:\/\/fonts\./, route => route.abort());
+  await page.route('**/login/supabase.js?*', route => route.fulfill({contentType:'text/javascript',body:`
+    import {createBrowserData} from '/login/browser-data.js?auth=operator-onboarding-v1&passages=1';
+    const user = {id:'${student}'};
+    const auth = {getUser:async()=>({data:{user}}), getSession:async()=>({data:{session:{access_token:'fixture-token',user:{id:sessionStorage.getItem('test-actor') ?? user.id}}}}),
+      onAuthStateChange(cb){queueMicrotask(()=>cb('INITIAL_SESSION',{user}));return {data:{subscription:{unsubscribe(){}}}};}};
+    const client = {auth, rpc(name,args){
+      const headers = {};
+      return {
+        setHeader(key,value){headers[key]=value;return this;},
+        then(resolve,reject){return fetch('/rpc/'+name,{method:'POST',headers,body:JSON.stringify(args??{})})
+          .then(async r=>{const result=await r.json();return {status:r.status,data:r.ok?result:null,error:r.ok?null:result};})
+          .then(resolve,reject);}
+      };
+    }};
+    const data=createBrowserData({config:{projectUrl:location.origin,publishableKey:'fixture'},createClient:()=>client,storage:localStorage,location,history});
+    export const browserData={...data,acceptInvitation:async()=>({outcome:'no_invitation'}),
+      readPracticeGeneration:async()=>({outcome:'generation_loaded',credentialGeneration:1}),
+      readStudent:async()=>({outcome:'student_loaded',student:{name:'Student'}})};
+  `}));
+  await page.route('**/rpc/*', async route => {
+    const name=route.request().url().split('/').at(-1), args=route.request().postDataJSON();
+    if (name==='student_practice_slots_v1') return route.fulfill({json:{contractVersion:1,outcome:'plan',revision:'test',slots}});
+    if (name==='student_piece_fingerings_v1') return route.fulfill({json:{contractVersion:1,studentId:student,studentName:'Student',
+      assignmentId,slug:args.requested_slug,editionId:args.requested_edition_id,outcome:'fingerings',
+      measureIds:args.requested_measure_ids,snapshotRevision:'0',overrides:[]}});
+    if (name==='student_ingest_practice_session_v2') {
+      uploads.push(args.payload);
+      return holdUploads ? route.abort() : route.fulfill({json:{contractVersion:2,outcome:'duplicate',eventId:args.payload.eventId}});
+    }
+    return route.fulfill({json:{enabled:false}});
+  });
+  await page.goto(site.origin+'/login/practice/');
+  await expect(page.getByRole('button',{name:/Slot 1 .*Left hand .*Bars 4–6/})).toBeVisible();
+});
+test.afterEach(async()=>{ await site.close(); });
+
+async function measure(page,n) {
+  await expect(page.locator('#card-meta')).toContainText('m. '+n+' ·');
+  await expect(page.locator('.fingering-status')).toContainText('Fingerings saved');
+}
+async function scoreThree(page) {
+  for (let i=0;i<3;i++) await page.locator('#good-btn').click();
+  await page.locator('#advance-btn').click();
+}
+
+test('overlapping slots browse independently, preserve the next-bar cue and upload the opened scope after an edit',async({page})=>{
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await measure(page,4);
+  await page.locator('#good-btn').click();
+  await page.locator('#previous-card-btn').click(); await measure(page,5);
+  await expect(page.locator('#good-btn')).toBeDisabled();
+  await page.locator('#previous-card-btn').click(); await measure(page,6);
+  await expect(page.locator('#previous-card-btn')).toBeDisabled();
+  await expect(page.locator('.score-viewport [data-note-id^="m000007-"]').first()).toBeVisible();
+  await page.locator('#advance-btn').click(); await measure(page,4);
+  await expect(page.locator('#counter')).toHaveText('1');
+  await page.locator('#mistake-btn').click(); await expect(page.locator('#counter')).toHaveText('0');
+  await scoreThree(page); await measure(page,5);
+  await expect(page.locator('#practice-timer-value')).not.toHaveText('0:00');
+  slots[0] = makeSlot(3,'right',6,6); holdUploads = true;
+  await scoreThree(page); await measure(page,6);
+  await scoreThree(page);
+  await expect(page.getByRole('button',{name:/Slot 1 .*Right hand .*Bar 6/})).toBeVisible();
+  await expect.poll(()=>uploads.length).toBeGreaterThan(0);
+  expect(uploads[0]).toMatchObject({eventVersion:2,assignmentId,instructionId:makeSlot(1).instructionId});
+  holdUploads = false; await page.locator('#retry-sync').click();
+  await expect.poll(()=>uploads.length).toBeGreaterThan(1); expect(uploads.at(-1)).toEqual(uploads[0]);
+  await page.getByRole('button',{name:/Slot 1 .*Right hand/}).click(); await measure(page,6);
+  await expect(page.locator('#next-card-btn')).toBeDisabled(); await scoreThree(page);
+  await page.getByRole('button',{name:/Slot 3 .*Hands together/}).click(); await measure(page,6);
+  await expect(page.locator('#next-card-btn')).toBeDisabled(); await scoreThree(page); await measure(page,5);
+  await expect(page.locator('#previous-card-btn')).toBeEnabled();
+});
+
+test('Hard visits exactly the assigned bars once with free browsing for every hand',async({page})=>{
+  for (const [i,hands] of ['left','right','together'].entries()) {
+    slots[0] = makeSlot(i+1,hands,4,6);
+    await page.reload(); await page.locator('label[for=practice-mode-hard]').click();
+    await page.getByRole('button',{name:/Slot 1 /}).click();
+    const seen = new Set();
+    for(let n=0;n<3;n++) {
+      const meta = page.locator('#card-meta');
+      await expect(meta).toContainText(/m\. [456] ·/);
+      seen.add((await meta.textContent()).match(/m\. (\d+)/)[1]);
+      const next = page.locator('#next-card-btn');
+      await (await next.isEnabled() ? next : page.locator('#previous-card-btn')).click();
+      await expect(page.locator('#good-btn')).toBeDisabled();
+      await page.locator('#advance-btn').click();
+      await scoreThree(page);
+    }
+    expect([...seen].sort()).toEqual(['4','5','6']);
+    await expect(page.locator('#home')).toBeVisible();
+  }
+});
+
+test('pickup bar 0 opens as one written bar and stale slot selection never opens its old instruction',async({page})=>{
+  const old = page.getByRole('button',{name:/Slot 1 .*Left hand/});
+  slots[0] = {...makeSlot(4,'together',0,0),slug:'chopin-op28-no4-prelude'};
+  await old.click();
+  await expect(page.locator('#practice')).toBeHidden();
+  await page.getByRole('button',{name:/Slot 1 .*Hands together .*Bar 0$/}).click();
+  await expect(page.locator('#card-image')).toHaveAttribute('src',/-m0-plus-m1-onsets.png$/);
+  await expect(page.locator('#card-meta')).toContainText('m. 0 · 1 / 1');
+  await scoreThree(page); await expect(page.locator('#home')).toBeVisible();
+});
+
+test('a failed private card cannot be scored until its reload displays the music',async({page})=>{
+  const endpoint = '**/rpc/student_piece_fingerings_v1';
+  await page.route(endpoint, route => route.abort());
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await expect(page.locator('.fingering-status')).toContainText('unavailable');
+  for (const id of ['good-btn','mistake-btn','advance-btn']) await expect(page.locator('#'+id)).toBeDisabled();
+  await page.unroute(endpoint);
+  await page.getByRole('button',{name:'Reload fingerings'}).click();
+  await measure(page,4);
+  await expect(page.locator('#good-btn')).toBeEnabled();
+});
+
+async function seedBothQueues(page) {
+  await page.evaluate(async ({student,assignmentId,instructionId})=>{
+    const {createSessionJournal} = await import('/login/practice/session-journal.js');
+    const journal = createSessionJournal(indexedDB);
+    for (const version of [1,2]) {
+      const eventId = crypto.randomUUID();
+      const event = {eventId,eventVersion:version,assignmentId,credentialGeneration:1,
+        clientStartedAt:'2026-01-01T10:00:00Z',clientEndedAt:'2026-01-01T10:00:31Z',durationSeconds:31};
+      if (version === 2) event.instructionId = instructionId;
+      await journal.change(version === 2 ? student+':slots-v2' : student, bucket=>{
+        bucket.queue[eventId] = {event,state:'pending',pieceVersion:'fixture'};
+      });
+    }
+  },{student,assignmentId,instructionId:slots[0].instructionId});
+}
+
+test('both Practice and Weekly Summary retain the legacy retry after a scoped upload succeeds',async({page})=>{
+  await page.route('**/rpc/student_ingest_practice_session_v1', route => route.abort());
+  for (const [path, retry] of [['/login/practice/','#retry-sync'],['/login/practice/weekly-summary/','#retry-upload']]) {
+    const previousUploads = uploads.length;
+    await seedBothQueues(page);
+    await page.goto(site.origin+path);
+    await expect.poll(()=>uploads.length).toBeGreaterThan(previousUploads);
+    await expect(page.locator(retry)).toBeVisible();
+  }
+});
+
+test('new private entrypoints bypass a cached pre-passages adapter and presenter',async({page})=>{
+  await page.unroute('**/login/supabase.js?*');
+  const requested = [];
+  await page.route(/\/(?:supabase|browser-data|fingering-card)\.js(?:\?|$)/, async route=>{
+    const url = new URL(route.request().url());
+    requested.push(url.pathname);
+    if (!url.searchParams.has('passages')) return route.fulfill({contentType:'text/javascript',body:'throw Error("old module");'});
+    return route.continue();
+  });
+  await page.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@*/+esm',route=>route.fulfill({
+    contentType:'text/javascript',body:'export const createClient=()=>({auth:{getSession:async()=>({data:{session:null}})}});'}));
+  await page.reload();
+  await expect.poll(()=>requested.includes('/login/browser-data.js')).toBe(true);
+  expect(requested).toContain('/login/practice/fingering-card.js');
+  const versioned = await page.evaluate(()=>performance.getEntriesByType('resource').map(e=>new URL(e.name))
+    .filter(url=>url.searchParams.get('passages')==='1').map(url=>url.pathname));
+  for (const name of ['/login/supabase.js','/login/browser-data.js','/login/practice/fingering-card.js'])
+    expect(versioned).toContain(name);
+});
+
+test('a stale unavailable hand refreshes to the playable replacement before checking renderer support', async({page})=>{
+  const piece = 'czerny-op-821-no-2';
+  slots[0] = {...makeSlot(1,'left',1,1),slug:piece};
+  await page.reload();
+  const old = page.getByRole('button',{name:/Slot 1 .*Left hand/});
+  await expect(old).toBeVisible();
+  slots[0] = {...makeSlot(3,'together',1,1),slug:piece};
+  await old.click();
+  const replacement = page.getByRole('button',{name:/Slot 1 .*Hands together/});
+  await expect(replacement).toBeVisible();
+  await replacement.click();
+  await expect(page.locator('#good-btn')).toBeEnabled();
+});
+
+test('a tab-local identity change stops its own slot without broadcasting an account ban', async({page})=>{
+  const attempts = [];
+  await page.route(/\/rpc\/student_ingest_practice_session_v[12]$/, async route=>{
+    const event=route.request().postDataJSON().payload;
+    attempts.push(event);
+    expect(route.request().headers().authorization).toBe('Bearer fixture-token');
+    await route.fulfill({json:{contractVersion:event.eventVersion,outcome:'accepted',eventId:event.eventId}});
+  });
+  await seedBothQueues(page);
+  await page.evaluate(id=>{
+    window.peerNotices = [];
+    window.peer = new BroadcastChannel('apartmender-practice-access:'+id);
+    window.peer.onmessage = event => window.peerNotices.push(event.data);
+    sessionStorage.setItem('test-actor','55555555-5555-4555-8555-555555555555');
+  },student);
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  await expect(page.locator('#sync-status')).toContainText('Sign in again');
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  const queued = await page.evaluate(async id=>{
+    const {createSessionJournal} = await import('/login/practice/session-journal.js');
+    const journal = createSessionJournal(indexedDB);
+    const buckets = await Promise.all([journal.read(id),journal.read(id+':slots-v2')]);
+    return buckets.flatMap(bucket=>Object.values(bucket.queue).map(item=>item.state));
+  },student);
+  expect(queued).toEqual(['pending','pending']);
+  expect(attempts).toEqual([]);
+  expect(await page.evaluate(()=>window.peerNotices)).toEqual([]);
+  await page.evaluate(()=>sessionStorage.removeItem('test-actor'));
+  await page.reload();
+  await expect.poll(()=>attempts.map(event=>event.eventVersion).sort()).toEqual([1,2]);
+});
+
+test('Weekly Summary shows a scoped upload in flight alongside a quarantined legacy event',async({page})=>{
+  await seedBothQueues(page);
+  await page.evaluate(async id=>{
+    const {createSessionJournal} = await import('/login/practice/session-journal.js');
+    await createSessionJournal(indexedDB).change(id,bucket => {
+      Object.values(bucket.queue)[0].state='rejected';
+    });
+  },student);
+  let release;
+  const held = new Promise(resolve=>{release=resolve;});
+  await page.route('**/rpc/student_ingest_practice_session_v2', async route=>{
+    await held;
+    const event=route.request().postDataJSON().payload;
+    await route.fulfill({json:{contractVersion:2,outcome:'accepted',eventId:event.eventId}});
+  });
+  try {
+    await page.goto(site.origin+'/login/practice/weekly-summary/');
+    await expect(page.locator('#upload-status')).toHaveText('Practice still syncing');
+  } finally { release(); }
+  await expect(page.locator('#upload-status')).toContainText('rejected');
+});
+
+test('returning Home during password recovery hands the Student back to Login with recovery intent intact',async({page})=>{
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await measure(page,4);
+  const marker = 'apartmender-auth-session-recovery-'+student;
+  const record = JSON.stringify({version:1,operationId:'fixture-operation',phase:'setup'});
+  await page.evaluate(([key,value])=>localStorage.setItem(key,value),[marker,record]);
+  await page.route(site.origin+'/login/',route=>route.fulfill({contentType:'text/html',body:'<main>Login</main>'}));
+  await page.getByRole('button',{name:'Back home'}).click();
+  await expect(page).toHaveURL(site.origin+'/login/');
+  expect(await page.evaluate(key=>localStorage.getItem(key),marker)).toBe(record);
+});
