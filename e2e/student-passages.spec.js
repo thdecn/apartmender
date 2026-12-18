@@ -246,3 +246,15 @@ test('Weekly Summary shows a scoped upload in flight alongside a quarantined leg
   } finally { release(); }
   await expect(page.locator('#upload-status')).toContainText('rejected');
 });
+
+test('returning Home during password recovery hands the Student back to Login with recovery intent intact',async({page})=>{
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await measure(page,4);
+  const marker = 'apartmender-auth-session-recovery-'+student;
+  const record = JSON.stringify({version:1,operationId:'fixture-operation',phase:'setup'});
+  await page.evaluate(([key,value])=>localStorage.setItem(key,value),[marker,record]);
+  await page.route(site.origin+'/login/',route=>route.fulfill({contentType:'text/html',body:'<main>Login</main>'}));
+  await page.getByRole('button',{name:'Back home'}).click();
+  await expect(page).toHaveURL(site.origin+'/login/');
+  expect(await page.evaluate(key=>localStorage.getItem(key),marker)).toBe(record);
+});

@@ -159,6 +159,15 @@ async function initialize() {
       syncStatus.textContent = "Account access has changed. Please contact your teacher.";
       return;
     }
+    if (status === "password_completion_required") {
+      blockPracticeAccess();
+      display.textContent = "";
+      commentsSection.hidden = true;
+      const login = new URL("../", practiceDirectory());
+      login.hash = location.hash;
+      void Promise.resolve(practiceHost?.finish()).finally(() => window.location.replace(login.href));
+      return;
+    }
     if (practiceAccessLost(status)) {
       blockPracticeAccess();
       void practiceHost?.finish();

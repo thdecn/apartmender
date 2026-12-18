@@ -63,6 +63,11 @@ async function initialize() {
       ? browserData.ingestPractice(event, userId) : Promise.resolve({ outcome: "retry" }),
     onStatus: (state) => {
       if (accessBlocked) return;
+      if (state === "password_completion_required") {
+        denyAccess();
+        window.location.replace(new URL("../../", import.meta.url).href);
+        return;
+      }
       if (["account_denied", "unauthenticated", "identity_changed", "disabled", "hard_revoked",
         "missing_identity", "password_change_required"].includes(state)) {
         denyAccess();

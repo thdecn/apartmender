@@ -7,7 +7,7 @@ const PERMANENT = new Set([
   "stale_credential_generation", "event_id_conflict",
 ]);
 const TRANSPORT_ACCESS_BLOCKED = new Set([
-  "unauthenticated", "account_denied", "identity_changed", "practice_not_ready",
+  "unauthenticated", "account_denied", "identity_changed", "password_completion_required", "practice_not_ready",
 ]);
 const ACCESS_BLOCKED = new Set([
   "password_change_required", "disabled", "hard_revoked", "missing_identity",

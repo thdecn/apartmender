@@ -583,7 +583,8 @@ export function createBrowserData({
 
   async function ingestPractice(event, expectedUserId) {
     if (!validatedUserId) return { outcome: "unauthenticated" };
-    if (pendingRecoveryProgress(validatedUserId)) return { outcome: "account_denied" };
+    if (pendingRecoveryProgress(validatedUserId))
+      return { outcome: expectedUserId === undefined ? "account_denied" : "password_completion_required" };
     try {
       let accessToken;
       if (expectedUserId !== undefined) {

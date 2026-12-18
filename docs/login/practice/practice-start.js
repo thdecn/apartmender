@@ -1,6 +1,6 @@
 // Refresh authority at every start. A durable offline visit can use the
 // generation last verified for this signed-in Student on this page.
-export const practiceAccessLost = outcome => ["account_denied", "unauthenticated", "identity_changed"].includes(outcome);
+export const practiceAccessLost = outcome => ["account_denied", "unauthenticated", "identity_changed", "password_completion_required"].includes(outcome);
 
 export function createPracticeStart({ readAssignments, readGeneration,
   initialGeneration, durable }) {
