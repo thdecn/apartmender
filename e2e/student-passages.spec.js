@@ -11,6 +11,7 @@ let site, slots, uploads, holdUploads;
 test.use({viewport:{width:1024,height:768}});
 test.beforeEach(async ({page}) => {
   slots = [makeSlot(1,'left',4,6),null,makeSlot(2,'together',4,6)];
+  let visit;
   uploads = []; holdUploads = false; site = await serveSite();
   await page.route(/https:\/\/fonts\./, route => route.abort());
   await page.route('**/login/supabase.js?*', route => route.fulfill({contentType:'text/javascript',body:`
@@ -21,8 +22,9 @@ test.beforeEach(async ({page}) => {
     const client = {auth, rpc(name,args){
       const headers = {};
       return {
+        abortSignal(signal){this.signal=signal;return this;},
         setHeader(key,value){headers[key]=value;return this;},
-        then(resolve,reject){return fetch('/rpc/'+name,{method:'POST',headers,body:JSON.stringify(args??{})})
+        then(resolve,reject){return fetch('/rpc/'+name,{method:'POST',headers,signal:this.signal,body:JSON.stringify(args??{})})
           .then(async r=>{const result=await r.json();return {status:r.status,data:r.ok?result:null,error:r.ok?null:result};})
           .then(resolve,reject);}
       };
@@ -35,9 +37,22 @@ test.beforeEach(async ({page}) => {
   await page.route('**/rpc/*', async route => {
     const name=route.request().url().split('/').at(-1), args=route.request().postDataJSON();
     if (name==='student_practice_slots_v1') return route.fulfill({json:{contractVersion:1,outcome:'plan',revision:'test',slots}});
-    if (name==='student_piece_fingerings_v1') return route.fulfill({json:{contractVersion:1,studentId:student,studentName:'Student',
-      assignmentId,slug:args.requested_slug,editionId:args.requested_edition_id,outcome:'fingerings',
-      measureIds:args.requested_measure_ids,snapshotRevision:'0',overrides:[]}});
+    if (name==='student_open_fingering_visit_v1') {
+      const slot = slots.find(s => s?.instructionId === args.requested_instruction_id);
+      if (!slot) return route.fulfill({status:403,json:{code:'42501'}});
+      visit = {...slot,editionId:args.requested_edition_id,visitToken:crypto.randomUUID()};
+      return route.fulfill({json:{contractVersion:1,outcome:'opened',...visit,credentialGeneration:1}});
+    }
+    if (name==='student_close_fingering_visit_v1') {
+      if (visit?.visitToken === args.visit_token) visit = null;
+      return route.fulfill({json:{contractVersion:1,outcome:'closed'}});
+    }
+    if (name==='student_fingering_visit_card_v1') {
+      if (!visit || visit.visitToken !== args.visit_token) return route.fulfill({status:403,json:{code:'42501'}});
+      return route.fulfill({json:{contractVersion:1,studentId:student,studentName:'Student',
+        assignmentId,slug:visit.slug,editionId:visit.editionId,outcome:'fingerings',
+        writtenBar:args.requested_bar,snapshotRevision:'0',overrides:[]}});
+    }
     if (name==='student_ingest_practice_session_v2') {
       uploads.push(args.payload);
       return holdUploads ? route.abort() : route.fulfill({json:{contractVersion:2,outcome:'duplicate',eventId:args.payload.eventId}});
@@ -119,8 +134,69 @@ test('pickup bar 0 opens as one written bar and stale slot selection never opens
   await scoreThree(page); await expect(page.locator('#home')).toBeVisible();
 });
 
+test('removal between the plan read and visit open refreshes Home and leaves no timing marker',async({page})=>{
+  await page.route('**/rpc/student_open_fingering_visit_v1', route => {
+    slots.fill(null);
+    return route.fulfill({status:403,json:{code:'42501'}});
+  });
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await expect(page.locator('#practice')).toBeHidden();
+  await expect(page.locator('#piece-status')).toContainText('Choose a current slot');
+  await expect(page.locator('#piece-list .piece-btn')).toHaveCount(0);
+  const marker = await page.evaluate(async id=>{
+    const {createSessionJournal} = await import('/login/practice/session-journal.js');
+    return createSessionJournal(indexedDB).read(id+':slots-v2');
+  },student);
+  expect(marker).toMatchObject({open:{},queue:{}});
+  expect(Object.keys(marker.open)).toHaveLength(0);
+  expect(uploads).toHaveLength(0);
+});
+
+test('an unsupported or incomplete notation edition reports the unavailable view at entry',async({page})=>{
+  const button = page.getByRole('button',{name:/Slot 1 .*Left hand/});
+  let opens = 0;
+  await page.route('**/rpc/student_open_fingering_visit_v1',route=>{
+    opens++;
+    return route.fulfill({json:{contractVersion:1,outcome:'edition_not_supported'}});
+  });
+  await button.click();
+  await expect(page.locator('#piece-status')).toContainText('unavailable for this edition');
+  expect(opens).toBe(1);
+  await page.route('**/pieces.json',async route=>{
+    const response = await route.fetch(), catalog = await response.json();
+    delete catalog.find(piece=>piece.id===slug).notation;
+    await route.fulfill({response,json:catalog});
+  });
+  await page.reload(); await button.click();
+  await expect(page.locator('#piece-status')).toContainText('unavailable for this edition');
+  expect(opens).toBe(1);
+  await expect(page.locator('#practice')).toBeHidden();
+});
+
+test('a cached pre-visit host can display an assigned card with its active-assignment reader', async({page})=>{
+  await page.route('**/rpc/student_piece_fingerings_v1', route=>{
+    const args = route.request().postDataJSON();
+    return route.fulfill({json:{contractVersion:1,studentId:student,studentName:'Student',slug,
+      assignmentId,editionId:args.requested_edition_id,outcome:'fingerings',
+      measureIds:args.requested_measure_ids,snapshotRevision:'0',overrides:[]}});
+  });
+  const displayed = await page.evaluate(async ({slug,assignmentId,instructionId})=>{
+    const {createFingeringCard} = await import('/login/practice/fingering-card.js?passages=1');
+    const {browserData} = await import('/login/supabase.js?auth=operator-onboarding-v1&passages=1');
+    const piece = (await (await fetch('/pieces.json')).json()).find(p=>p.id===slug);
+    const container = document.body.appendChild(document.createElement('div'));
+    const card = createFingeringCard({browserData});
+    let ready = false;
+    await card.show({piece:{...piece,assignmentId,instructionId,hands:'left'},cardIndex:0,
+      container,onDisplay:value=>{ready=value;}});
+    card.clear(); container.remove();
+    return ready;
+  },{slug,assignmentId,instructionId:slots[0].instructionId});
+  expect(displayed).toBe(true);
+});
+
 test('a failed private card cannot be scored until its reload displays the music',async({page})=>{
-  const endpoint = '**/rpc/student_piece_fingerings_v1';
+  const endpoint = '**/rpc/student_fingering_visit_card_v1';
   await page.route(endpoint, route => route.abort());
   await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
   await expect(page.locator('.fingering-status')).toContainText('unavailable');
@@ -164,7 +240,7 @@ test('new private entrypoints bypass a cached pre-passages adapter and presenter
   await page.route(/\/(?:supabase|browser-data|fingering-card)\.js(?:\?|$)/, async route=>{
     const url = new URL(route.request().url());
     requested.push(url.pathname);
-    if (!url.searchParams.has('passages')) return route.fulfill({contentType:'text/javascript',body:'throw Error("old module");'});
+    if (!url.searchParams.has('visits')) return route.fulfill({contentType:'text/javascript',body:'throw Error("old module");'});
     return route.continue();
   });
   await page.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@*/+esm',route=>route.fulfill({
@@ -173,7 +249,7 @@ test('new private entrypoints bypass a cached pre-passages adapter and presenter
   await expect.poll(()=>requested.includes('/login/browser-data.js')).toBe(true);
   expect(requested).toContain('/login/practice/fingering-card.js');
   const versioned = await page.evaluate(()=>performance.getEntriesByType('resource').map(e=>new URL(e.name))
-    .filter(url=>url.searchParams.get('passages')==='1').map(url=>url.pathname));
+    .filter(url=>url.searchParams.get('visits')==='1').map(url=>url.pathname));
   for (const name of ['/login/supabase.js','/login/browser-data.js','/login/practice/fingering-card.js'])
     expect(versioned).toContain(name);
 });

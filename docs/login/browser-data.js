@@ -2,9 +2,10 @@ import { decodeTeacherPractice } from "./teacher/teacher-practice.js";
 import { decodeSlotPlan } from "./teacher/slot-plan.js";
 import { decodeTeacherNotes, decodeNotePublication } from "./teacher/teacher-notes.js";
 import { createRecoveryProgress } from "./recovery-progress.js?auth=operator-onboarding-v1";
-import { createFingeringAdapter } from "./fingerings.js";
+import { createFingeringAdapter } from "./fingerings.js?visits=1";
 import { createWarmUpSetting as warmUpSetting, createEarTrainingSetting as earTrainingSetting } from "./student-visibility-setting.js";
 
+import { authorizeFingeringVisit } from "./practice/fingering-visit.js";
 import { decodeStudentSlots } from "./practice/slot-read.js";
 
 const authRedirectKeys = ["type", "access_token", "refresh_token", "error", "error_code"];
@@ -93,6 +94,8 @@ export function createBrowserData({
     signIn,
     signOut,
     validateCurrentUser,
+    openFingeringVisit,
+    closeFingeringVisit,
     createFingerings,
     createWarmUpSetting,
     createEarTrainingSetting,
@@ -108,8 +111,21 @@ export function createBrowserData({
     return { ...view, destroy() { view.destroy(); subscription?.data?.subscription?.unsubscribe(); } };
   }
 
+  function openFingeringVisit(piece, eventId, generation, actor) {
+    return authorizeFingeringVisit({piece,eventId,generation,actor}, {
+      identity:sessionIdentity,
+      request:(args,signal) => practiceRpc(actor,'student_open_fingering_visit_v1',args,signal),
+      close:token => closeFingeringVisit(token,actor),
+    });
+  }
+
+  function closeFingeringVisit(token, actor) {
+    return practiceRpc(actor, 'student_close_fingering_visit_v1', {visit_token:token});
+  }
+
   function createFingerings(options = {}) {
-    const view = createFingeringAdapter({ ...options, request: (name, args) => client.rpc(name, args),
+    const view = createFingeringAdapter({ ...options, request: (name, args) => options.visitToken
+      ? practiceRpc(options.expectedActorId, name, args) : client.rpc(name, args),
       identity: async () => {
         const auth = await getAuthenticatedUser();
         return auth.outcome === "authenticated" && pendingRecoveryProgress(auth.userId)
@@ -600,7 +616,7 @@ export function createBrowserData({
     }
   }
 
-  async function ingestPractice(event, expectedUserId) {
+  async function practiceRpc(expectedUserId, name, args, signal) {
     if (!validatedUserId) return { outcome: "unauthenticated" };
     if (pendingRecoveryProgress(validatedUserId))
       return { outcome: expectedUserId === undefined ? "account_denied" : "password_completion_required" };
@@ -616,21 +632,29 @@ export function createBrowserData({
         accessToken = data.session.access_token;
         if (!accessToken) return { outcome: "retry" };
       }
-      const version = event.eventVersion === 2 ? 2 : 1;
-      const request = client.rpc(`student_ingest_practice_session_v${version}`, { payload: event });
-      // Bind this upload to the same session we checked, even if Auth switches in flight.
+      if (signal?.aborted) return {outcome:"retry"};
+      const request = client.rpc(name, args);
+      if (signal) request.abortSignal(signal);
+      // Bind the request to the session checked above, even if Auth switches in flight.
       if (accessToken) request.setHeader("Authorization", `Bearer ${accessToken}`);
-      const { data, error, status } = await request;
-      if (error) {
-        if (status === 401) return { outcome: "unauthenticated" };
-        if (error.code === "42501") return { outcome: "account_denied" };
-        if (error.code === "55000") return { outcome: "practice_not_ready" };
-        return { outcome: "retry" };
-      }
-      return data?.contractVersion === version ? data : { outcome: "retry" };
+      return await request;
     } catch {
       return { outcome: "retry" };
     }
+  }
+
+  async function ingestPractice(event, expectedUserId) {
+    const version = event.eventVersion === 2 ? 2 : 1;
+    const result = await practiceRpc(expectedUserId, `student_ingest_practice_session_v${version}`, {payload:event});
+    if (result.outcome) return result;
+    const {data, error, status} = result;
+    if (error) {
+      if (status === 401) return { outcome: "unauthenticated" };
+      if (error.code === "42501") return { outcome: "account_denied" };
+      if (error.code === "55000") return { outcome: "practice_not_ready" };
+      return { outcome: "retry" };
+    }
+    return data?.contractVersion === version ? data : { outcome: "retry" };
   }
 
   async function signOut({ scope = "local" } = {}) {
@@ -779,6 +803,8 @@ function failedAdapter(outcome, { history, location, redirect }) {
     signIn: failure,
     signOut: failure,
     validateCurrentUser: failure,
+    openFingeringVisit: failure,
+    closeFingeringVisit: failure,
     createFingerings: (options = {}) => createFingeringAdapter({ ...options, identity: failure, request: failure }),
     createWarmUpSetting: (options = {}) => warmUpSetting({ ...options, identity: failure, request: failure }),
     createEarTrainingSetting: (options = {}) => earTrainingSetting({ ...options, identity: failure, request: failure }),

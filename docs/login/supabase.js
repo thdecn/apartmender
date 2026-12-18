@@ -1,4 +1,4 @@
-import { createBrowserData } from "./browser-data.js?auth=operator-onboarding-v1&passages=1";
+import { createBrowserData } from "./browser-data.js?auth=operator-onboarding-v1&passages=1&visits=1";
 import { readPublicSupabaseConfig } from "./config.js";
 
 let createClient;

@@ -24,12 +24,13 @@ export async function createLocalPracticeStudent() {
     "f", "Reset the disposable local database before this test");
 
   const email = `practice-${randomUUID()}@example.invalid`;
+  const password = `Local-${randomUUID()}!`;
   const created = await fetch(`${env.API_URL}/auth/v1/admin/users`, {
     method: "POST",
     headers: { apikey: env.SERVICE_ROLE_KEY,
       Authorization: `Bearer ${env.SERVICE_ROLE_KEY}`,
       "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password: `Local-${randomUUID()}!`, email_confirm: true }),
+    body: JSON.stringify({ email, password, email_confirm: true }),
   });
   assert.equal(created.status, 200);
   const { id: userId } = await created.json();
@@ -44,7 +45,7 @@ export async function createLocalPracticeStudent() {
   const session = localSession(userId, email, env);
   const token = session.access_token;
 
-  return { config, email, userId, token, session, query };
+  return { config, email, password, userId, token, session, query };
 }
 
 function localEnvironment(sludgeRepo, cli = "supabase") {

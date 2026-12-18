@@ -9,10 +9,11 @@ const clone = value => structuredClone(value);
 const unavailable = () => ({ outcome: 'fingering_unavailable' });
 const rpc = {
   student: { read: 'student_piece_fingerings_v1', save: 'student_save_piece_fingering_v1' },
+  visit: { read: 'student_fingering_visit_card_v1', save: 'student_save_fingering_visit_note_v1' },
   teacher: { read: 'teacher_student_piece_fingerings_v1', save: 'teacher_save_student_piece_fingering_v1' },
 };
 
-function contextFor(input, actor) {
+function contextFor(input, actor, visitToken) {
   const { role = 'student', studentId, assignmentId, index, measureIds } = input;
   if (!['student','teacher'].includes(role) || (role === 'student' && studentId !== undefined)
     || (role === 'teacher' && !isUuid(studentId)) || !isUuid(assignmentId) || index?.indexVersion !== 1
@@ -21,9 +22,18 @@ function contextFor(input, actor) {
     || measureIds.length < 1 || measureIds.length > 64 || new Set(measureIds).size !== measureIds.length) return null;
   const measures = measureIds.map(id => index.measures.find(m => m.measureId === id));
   if (measures.some(m => !m) || measures.reduce((n,m) => n+m.notes.length,0) > 4096) return null;
-  return { role, actor, studentId: role === 'student' ? actor : studentId.toLowerCase(), assignmentId: assignmentId.toLowerCase(),
+  const notes = new Map(measures.flatMap(m => m.notes.map(n => [n.noteId,m.measureId])));
+  let writtenBar;
+  if (visitToken !== undefined) {
+    if (role !== 'student' || !isUuid(visitToken) || !Array.isArray(input.visibleNoteIds)
+      || !input.visibleNoteIds.every(id => notes.has(id)) || !/^\d+$/.test(measures[0].sourceLabel)) return null;
+    writtenBar = Number(measures[0].sourceLabel);
+    const visible = new Set(input.visibleNoteIds);
+    for (const id of notes.keys()) if (!visible.has(id)) notes.delete(id);
+  }
+  return { role, actor, visitToken, writtenBar, studentId: role === 'student' ? actor : studentId.toLowerCase(), assignmentId: assignmentId.toLowerCase(),
     slug: index.slug, editionId: index.editionId, measureIds: [...measureIds],
-    notes: new Map(measures.flatMap(m => m.notes.map(n => [n.noteId,m.measureId]))) };
+    notes };
 }
 
 function decode(data, scope, intent) {
@@ -37,7 +47,9 @@ function decode(data, scope, intent) {
     && (row.kind === 'suppress' || (row.kind === 'set' && ['L','R'].includes(row.hand)
       && Number.isInteger(row.finger) && row.finger >= 1 && row.finger <= 5));
   if (!intent) {
-    if (data.outcome !== 'fingerings' || JSON.stringify(data.measureIds) !== JSON.stringify(scope.measureIds)
+    const sameCard = scope.visitToken ? data.writtenBar === scope.writtenBar
+      : JSON.stringify(data.measureIds) === JSON.stringify(scope.measureIds);
+    if (data.outcome !== 'fingerings' || !sameCard
       || !Array.isArray(data.overrides) || !data.overrides.every(validRow)
       || new Set(data.overrides.map(row => row.noteId)).size !== data.overrides.length) return null;
   } else if (!['saved','already_saved'].includes(data.outcome) || data.requestId !== intent.requestId
@@ -53,7 +65,7 @@ function decode(data, scope, intent) {
 }
 
 // A single open Student/edition/page view. Drafts and retry keys live only here.
-export function createFingeringAdapter({ identity, request, expectedActorId, newRequestId = () => crypto.randomUUID(), timeoutMs = 15000, onChange = () => {} }) {
+export function createFingeringAdapter({ identity, request, expectedActorId, visitToken, newRequestId = () => crypto.randomUUID(), timeoutMs = 15000, onChange = () => {} }) {
   let epoch = 0, closed = false, scope = null, loaded = false, actor = null, snapshotRevision = '0', studentName = null;
   const confirmed = new Map(), drafts = new Map();
   const matchesActor = id => expectedActorId === undefined || (isUuid(expectedActorId) && expectedActorId.toLowerCase() === id);
@@ -88,17 +100,19 @@ export function createFingeringAdapter({ identity, request, expectedActorId, new
   }
   async function call(scopeAtStart, expectedEpoch, intent) {
     const authError = await authenticate(expectedEpoch); if (authError) return authError;
-    const args = { requested_slug: scopeAtStart.slug, requested_edition_id: scopeAtStart.editionId };
+    const args = scopeAtStart.visitToken ? { visit_token:scopeAtStart.visitToken, requested_bar:scopeAtStart.writtenBar }
+      : { requested_slug: scopeAtStart.slug, requested_edition_id: scopeAtStart.editionId };
     if (scopeAtStart.role === 'teacher') args.target_student_id = scopeAtStart.studentId;
     if (intent) Object.assign(args, { requested_note_id: intent.noteId, request_id: intent.requestId, operation: clone(intent.operation) });
-    else args.requested_measure_ids = [...scopeAtStart.measureIds];
+    else if (!scopeAtStart.visitToken) args.requested_measure_ids = [...scopeAtStart.measureIds];
     if (new TextEncoder().encode(JSON.stringify(args)).length > 16384) return { outcome: 'invalid_request' };
     let response;
-    try { response = await bounded(() => request(rpc[scopeAtStart.role][intent ? 'save' : 'read'], args)); }
+    try { response = await bounded(() => request(rpc[scopeAtStart.visitToken ? 'visit' : scopeAtStart.role][intent ? 'save' : 'read'], args)); }
     catch { response = null; }
     // A denial is authoritative for this view even if a later Auth lookup fails.
     if (epoch !== expectedEpoch) return { outcome: 'superseded' };
-    if (response?.error?.code === '42501' || response?.status === 401) {
+    if (response?.error?.code === '42501' || response?.status === 401
+      || ['identity_changed','account_denied','password_completion_required','unauthenticated'].includes(response?.outcome)) {
       clear('access_changed'); return { outcome: 'fingering_access_denied' };
     }
     const after = await authenticate(expectedEpoch); if (after) return after;
@@ -155,7 +169,7 @@ export function createFingeringAdapter({ identity, request, expectedActorId, new
       if (closed) return unavailable();
       clear('opening'); const expectedEpoch = epoch;
       const authError = await authenticate(expectedEpoch); if (authError) return authError;
-      try { scope = contextFor(input, actor); } catch { scope = null; }
+      try { scope = contextFor(input, actor, visitToken); } catch { scope = null; }
       if (!scope) return { outcome: 'invalid_request' };
       return readLatest(expectedEpoch);
     },
