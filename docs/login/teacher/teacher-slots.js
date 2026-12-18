@@ -23,7 +23,7 @@ export function createTeacherSlots({data, studentId, onDenied, onSessionUnavaila
     }
   }
 
-  function buttons() {
+  function updateEditControls() {
     save.disabled = !dirty || conflict;
     discard.hidden = !dirty;
     for (const row of rows.children) row.disabled = conflict;
@@ -69,7 +69,7 @@ export function createTeacherSlots({data, studentId, onDenied, onSessionUnavaila
       }
       rows.append(row);
     });
-    buttons();
+    updateEditControls();
   }
 
   function adopt(plan) {
@@ -81,7 +81,7 @@ export function createTeacherSlots({data, studentId, onDenied, onSessionUnavaila
   function changed() {
     dirty = true;
     if (!conflict) status.textContent = '';
-    buttons();
+    updateEditControls();
   }
 
   function show(plan, pieces, actor, episodeId) {
@@ -103,7 +103,7 @@ export function createTeacherSlots({data, studentId, onDenied, onSessionUnavaila
   function markConflict() {
     conflict = true;
     status.textContent = 'The saved plan changed. Your draft is retained. Load the saved plan before editing again.';
-    buttons();
+    updateEditControls();
   }
 
   discard.onclick = async () => {

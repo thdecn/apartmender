@@ -29,6 +29,8 @@ test('overlapping hands retain written ranges, positions and weekly notes across
   await save(page).click();
   await expect(message(page)).toHaveText('Practice slots saved.');
   const saved = await page.evaluate(() => teacherTest.slotPlan);
+  expect(saved.slots[0].assignmentId).toBe(saved.slots[1].assignmentId);
+  expect(saved.slots[0].instructionId).not.toBe(saved.slots[1].instructionId);
   expect(saved.slots).toEqual([
     expect.objectContaining({slug:bach, hands:'left', firstBar:4, lastBar:6}),
     expect.objectContaining({slug:bach, hands:'right', firstBar:1, lastBar:8}), null]);
