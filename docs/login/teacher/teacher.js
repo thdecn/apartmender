@@ -24,7 +24,7 @@ const detailContext = { data: browserData, studentId, onDenied() {
   requestNumber += 1; clearView(); status.textContent = "Could not verify your session. Refresh to continue; your draft is retained.";
 } };
 const detailView = detail ? createTeacherDetail(detailContext) : null;
-const slotView = detail ? createTeacherSlots(detailContext) : null;
+const slotView = detail ? createTeacherSlots({...detailContext, refreshDetail:load}) : null;
 
 function clearView(forget = false) {
   scoreView?.clear();

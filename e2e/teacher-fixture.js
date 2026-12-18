@@ -69,6 +69,12 @@ export const adapterModule = `
         const ids = state.slotAssignmentIds ??= Object.fromEntries(plan.slots.filter(Boolean).map(slot => [slot.slug,slot.assignmentId]));
         plan.slots = args.requested_slots.map(slot => slot && {assignmentId:ids[slot.slug] ??= crypto.randomUUID(),
           instructionId:crypto.randomUUID(), ...slot});
+        const student = state.response.students.find(s => s.studentId === args.target_student_id);
+        const distinct = new Map(plan.slots.filter(Boolean).map(slot => [slot.slug,slot]));
+        student.pieces = [...distinct.values()].map(({slug,assignmentId},i) => ({
+          slug,assignmentId,position:i+1,totalSeconds:0,baselineTotalSeconds:0,baselineWeekCount:0,
+          baselineStatus:'no_baseline',percentageChange:null,
+        }));
       }
       return {data:structuredClone(plan)};
     }

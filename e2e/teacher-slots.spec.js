@@ -83,3 +83,18 @@ test('Administrator override survives a stale draft and an unavailable reread', 
   await save(page).click(); await expect(page.locator('#teacher-content')).toBeHidden();
   await expect(page.locator('.slot-rows .slot')).toHaveCount(0);
 });
+
+test('adding and clearing a Piece refreshes the report and score entry, preserving draft notes', async ({page}) => {
+  const score = page.getByRole('button',{name:'Open Bach Inv. No. 8 score',exact:true});
+  const table = page.locator('#teacher-table');
+  const note = page.getByLabel('Note 1 (required)',{exact:true});
+  await note.fill('Keep this unsaved lesson note');
+  await slot(page,1).getByLabel('Piece').selectOption(bach);
+  await save(page).click();
+  await expect(score).toBeVisible();
+  await expect(table).toContainText('Bach');
+  await slot(page,1).getByLabel('Piece').selectOption('');
+  await save(page).click(); await expect(table).toContainText('No current Pieces');
+  await expect(score).toHaveCount(0);
+  await expect(note).toHaveValue('Keep this unsaved lesson note');
+});

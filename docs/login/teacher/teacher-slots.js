@@ -2,7 +2,7 @@ import { editSlot, requestedSlot, slotCatalogue } from './slot-plan.js';
 
 const handNames = {together:'Hands together', left:'Left hand', right:'Right hand'};
 
-export function createTeacherSlots({data, studentId, onDenied, onSessionUnavailable}) {
+export function createTeacherSlots({data, studentId, onDenied, onSessionUnavailable, refreshDetail}) {
   const section = document.querySelector('#teacher-slots');
   const form = section.querySelector('form');
   const fields = section.querySelector('fieldset');
@@ -94,8 +94,8 @@ export function createTeacherSlots({data, studentId, onDenied, onSessionUnavaila
       fields.disabled = true; status.textContent = 'Could not load the piece catalogue.'; return;
     }
     if (!dirty) {
+      if (revision !== plan.revision) status.textContent = '';
       adopt(plan);
-      status.textContent = '';
     } else if (plan.revision !== revision) markConflict();
     fields.disabled = false; render();
   }
@@ -116,6 +116,7 @@ export function createTeacherSlots({data, studentId, onDenied, onSessionUnavaila
     }
     adopt(plan);
     fields.disabled = false; render(); status.textContent = 'Saved plan loaded.';
+    void refreshDetail();
   };
 
   async function authorized(request, result) {
@@ -147,6 +148,7 @@ export function createTeacherSlots({data, studentId, onDenied, onSessionUnavaila
     }
     adopt(plan);
     render(); status.textContent = 'Practice slots saved.';
+    void refreshDetail();
   };
   return {suspend, show};
 }
