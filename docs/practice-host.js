@@ -209,14 +209,23 @@ function updateCardNavigation() {
 
 let displayed = true, displayGeneration = 0;
 
+function canScore(state) {
+  return Boolean(state && displayed && !state.isBrowsing);
+}
+
+function canAdvanceOrResume(state) {
+  return state.canAdvance && (state.isBrowsing || displayed);
+}
+
 function updateControls() {
   const state = practiceFlow?.snapshot();
   if (!state) return;
   counterEl.textContent = String(state.streak);
-  mistakeBtn.disabled = state.isBrowsing || !displayed;
-  goodBtn.disabled = state.isBrowsing || !displayed;
+  const scoreDisabled = !canScore(state);
+  mistakeBtn.disabled = scoreDisabled;
+  goodBtn.disabled = scoreDisabled;
   advanceBtn.textContent = state.isBrowsing ? "Resume" : "Advance";
-  advanceBtn.disabled = !state.canAdvance || (!state.isBrowsing && !displayed);
+  advanceBtn.disabled = !canAdvanceOrResume(state);
   if (activePiece) {
     const measureLabel = measureLabelForCard(state.currentCard);
     const position = `${state.currentCardIndex + 1} / ${(activePiece.passageCards ?? activePiece.cards).length}`;
@@ -325,7 +334,7 @@ async function goHome({ finalized = false } = {}) {
 }
 
 function onMistake() {
-  if (!displayed || !practiceFlow || practiceFlow.snapshot().isBrowsing) return;
+  if (!canScore(practiceFlow?.snapshot())) return;
   practiceFlow.dispatch({ type: "mistake" });
   updateControls();
   haptic([40, 30, 40]);
@@ -333,8 +342,9 @@ function onMistake() {
 }
 
 function onGood() {
-  if (!displayed || !practiceFlow || practiceFlow.snapshot().isBrowsing) return;
-  const previousStreak = practiceFlow.snapshot().streak;
+  const state = practiceFlow?.snapshot();
+  if (!canScore(state)) return;
+  const previousStreak = state.streak;
   practiceFlow.dispatch({ type: "good" });
   if (practiceFlow.snapshot().streak === previousStreak) {
     haptic(8);
@@ -348,7 +358,7 @@ function onGood() {
 async function onAdvance() {
   if (!activePiece || !practiceFlow) return;
   const state = practiceFlow.snapshot();
-  if (!state.canAdvance || (!state.isBrowsing && !displayed)) return;
+  if (!canAdvanceOrResume(state)) return;
   haptic(state.isBrowsing ? 12 : 24);
   practiceFlow.dispatch({ type: "advance" });
   if (practiceFlow.snapshot().status === "complete") {
