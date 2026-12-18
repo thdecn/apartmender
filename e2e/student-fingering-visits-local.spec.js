@@ -61,15 +61,25 @@ test('an open Student practice visit survives Teacher removal and replacement on
       await publish(nextSlot);
       await score(); await saved();
       await expect(page.locator('#card-meta')).toContainText('m. 5');
-      const preview = page.locator('.score-viewport [data-note-id^="m000006-"]').first();
-      const note = await preview.getAttribute('data-note-id');
-      await preview.click();
-      const savedNote = page.waitForResponse(r => r.url().endsWith('/rpc/student_save_fingering_visit_note_v1') && r.request().method()==='POST');
-      await page.getByRole('button',{name:'4',exact:true}).click();
-      expect((await (await savedNote).json()).outcome).toBe('saved');
-      await saved();
+      const edits = [];
+      for (const [prefix,finger] of [['m000005-',nextSlot ? '2' : '3'],['m000006-',nextSlot ? '3' : '4']]) {
+        const target = page.locator('.score-viewport [data-note-id^="'+prefix+'"]').first();
+        const note = await target.getAttribute('data-note-id');
+        await target.click();
+        const ack = page.waitForResponse(r => r.url().endsWith('/rpc/student_save_fingering_visit_note_v1') && r.request().method()==='POST');
+        await page.getByRole('button',{name:finger,exact:true}).click();
+        const result = await (await ack).json();
+        expect(result).toMatchObject({outcome:'saved',current:{noteId:note,hand:'L',finger:Number(finger)}});
+        await saved();
+        edits.push({note,finger});
+      }
+      const refreshed = page.waitForResponse(r=>r.url().endsWith('/rpc/student_fingering_visit_card_v1') && r.request().method()==='POST');
       await page.getByRole('button',{name:'Reload fingerings'}).click();
-      await expect(page.locator('[data-fingering-for="'+note+'"]')).toHaveText('4');
+      const {overrides} = await (await refreshed).json();
+      for (const {note,finger} of edits) {
+        expect(overrides).toContainEqual(expect.objectContaining({noteId:note,hand:'L',finger:Number(finger)}));
+        await expect(page.locator('[data-fingering-for="'+note+'"]')).toHaveText(finger);
+      }
       await expect(page.locator('#practice-timer-value')).not.toHaveText('0:00');
       if (nextSlot) {
         // Home cannot learn the replacement while the plan read is offline.
