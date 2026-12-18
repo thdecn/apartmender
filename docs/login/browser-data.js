@@ -462,8 +462,13 @@ export function createBrowserData({
     if (practiceSlots) {
       const plan = await readPracticeSlots();
       const identity = await sessionIdentity();
-      if (identity.outcome !== 'authenticated') return identity;
-      return identity.userId === expectedUserId ? plan : {outcome:'identity_changed'};
+      if (identity.outcome === "auth_unavailable") {
+        // Preserve a definitive denial or the offline RPC failure. A successful
+        // read still needs a confirmed identity before exposing its slots.
+        return plan.outcome === "assignments_loaded" ? identity : plan;
+      }
+      if (identity.outcome !== "authenticated") return identity;
+      return identity.userId === expectedUserId ? plan : {outcome:"identity_changed"};
     }
     return callProtectedRpc("student_active_assignments_v1", (data) => {
       if (data?.contractVersion !== 1 || data.outcome !== "assignments"

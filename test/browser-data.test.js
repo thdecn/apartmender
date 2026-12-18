@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { createPracticeStart } from "../docs/login/practice/practice-start.js";
 import { createBrowserData } from "../docs/login/browser-data.js";
 import { readPublicSupabaseConfig } from "../docs/login/config.js";
 
@@ -1087,4 +1088,22 @@ test('scoped Home falls back only when the slot RPC is absent and keeps reads bo
   assert.deepEqual(calls,['student_practice_slots_v1']);
   reason = 'PGRST202';
   assert.equal((await data.readAssignments({...options,expectedUserId:'previous-student'})).outcome,'identity_changed');
+});
+
+test("an unreachable session refresh preserves verified offline starts and explicit slot denials",async () => {
+  const client = fakeClient({user:{id:"student-a"}});
+  const data = createData(client);
+  await data.validateCurrentUser();
+  client.auth.getSession = async () => ({error:{status:503}});
+  let denial = false;
+  client.rpc = async name => ({error:{code:denial && name === "student_practice_slots_v1" ? "42501" : "503"}});
+  const start = createPracticeStart({durable:true,initialGeneration:7,
+    readAssignments:()=>data.readAssignments({practiceSlots:true,expectedUserId:"student-a"}),
+    readGeneration:()=>data.readPracticeGeneration()});
+  const piece = {assignmentId:"assignment",instructionId:"instruction",position:1};
+  assert.deepEqual(await start(piece),{outcome:"ready",credentialGeneration:7});
+  denial = true;
+  assert.deepEqual(await start(piece),{outcome:"account_denied"});
+  client.auth.getSession = async () => ({data:{session:null}});
+  assert.deepEqual(await start(piece),{outcome:"unauthenticated"});
 });
