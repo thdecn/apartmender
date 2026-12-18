@@ -222,7 +222,12 @@ export async function indexScore(bytes, { slug, editionId, inventory = null }) {
         if (one(child, 'offset')) integer(text(child, 'offset'), 0, state.divisions * 4, 'direction offset');
         for (const kind of children(child, 'direction-type')) supported(kind, ['words', 'dynamics', 'wedge', 'pedal', 'bracket']);
       }
-      if (child.localName === 'barline') supported(child, ['bar-style']);
+      if (child.localName === 'barline') {
+        supported(child, ['bar-style', 'ending', 'repeat']);
+        for (const repeat of children(child, 'repeat')) require(['forward','backward'].includes(repeat.getAttribute('direction')), 'repeat direction');
+        for (const ending of children(child, 'ending')) require(['1','2'].includes(ending.getAttribute('number'))
+          && ['start','stop','discontinue'].includes(ending.getAttribute('type')), 'written ending');
+      }
       if (child.localName === 'attributes') attributes(child, state, cursor, measure.contextChanges, measure.sourceNoteCount > 0);
       if (['backup', 'forward'].includes(child.localName)) {
         require(state.divisions, 'duration before divisions');

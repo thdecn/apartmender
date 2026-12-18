@@ -179,11 +179,11 @@
   "assets": [
     {
       "url": "notation/score-index.js",
-      "sha256": "c78e010cd43adbcf681db36ccb3776e330d0caf3a1416aef818c7cf21c02026d"
+      "sha256": "979ccf82a85f7827948da15dda1521cbff1537dcbc51e1545fc504aef11f8512"
     },
     {
       "url": "notation/measure-card.js",
-      "sha256": "ff90d6696d755325e58fefbd4bd4d9ddbd2e17f06dc6c95ae31570353fb2a1a6"
+      "sha256": "798ff2b92ccef36bc2a11bf1589ff1950f5434786f5a952d52be63da4461325a"
     },
     {
       "url": "notation/score-renderer.js",
@@ -199,7 +199,7 @@
     },
     {
       "url": "notation/edition-descriptor.js",
-      "sha256": "17cb0a4ac26eeaa090859cd0b028512c6e5f2e7c75352427d1b6ffce08262fd9"
+      "sha256": "63e81c1bb106b0615e478ae184b4bdea4d9d891a3acda50530890f69854f0a6c"
     }
   ],
   "provenance": {

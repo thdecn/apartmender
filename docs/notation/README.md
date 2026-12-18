@@ -82,9 +82,10 @@ musical clarification and are rejected. The accepted Bach source has none.
 The index accepts one unnamespaced `score-partwise` piano part, two staves,
 1–1,024 measures, up to 4,096 source notes per measure and 65,536 pitched notes
 overall. Full measures must fit their meter; explicitly implicit pickups may
-be shorter. Unsupported features fail explicitly, including multiple parts,
+be shorter. Forward and backward repeat signs and first and second endings are
+retained in written order. Each written bar is indexed once. Unsupported features fail explicitly, including multiple parts,
 unpitched/cue notes, transposition, nonstandard keys/meters/clefs, mid-measure
-key/time/divisions changes, repeats/endings, unmatched ties and unanchored
+key/time/divisions changes, unmatched ties and unanchored
 graces. There is no generic catalogue conversion or experimental fixture
 allowlist. Original notation/metadata remains in each source-derived clone.
 

@@ -33,7 +33,9 @@ function contextAttributes(measure, context) {
     append(clef, 'sign', context.clefs[staff].sign);
     append(clef, 'line', context.clefs[staff].line);
   }
-  measure.prepend(attrs);
+  const leftBarline = direct(measure, 'barline').find(line => line.getAttribute('location') === 'left');
+  if (leftBarline) leftBarline.after(attrs);
+  else measure.prepend(attrs);
 }
 
 function completeCurrent(measure, entry) {
@@ -51,8 +53,23 @@ function completeCurrent(measure, entry) {
   contextAttributes(measure, entry.contextAtStart);
 }
 
-function previewSelection(entry, includeContinuations) {
-  const downbeatNotes = entry.notes.filter(note => !note.grace && (includeContinuations || !note.tieStop) && note.onset.numerator === 0);
+const projectionRules = {
+  1: {writtenDownbeat:false, firstSoundingCue:false, clipSlursToCard:false},
+  2: {writtenDownbeat:true, firstSoundingCue:false, clipSlursToCard:false},
+  3: {writtenDownbeat:true, firstSoundingCue:true, clipSlursToCard:true},
+};
+
+function previewSelection(entry, {writtenDownbeat, firstSoundingCue}) {
+  if (firstSoundingCue) {
+    // The Arabesque cards keep each staff's leading rests through its first chord.
+    const events = [...entry.notes, ...entry.rests].sort((a,b) => a.sourceNoteOrdinal - b.sourceNoteOrdinal);
+    const first = new Map();
+    for (const note of entry.notes) {
+      if (!first.has(note.staff)) first.set(note.staff, ticks(note.onset, entry.contextAtStart.divisions));
+    }
+    return events.filter(note => ticks(note.onset, entry.contextAtStart.divisions) <= (first.get(note.staff) ?? Infinity));
+  }
+  const downbeatNotes = entry.notes.filter(note => !note.grace && (writtenDownbeat || !note.tieStop) && note.onset.numerator === 0);
   const mainIds = new Set(downbeatNotes.map(note => note.noteId));
   return entry.notes.filter(note => mainIds.has(note.noteId)
     || (note.grace && mainIds.has(note.graceMainNoteId)));
@@ -91,9 +108,10 @@ function openAtBarline(marks) {
   return open;
 }
 
-function closePreviewSpans(notes, incomingSlurs) {
+function closePreviewSpans(notes, incomingSlurs, clipCardSlurs) {
   const open = new Map(), tuplets = new Set();
   for (const [position, note] of notes.entries()) for (const mark of [...note.querySelectorAll('slur, tuplet')]) {
+    if (clipCardSlurs && mark.localName === 'slur') continue;
     const key = spanKey(mark);
     const type = mark.getAttribute('type');
     if (type === 'start') {
@@ -136,7 +154,7 @@ function writtenCueDirections(note, incomingLines) {
   return {starts, ends};
 }
 
-function previewMeasure(source, entry, selected, writtenDownbeat) {
+function previewMeasure(source, entry, selected, {writtenDownbeat, clipSlursToCard}) {
   const measure = source.cloneNode(false);
   measure.removeAttribute('width');
   contextAttributes(measure, entry.contextAtStart);
@@ -177,7 +195,7 @@ function previewMeasure(source, entry, selected, writtenDownbeat) {
       if (value.chord && (!previous || previous.grace !== value.grace)) direct(note, 'chord').forEach(node => node.remove());
       if (!value.grace) {
         direct(note, 'beam').forEach(node => node.remove()); // One downbeat chord cannot retain a beam into omitted later notes.
-        if (!direct(note, 'chord').length) duration = ticks(value.duration, entry.contextAtStart.divisions);
+        if (!direct(note, 'chord').length) duration += ticks(value.duration, entry.contextAtStart.divisions);
       } else {
         if (direct(note, 'chord').length) direct(note, 'beam').forEach(node => node.remove());
         graceGroup.push(note);
@@ -186,7 +204,7 @@ function previewMeasure(source, entry, selected, writtenDownbeat) {
     }
     measure.append(...directionEnds);
     validateGraceBeams(graceGroup.filter(node => !direct(node, 'chord').length));
-    closePreviewSpans(emitted, incomingSlurs);
+    closePreviewSpans(emitted, incomingSlurs, clipSlursToCard);
     check(duration > 0 && duration <= extent, 'preview voice extent');
     if (duration < extent) {
       const forward = append(measure, 'forward', null);
@@ -203,9 +221,46 @@ function previewMeasure(source, entry, selected, writtenDownbeat) {
     append(rest, 'voice', `preview-empty-${staff}`);
     append(rest, 'staff', staff);
   }
+  for (const line of direct(source, 'barline')) {
+    if (line.getAttribute('location') === 'left') measure.prepend(line.cloneNode(true));
+  }
   const barline = append(measure, 'barline', null, { location: 'right' });
   append(barline, 'bar-style', 'none');
+  const ending = source.querySelector('barline[location="left"] > ending');
+  if (ending) append(barline, 'ending', null, {number: ending.getAttribute('number'), type:'discontinue'});
   return measure;
+}
+
+// The original Arabesque excerpts shorten phrases onto the cue. A slur
+// traversing the entire excerpt without a written endpoint is omitted.
+function clipCardSlurs(current, preview) {
+  const pitchedHeads = (bar, staff) => bar ? direct(bar, 'note').filter(note =>
+    childText(note, 'staff') === staff && direct(note, 'pitch').length && !direct(note, 'chord').length) : [];
+  const addEndpoint = (note, number, type) => {
+    const marks = direct(note, 'notations')[0] ?? append(note, 'notations', null);
+    append(marks, 'slur', null, {number, type});
+  };
+  for (const staff of ['1', '2']) {
+    const notes = pitchedHeads(current, staff);
+    const cue = pitchedHeads(preview, staff)[0];
+    const open = new Map();
+    for (const note of cue ? [...notes, cue] : notes) {
+      for (const mark of [...note.querySelectorAll('slur')]) {
+        const number = mark.getAttribute('number') ?? '1';
+        if (mark.getAttribute('type') === 'start') {
+          if (note === cue) mark.remove();
+          else open.set(number, mark);
+        } else if (!open.delete(number)) {
+          if (note === cue && notes.length) addEndpoint(notes[0], number, 'start');
+          else mark.remove();
+        }
+      }
+    }
+    for (const [number, mark] of open) {
+      if (cue) addEndpoint(cue, number, 'stop');
+      else mark.remove();
+    }
+  }
 }
 
 function boundaryTies(current, preview) {
@@ -240,7 +295,7 @@ function retainStaff(measure, staff) {
 }
 
 export function projectMeasureCard(score, measureId, hands = 'together', projectionVersion = 1) {
-  check([1, 2].includes(projectionVersion), 'unknown projection version');
+  check(Number.isInteger(projectionVersion) && Object.hasOwn(projectionRules, projectionVersion), 'unknown projection version');
   check(supportedHands.includes(hands), 'unknown hand choice');
   const { index } = score;
   check(index?.indexVersion === 1 && typeof score.createDocument === 'function', 'validated score required');
@@ -254,10 +309,12 @@ export function projectMeasureCard(score, measureId, hands = 'together', project
   check(measures.length === index.measures.length
     && measures.every((measure, i) => measure.getAttribute('id') === index.measures[i].measureId), 'source occurrence mismatch');
   const sourceCurrent = measures[position], sourceNext = next && measures[position + 1];
-  const selected = next ? previewSelection(next, projectionVersion === 2) : [];
-  const preview = next ? previewMeasure(sourceNext, next, selected, projectionVersion === 2) : null;
+  const rules = projectionRules[projectionVersion];
+  const selected = next ? previewSelection(next, rules) : [];
+  const preview = next ? previewMeasure(sourceNext, next, selected, rules) : null;
   for (const measure of measures) if (measure !== sourceCurrent) measure.remove();
   completeCurrent(sourceCurrent, current);
+  if (rules.clipSlursToCard) clipCardSlurs(sourceCurrent, preview);
   if (preview) parts[0].append(preview);
   const sourceStaff = sourceStaves[hands];
   if (sourceStaff) {
@@ -266,7 +323,7 @@ export function projectMeasureCard(score, measureId, hands = 'together', project
   }
   const visible = note => !sourceStaff || note.staff === sourceStaff;
   const currentNoteIds = current.notes.filter(visible).map(note => note.noteId);
-  const previewNotes = selected.filter(visible);
+  const previewNotes = selected.filter(note => note.pitch && visible(note));
   const previewNoteIds = previewNotes.map(note => note.noteId);
   const visibleIds = new Set([...currentNoteIds, ...previewNoteIds]);
   const ties = Object.fromEntries(Object.entries(boundaryTies(current, next))

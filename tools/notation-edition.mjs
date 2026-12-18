@@ -1,9 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
-import { publicScorePilot, chopinHandsVersion } from '../docs/notation/public-score-pilot.js';
+import { publicScorePilot, chopinHandsVersion, arabesqueHandsVersion } from '../docs/notation/public-score-pilot.js';
 import { supportedHands } from '../docs/notation/measure-card.js';
-import { CHOPIN_SLUG, publicAssetPath, verifyNotationDescriptor, verifyProjectorHands } from '../docs/notation/edition-descriptor.js';
+import { PILOT_SLUG, ARABESQUE_SLUG, CHOPIN_SLUG, publicAssetPath, verifyNotationDescriptor, verifyProjectorHands } from '../docs/notation/edition-descriptor.js';
 
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 export async function verifyNotationCandidate(piece, { root, readBytes = path => readFile(resolve(root,path)) }) {
@@ -36,7 +36,8 @@ export async function verifyNotationCandidate(piece, { root, readBytes = path =>
 // reviewed complete-version pin, including when validating the checkout itself.
 export async function validateNotationFiles(piece, options) {
   const edition = await verifyNotationCandidate(piece, options);
-  if (edition.descriptor.supportedHands !== undefined && edition.version !== (piece.id === CHOPIN_SLUG ? chopinHandsVersion : publicScorePilot.version))
+  const reviewedVersions = {[PILOT_SLUG]: publicScorePilot.version, [CHOPIN_SLUG]: chopinHandsVersion, [ARABESQUE_SLUG]: arabesqueHandsVersion};
+  if (edition.descriptor.supportedHands !== undefined && edition.version !== reviewedVersions[piece.id])
     throw Error('Hand rendering requires the reviewed complete notation version');
   return edition;
 }

@@ -1,0 +1,596 @@
+{
+  "piece": {
+    "title": "Johann Friedrich Franz Burgmüller — L’Arabesque, Op. 100 No. 2",
+    "composer": "Johann Friedrich Franz Burgmüller",
+    "catalog": "Op. 100",
+    "movement": "No. 2 — L’Arabesque",
+    "measure_count": 33
+  },
+  "source": {
+    "corpus": "Mutopia Project",
+    "source_page_url": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=203",
+    "download_url": "https://www.mutopiaproject.org/ftp/BurgmullerJFF/O100/25EF-02/25EF-02.ly",
+    "format": "lilypond",
+    "license": "Public Domain (Mutopia Project edition)",
+    "retrieved_at": "2026-09-03T09:56:24.637502+00:00",
+    "sha256": "9ee203a6c2059700b10d45a7a1fd7a122803793af9a2e328d634bee538819a94",
+    "source_file": "25EF-02.ly",
+    "source_description": "Collection Litolff, 19th Century; typeset by Bas Wassink; Mutopia-2013/01/12-203",
+    "reference_pdf": "reference.pdf",
+    "reference_pdf_url": "https://www.mutopiaproject.org/ftp/BurgmullerJFF/O100/25EF-02/25EF-02-a4.pdf",
+    "reference_pdf_sha256": "38e77d34af818774ff888a7ba64637b8820b0ace4e7ece5aa67c0d157cd2a661",
+    "processing_input": {
+      "file": "source.ly",
+      "sha256": "5bd722a96d8490e3769f3c52b5294fc17004097ebac97800c56f76589f9ad891",
+      "normalization": [
+        "Added aligned measure-boundary comments for the 33 written measures.",
+        "Flattened LilyPond repeat containers into written order for measure extraction; applicable card excerpts restore the original volta labels and repeat barlines.",
+        "Re-expressed equivalent legacy attachment syntax and expanded the local crescendo markup so independently extracted cards engrave without external definitions."
+      ]
+    },
+    "normalized_notation": {
+      "file": "score.normalized.ly",
+      "sha256": "2b9ec5189661e8ef3e562b5c8145e89baecddefacf1b07e28ad3059f27a7ef68",
+      "normalization": "Resolved relative pitches to absolute pitches while preserving the original repeat/alternative structure and score annotations."
+    }
+  },
+  "card_policy": {
+    "order": "last measure to first measure",
+    "landing": "first sounding onset on each staff, with preceding rests",
+    "staff_semantics": "upper and lower staff",
+    "repeated_context": [
+      "clef",
+      "key signature",
+      "time signature"
+    ],
+    "original_measure_number": true,
+    "repeat_notation": "Original first/second-ending labels and repeat barlines are retained in applicable card excerpts.",
+    "image_size_px": [
+      1170,
+      2532
+    ],
+    "first_onset_fingering": {
+      "mode": "suggest",
+      "engine": "PianoPlayer 3",
+      "hand_size": "M",
+      "generated_style": "native fingering style; upper above and lower below; parenthesized and grouped by chord",
+      "existing_fingerings": "preserved as optimizer anchors",
+      "inference_context": "whole piece, one staff per hand",
+      "editorial_profile": null
+    }
+  },
+  "cards": [
+    {
+      "sequence": 1,
+      "measure": "33",
+      "landing_measure": null,
+      "notation": "cards/01-m33.ly",
+      "format": "lilypond",
+      "png": "cards/01-m33.png"
+    },
+    {
+      "sequence": 2,
+      "measure": "32",
+      "landing_measure": "33",
+      "notation": "cards/02-m32-plus-m33-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/02-m32-plus-m33-onsets.png"
+    },
+    {
+      "sequence": 3,
+      "measure": "31",
+      "landing_measure": "32",
+      "notation": "cards/03-m31-plus-m32-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/03-m31-plus-m32-onsets.png"
+    },
+    {
+      "sequence": 4,
+      "measure": "30",
+      "landing_measure": "31",
+      "notation": "cards/04-m30-plus-m31-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/04-m30-plus-m31-onsets.png"
+    },
+    {
+      "sequence": 5,
+      "measure": "29",
+      "landing_measure": "30",
+      "notation": "cards/05-m29-plus-m30-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/05-m29-plus-m30-onsets.png"
+    },
+    {
+      "sequence": 6,
+      "measure": "28",
+      "landing_measure": "29",
+      "notation": "cards/06-m28-plus-m29-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/06-m28-plus-m29-onsets.png"
+    },
+    {
+      "sequence": 7,
+      "measure": "27",
+      "landing_measure": "28",
+      "notation": "cards/07-m27-plus-m28-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/07-m27-plus-m28-onsets.png"
+    },
+    {
+      "sequence": 8,
+      "measure": "26",
+      "landing_measure": "27",
+      "notation": "cards/08-m26-plus-m27-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/08-m26-plus-m27-onsets.png"
+    },
+    {
+      "sequence": 9,
+      "measure": "25",
+      "landing_measure": "26",
+      "notation": "cards/09-m25-plus-m26-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/09-m25-plus-m26-onsets.png"
+    },
+    {
+      "sequence": 10,
+      "measure": "24",
+      "landing_measure": "25",
+      "notation": "cards/10-m24-plus-m25-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/10-m24-plus-m25-onsets.png"
+    },
+    {
+      "sequence": 11,
+      "measure": "23",
+      "landing_measure": "24",
+      "notation": "cards/11-m23-plus-m24-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/11-m23-plus-m24-onsets.png"
+    },
+    {
+      "sequence": 12,
+      "measure": "22",
+      "landing_measure": "23",
+      "notation": "cards/12-m22-plus-m23-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/12-m22-plus-m23-onsets.png"
+    },
+    {
+      "sequence": 13,
+      "measure": "21",
+      "landing_measure": "22",
+      "notation": "cards/13-m21-plus-m22-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/13-m21-plus-m22-onsets.png"
+    },
+    {
+      "sequence": 14,
+      "measure": "20",
+      "landing_measure": "21",
+      "notation": "cards/14-m20-plus-m21-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/14-m20-plus-m21-onsets.png"
+    },
+    {
+      "sequence": 15,
+      "measure": "19",
+      "landing_measure": "20",
+      "notation": "cards/15-m19-plus-m20-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/15-m19-plus-m20-onsets.png"
+    },
+    {
+      "sequence": 16,
+      "measure": "18",
+      "landing_measure": "19",
+      "notation": "cards/16-m18-plus-m19-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/16-m18-plus-m19-onsets.png"
+    },
+    {
+      "sequence": 17,
+      "measure": "17",
+      "landing_measure": "18",
+      "notation": "cards/17-m17-plus-m18-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/17-m17-plus-m18-onsets.png"
+    },
+    {
+      "sequence": 18,
+      "measure": "16",
+      "landing_measure": "17",
+      "notation": "cards/18-m16-plus-m17-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/18-m16-plus-m17-onsets.png"
+    },
+    {
+      "sequence": 19,
+      "measure": "15",
+      "landing_measure": "16",
+      "notation": "cards/19-m15-plus-m16-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/19-m15-plus-m16-onsets.png"
+    },
+    {
+      "sequence": 20,
+      "measure": "14",
+      "landing_measure": "15",
+      "notation": "cards/20-m14-plus-m15-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/20-m14-plus-m15-onsets.png"
+    },
+    {
+      "sequence": 21,
+      "measure": "13",
+      "landing_measure": "14",
+      "notation": "cards/21-m13-plus-m14-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/21-m13-plus-m14-onsets.png"
+    },
+    {
+      "sequence": 22,
+      "measure": "12",
+      "landing_measure": "13",
+      "notation": "cards/22-m12-plus-m13-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/22-m12-plus-m13-onsets.png"
+    },
+    {
+      "sequence": 23,
+      "measure": "11",
+      "landing_measure": "12",
+      "notation": "cards/23-m11-plus-m12-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/23-m11-plus-m12-onsets.png"
+    },
+    {
+      "sequence": 24,
+      "measure": "10",
+      "landing_measure": "11",
+      "notation": "cards/24-m10-plus-m11-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/24-m10-plus-m11-onsets.png"
+    },
+    {
+      "sequence": 25,
+      "measure": "9",
+      "landing_measure": "10",
+      "notation": "cards/25-m9-plus-m10-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/25-m9-plus-m10-onsets.png"
+    },
+    {
+      "sequence": 26,
+      "measure": "8",
+      "landing_measure": "9",
+      "notation": "cards/26-m8-plus-m9-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/26-m8-plus-m9-onsets.png"
+    },
+    {
+      "sequence": 27,
+      "measure": "7",
+      "landing_measure": "8",
+      "notation": "cards/27-m7-plus-m8-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/27-m7-plus-m8-onsets.png"
+    },
+    {
+      "sequence": 28,
+      "measure": "6",
+      "landing_measure": "7",
+      "notation": "cards/28-m6-plus-m7-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/28-m6-plus-m7-onsets.png"
+    },
+    {
+      "sequence": 29,
+      "measure": "5",
+      "landing_measure": "6",
+      "notation": "cards/29-m5-plus-m6-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/29-m5-plus-m6-onsets.png"
+    },
+    {
+      "sequence": 30,
+      "measure": "4",
+      "landing_measure": "5",
+      "notation": "cards/30-m4-plus-m5-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/30-m4-plus-m5-onsets.png"
+    },
+    {
+      "sequence": 31,
+      "measure": "3",
+      "landing_measure": "4",
+      "notation": "cards/31-m3-plus-m4-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/31-m3-plus-m4-onsets.png"
+    },
+    {
+      "sequence": 32,
+      "measure": "2",
+      "landing_measure": "3",
+      "notation": "cards/32-m2-plus-m3-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/32-m2-plus-m3-onsets.png"
+    },
+    {
+      "sequence": 33,
+      "measure": "1",
+      "landing_measure": "2",
+      "notation": "cards/33-m1-plus-m2-onsets.ly",
+      "format": "lilypond",
+      "png": "cards/33-m1-plus-m2-onsets.png"
+    }
+  ],
+  "card_sets": {
+    "fingered": [
+      {
+        "sequence": 1,
+        "measure": "33",
+        "landing_measure": null,
+        "notation": "cards/01-m33.ly",
+        "format": "lilypond",
+        "png": "cards/01-m33.png"
+      },
+      {
+        "sequence": 2,
+        "measure": "32",
+        "landing_measure": "33",
+        "notation": "cards/02-m32-plus-m33-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/02-m32-plus-m33-onsets.png"
+      },
+      {
+        "sequence": 3,
+        "measure": "31",
+        "landing_measure": "32",
+        "notation": "cards/03-m31-plus-m32-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/03-m31-plus-m32-onsets.png"
+      },
+      {
+        "sequence": 4,
+        "measure": "30",
+        "landing_measure": "31",
+        "notation": "cards/04-m30-plus-m31-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/04-m30-plus-m31-onsets.png"
+      },
+      {
+        "sequence": 5,
+        "measure": "29",
+        "landing_measure": "30",
+        "notation": "cards/05-m29-plus-m30-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/05-m29-plus-m30-onsets.png"
+      },
+      {
+        "sequence": 6,
+        "measure": "28",
+        "landing_measure": "29",
+        "notation": "cards/06-m28-plus-m29-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/06-m28-plus-m29-onsets.png"
+      },
+      {
+        "sequence": 7,
+        "measure": "27",
+        "landing_measure": "28",
+        "notation": "cards/07-m27-plus-m28-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/07-m27-plus-m28-onsets.png"
+      },
+      {
+        "sequence": 8,
+        "measure": "26",
+        "landing_measure": "27",
+        "notation": "cards/08-m26-plus-m27-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/08-m26-plus-m27-onsets.png"
+      },
+      {
+        "sequence": 9,
+        "measure": "25",
+        "landing_measure": "26",
+        "notation": "cards/09-m25-plus-m26-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/09-m25-plus-m26-onsets.png"
+      },
+      {
+        "sequence": 10,
+        "measure": "24",
+        "landing_measure": "25",
+        "notation": "cards/10-m24-plus-m25-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/10-m24-plus-m25-onsets.png"
+      },
+      {
+        "sequence": 11,
+        "measure": "23",
+        "landing_measure": "24",
+        "notation": "cards/11-m23-plus-m24-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/11-m23-plus-m24-onsets.png"
+      },
+      {
+        "sequence": 12,
+        "measure": "22",
+        "landing_measure": "23",
+        "notation": "cards/12-m22-plus-m23-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/12-m22-plus-m23-onsets.png"
+      },
+      {
+        "sequence": 13,
+        "measure": "21",
+        "landing_measure": "22",
+        "notation": "cards/13-m21-plus-m22-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/13-m21-plus-m22-onsets.png"
+      },
+      {
+        "sequence": 14,
+        "measure": "20",
+        "landing_measure": "21",
+        "notation": "cards/14-m20-plus-m21-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/14-m20-plus-m21-onsets.png"
+      },
+      {
+        "sequence": 15,
+        "measure": "19",
+        "landing_measure": "20",
+        "notation": "cards/15-m19-plus-m20-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/15-m19-plus-m20-onsets.png"
+      },
+      {
+        "sequence": 16,
+        "measure": "18",
+        "landing_measure": "19",
+        "notation": "cards/16-m18-plus-m19-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/16-m18-plus-m19-onsets.png"
+      },
+      {
+        "sequence": 17,
+        "measure": "17",
+        "landing_measure": "18",
+        "notation": "cards/17-m17-plus-m18-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/17-m17-plus-m18-onsets.png"
+      },
+      {
+        "sequence": 18,
+        "measure": "16",
+        "landing_measure": "17",
+        "notation": "cards/18-m16-plus-m17-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/18-m16-plus-m17-onsets.png"
+      },
+      {
+        "sequence": 19,
+        "measure": "15",
+        "landing_measure": "16",
+        "notation": "cards/19-m15-plus-m16-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/19-m15-plus-m16-onsets.png"
+      },
+      {
+        "sequence": 20,
+        "measure": "14",
+        "landing_measure": "15",
+        "notation": "cards/20-m14-plus-m15-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/20-m14-plus-m15-onsets.png"
+      },
+      {
+        "sequence": 21,
+        "measure": "13",
+        "landing_measure": "14",
+        "notation": "cards/21-m13-plus-m14-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/21-m13-plus-m14-onsets.png"
+      },
+      {
+        "sequence": 22,
+        "measure": "12",
+        "landing_measure": "13",
+        "notation": "cards/22-m12-plus-m13-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/22-m12-plus-m13-onsets.png"
+      },
+      {
+        "sequence": 23,
+        "measure": "11",
+        "landing_measure": "12",
+        "notation": "cards/23-m11-plus-m12-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/23-m11-plus-m12-onsets.png"
+      },
+      {
+        "sequence": 24,
+        "measure": "10",
+        "landing_measure": "11",
+        "notation": "cards/24-m10-plus-m11-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/24-m10-plus-m11-onsets.png"
+      },
+      {
+        "sequence": 25,
+        "measure": "9",
+        "landing_measure": "10",
+        "notation": "cards/25-m9-plus-m10-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/25-m9-plus-m10-onsets.png"
+      },
+      {
+        "sequence": 26,
+        "measure": "8",
+        "landing_measure": "9",
+        "notation": "cards/26-m8-plus-m9-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/26-m8-plus-m9-onsets.png"
+      },
+      {
+        "sequence": 27,
+        "measure": "7",
+        "landing_measure": "8",
+        "notation": "cards/27-m7-plus-m8-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/27-m7-plus-m8-onsets.png"
+      },
+      {
+        "sequence": 28,
+        "measure": "6",
+        "landing_measure": "7",
+        "notation": "cards/28-m6-plus-m7-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/28-m6-plus-m7-onsets.png"
+      },
+      {
+        "sequence": 29,
+        "measure": "5",
+        "landing_measure": "6",
+        "notation": "cards/29-m5-plus-m6-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/29-m5-plus-m6-onsets.png"
+      },
+      {
+        "sequence": 30,
+        "measure": "4",
+        "landing_measure": "5",
+        "notation": "cards/30-m4-plus-m5-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/30-m4-plus-m5-onsets.png"
+      },
+      {
+        "sequence": 31,
+        "measure": "3",
+        "landing_measure": "4",
+        "notation": "cards/31-m3-plus-m4-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/31-m3-plus-m4-onsets.png"
+      },
+      {
+        "sequence": 32,
+        "measure": "2",
+        "landing_measure": "3",
+        "notation": "cards/32-m2-plus-m3-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/32-m2-plus-m3-onsets.png"
+      },
+      {
+        "sequence": 33,
+        "measure": "1",
+        "landing_measure": "2",
+        "notation": "cards/33-m1-plus-m2-onsets.ly",
+        "format": "lilypond",
+        "png": "cards/33-m1-plus-m2-onsets.png"
+      }
+    ]
+  }
+}
