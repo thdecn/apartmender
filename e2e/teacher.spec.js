@@ -157,3 +157,25 @@ test("logout clears Teacher content while a refresh is still in flight", async (
     await expect(page.locator("#teacher-table")).toBeEmpty();
   } finally { await site.close(); }
 });
+
+for (const cached of ["page", "adapter"]) test("cached Teacher " + cached + " keeps notes and report usable", async ({page}) => {
+  const site = await serveSite();
+  try {
+    await mockAdapter(page);
+    if (cached === "page") {
+      await page.route("**/login/teacher/student/?*", async route => {
+        const response = await route.fetch();
+        const body = (await response.text()).replace(/<section id="teacher-slots"[\s\S]*?<\/section>/, "");
+        await route.fulfill({response,body});
+      });
+    } else {
+      await page.route("**/login/supabase.js*", route => route.fulfill({contentType:"text/javascript",
+        body:adapterModule.replace("export const browserData =", "const current =") +
+          "\nexport const {readTeacherSlots, publishTeacherSlots, ...browserData} = current;"}));
+    }
+    await page.goto(site.origin + "/login/teacher/student/?student=" + studentId);
+    await expect(page.getByRole("table")).toBeVisible();
+    await expect(page.getByLabel("Note 1 (required)")).toBeVisible();
+    await expect(page.locator("#teacher-slots")).toBeHidden();
+  } finally { await site.close(); }
+});

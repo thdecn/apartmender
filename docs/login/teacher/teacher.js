@@ -24,7 +24,10 @@ const detailContext = { data: browserData, studentId, onDenied() {
   requestNumber += 1; clearView(); status.textContent = "Could not verify your session. Refresh to continue; your draft is retained.";
 } };
 const detailView = detail ? createTeacherDetail(detailContext) : null;
-const slotView = detail ? createTeacherSlots({...detailContext, refreshDetail:load}) : null;
+// An older cached page or adapter can still serve the notes and report.
+const slotView = detail && document.querySelector('#teacher-slots') &&
+  typeof browserData.readTeacherSlots === 'function' && typeof browserData.publishTeacherSlots === 'function'
+  ? createTeacherSlots({...detailContext, refreshDetail:load}) : null;
 
 function clearView(forget = false) {
   scoreView?.clear();
@@ -78,7 +81,7 @@ async function load() {
     status.textContent = "Could not load this Student's notes. Please retry.";
     return;
   }
-  const plan = detail ? await browserData.readTeacherSlots(studentId) : null;
+  const plan = slotView ? await browserData.readTeacherSlots(studentId) : null;
   if (request !== requestNumber || leaving) return;
   if (plan && ["account_denied","unauthenticated"].includes(plan.outcome)) { detailContext.onDenied(); return; }
   let catalog = [];
@@ -102,7 +105,7 @@ async function load() {
   render(teacherRows(result.students, catalog));
   content.hidden = false;
   if (detail) {
-    slotView.show(plan, catalog, userId, notes.notes.episodeId);
+    slotView?.show(plan, catalog, userId, notes.notes.episodeId);
     scoreView.show(result.students[0],catalog,userId);
   }
   status.textContent = "Last completed week. Baselines include eligible earlier weeks.";
