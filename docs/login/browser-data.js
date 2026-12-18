@@ -1,8 +1,10 @@
-import { decodeTeacherPractice, isUuid } from "./teacher/teacher-practice.js";
+import { decodeTeacherPractice } from "./teacher/teacher-practice.js";
 import { decodeTeacherNotes, decodeNotePublication } from "./teacher/teacher-notes.js";
 import { createRecoveryProgress } from "./recovery-progress.js?auth=operator-onboarding-v1";
 import { createFingeringAdapter } from "./fingerings.js";
 import { createWarmUpSetting as warmUpSetting, createEarTrainingSetting as earTrainingSetting } from "./student-visibility-setting.js";
+
+import { decodeStudentSlots } from "./practice/slot-read.js";
 
 const authRedirectKeys = ["type", "access_token", "refresh_token", "error", "error_code"];
 const defaultStorageKey = "apartmender-auth-session";
@@ -480,21 +482,7 @@ export function createBrowserData({
   }
 
   async function readPracticeSlots() {
-    const result = await callProtectedRpc("student_practice_slots_v1", data => {
-      if (data?.contractVersion !== 1 || data.outcome !== "plan" || typeof data.revision !== "string" ||
-          !data.revision || !Array.isArray(data.slots) || data.slots.length !== 3) return null;
-      const assignments = [];
-      for (const [index, slot] of data.slots.entries()) {
-        if (slot === null) continue;
-        if (!isUuid(slot?.assignmentId) || !isUuid(slot.instructionId) || typeof slot.slug !== "string" ||
-            !slot.slug || !["together","left","right"].includes(slot.hands)) return null;
-        const {firstBar, lastBar} = slot;
-        if (!(firstBar === null && lastBar === null) && !(Number.isSafeInteger(firstBar) && firstBar >= 0 &&
-            Number.isSafeInteger(lastBar) && lastBar >= firstBar)) return null;
-        assignments.push({...slot, position:index + 1});
-      }
-      return {outcome:"assignments_loaded", assignments};
-    });
+    const result = await callProtectedRpc("student_practice_slots_v1", decodeStudentSlots);
     // The slot API is additive. Only its explicit absence identifies an older deployment.
     return result.outcome === "slot_api_missing" ? readAssignments() : result;
   }

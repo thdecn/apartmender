@@ -1,12 +1,12 @@
-import { browserData } from "../supabase.js?auth=operator-onboarding-v1";
+import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1";
 import { mountPractice } from "../../practice-host.js?passages=1";
 import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1";
 import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js";
-import { createSessionRecorder } from "./session-recorder.js?passages=1";
+import { createSessionRecorder, scopedPartition } from "./session-recorder.js?passages=1";
 import { createSessionOwnership } from "./session-ownership.js";
 import { createPracticeStart } from "./practice-start.js?passages=1";
 import { safeLocalStorage, summarySnapshot } from "./weekly-summary-cache.js";
-import { createFingeringCard } from './fingering-card.js';
+import { createFingeringCard } from './fingering-card.js?passages=1';
 import { notationPilot, legacyFingeringNotice } from '../notation-pilot.js';
 import { mountStudentEarTraining } from "./ear-training-entry.js";
 import { mountStudentWarmUp } from "./warm-up-entry.js";
@@ -185,25 +185,27 @@ async function initialize() {
     }
   });
   try {
-    const recorderOptions = {
-      userId: current.userId,
-      submit: (event) => browserData.ingestPractice(event),
-      onStatus: onRecorderStatus,
-    };
+    const uploadStates = new Map();
+    function queueStatus(key, state) {
+      if (!["syncing", "synced", "retry", "rejected"].includes(state)) return onRecorderStatus(state);
+      uploadStates.set(key, state);
+      const states = [...uploadStates.values()];
+      onRecorderStatus(["retry", "rejected", "syncing"].find(value => states.includes(value)) ?? "synced");
+    }
     function createRecorder(partitionKey) {
       // Keep v2 markers and pending events out of legacy clients' v1 bucket.
       // Both versions still share the same Student-wide ownership lock.
-      const options = {...recorderOptions, partitionKey};
-      const currentRecorder = createSessionRecorder({...options, journal,
+      const options = {userId: current.userId, partitionKey, submit: event => browserData.ingestPractice(event)};
+      const currentRecorder = createSessionRecorder({...options, journal, onStatus:state => queueStatus(partitionKey,state),
         ownership: memoryOnly ? undefined : createSessionOwnership(locks, current.userId),
         syncWhenAnotherTabActive: Boolean(accessChannel)});
       recorders.push(currentRecorder);
-      if (backlogJournal) recorders.push(createSessionRecorder({...options, journal:backlogJournal,
+      if (backlogJournal) recorders.push(createSessionRecorder({...options, journal:backlogJournal, onStatus:state => queueStatus("backlog:"+partitionKey,state),
         ownership:createSessionOwnership(null, current.userId)}));
       return currentRecorder;
     }
     legacyRecorder = createRecorder(current.userId);
-    scopedRecorder = createRecorder(current.userId + ':slots-v2');
+    scopedRecorder = createRecorder(scopedPartition(current.userId));
     for (const entry of recorders) {
       await entry.recover();
       if (accessBlocked || leaving) return;
@@ -299,7 +301,7 @@ async function initialize() {
         return false;
       }
       homeRead++;
-      const authority = await authorizeStart(piece.assignmentId, piece);
+      const authority = await authorizeStart(piece);
       if (leaving || accessBlocked) return false;
       if (authority.outcome === "archived") {
         practiceHost.updatePieces(assignmentHome(authority.assignments));

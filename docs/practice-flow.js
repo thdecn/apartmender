@@ -20,11 +20,12 @@ function progressionOrder(cardCount, mode, random) {
  */
 export function createPracticeFlow(
   cards,
-  { mode = "normal", freeBrowse = false, now = () => performance.now(), random = Math.random } = {},
+  { mode = "normal", singleHand = false, now = () => performance.now(), random = Math.random } = {},
 ) {
   let elapsedPracticeMs = 0;
   let timerStartedAt = now();
   const targetOrder = progressionOrder(cards.length, mode, random);
+  if (singleHand && mode === "normal") targetOrder.reverse();
   let targetPosition = 0;
   let targetIndex = targetOrder[targetPosition];
   let currentIndex = targetIndex;
@@ -38,7 +39,7 @@ export function createPracticeFlow(
   }
 
   function lastBrowsableIndex() {
-    return mode === "hard" || freeBrowse ? cards.length - 1 : targetIndex;
+    return mode === "hard" || singleHand ? cards.length - 1 : targetIndex;
   }
 
   return {

@@ -39,7 +39,7 @@ const handLabel = {left:"Left hand", right:"Right hand", together:"Hands togethe
 function scopedPiece(piece, slot) {
   const {firstBar, lastBar, hands, position, assignmentId, instructionId} = slot;
   const passageCards = cardsForPassage(imagePassageEdition(piece), {firstBar, lastBar});
-  if (hands === 'together') passageCards.reverse();
+  passageCards.reverse(); // The Practice host browses a reverse-chronological card list.
   const bars = firstBar === null ? "Whole piece" : firstBar === lastBar ? "Bar " + firstBar : "Bars " + firstBar + "–" + lastBar;
   return {...piece, assignmentId, instructionId, hands, position, passageCards,
     slotLabel:"Slot " + position + " · " + piece.label + " · " + handLabel[hands] + " · " + bars};

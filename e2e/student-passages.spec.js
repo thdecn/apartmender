@@ -14,7 +14,7 @@ test.beforeEach(async ({page}) => {
   uploads = []; holdUploads = false; site = await serveSite();
   await page.route(/https:\/\/fonts\./, route => route.abort());
   await page.route('**/login/supabase.js?*', route => route.fulfill({contentType:'text/javascript',body:`
-    import {createBrowserData} from '/login/browser-data.js';
+    import {createBrowserData} from '/login/browser-data.js?auth=operator-onboarding-v1&passages=1';
     const user = {id:'${student}'};
     const auth = {getUser:async()=>({data:{user}}), getSession:async()=>({data:{session:{user}}}),
       onAuthStateChange(cb){queueMicrotask(()=>cb('INITIAL_SESSION',{user}));return {data:{subscription:{unsubscribe(){}}}};}};
@@ -24,7 +24,6 @@ test.beforeEach(async ({page}) => {
     }};
     const data=createBrowserData({config:{projectUrl:location.origin,publishableKey:'fixture'},createClient:()=>client,storage:localStorage,location,history});
     export const browserData={...data,acceptInvitation:async()=>({outcome:'no_invitation'}),
-      validateCurrentUser:async()=>({outcome:'authenticated',userId:user.id}),
       readPracticeGeneration:async()=>({outcome:'generation_loaded',credentialGeneration:1}),
       readStudent:async()=>({outcome:'student_loaded',student:{name:'Student'}})};
   `}));
@@ -58,10 +57,10 @@ test('overlapping slots browse independently, preserve the next-bar cue and uplo
   await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
   await measure(page,4);
   await page.locator('#good-btn').click();
-  await page.locator('#next-card-btn').click(); await measure(page,5);
+  await page.locator('#previous-card-btn').click(); await measure(page,5);
   await expect(page.locator('#good-btn')).toBeDisabled();
-  await page.locator('#next-card-btn').click(); await measure(page,6);
-  await expect(page.locator('#next-card-btn')).toBeDisabled();
+  await page.locator('#previous-card-btn').click(); await measure(page,6);
+  await expect(page.locator('#previous-card-btn')).toBeDisabled();
   await expect(page.locator('.score-viewport [data-note-id^="m000007-"]').first()).toBeVisible();
   await page.locator('#advance-btn').click(); await measure(page,4);
   await expect(page.locator('#counter')).toHaveText('1');
@@ -112,4 +111,59 @@ test('pickup bar 0 opens as one written bar and stale slot selection never opens
   await expect(page.locator('#card-image')).toHaveAttribute('src',/-m0-plus-m1-onsets.png$/);
   await expect(page.locator('#card-meta')).toContainText('m. 0 · 1 / 1');
   await scoreThree(page); await expect(page.locator('#home')).toBeVisible();
+});
+
+test('a failed private card cannot be scored until its reload displays the music',async({page})=>{
+  const endpoint = '**/rpc/student_piece_fingerings_v1';
+  await page.route(endpoint, route => route.abort());
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await expect(page.locator('.fingering-status')).toContainText('unavailable');
+  for (const id of ['good-btn','mistake-btn','advance-btn']) await expect(page.locator('#'+id)).toBeDisabled();
+  await page.unroute(endpoint);
+  await page.getByRole('button',{name:'Reload fingerings'}).click();
+  await measure(page,4);
+  await expect(page.locator('#good-btn')).toBeEnabled();
+});
+
+test('both Practice and Weekly Summary retain the legacy retry after a scoped upload succeeds',async({page})=>{
+  await page.route('**/rpc/student_ingest_practice_session_v1', route => route.abort());
+  for (const [path, retry] of [['/login/practice/','#retry-sync'],['/login/practice/weekly-summary/','#retry-upload']]) {
+    const previousUploads = uploads.length;
+    await page.evaluate(async ({student,assignmentId,instructionId})=>{
+      const {createSessionJournal} = await import('/login/practice/session-journal.js');
+      const journal = createSessionJournal(indexedDB);
+      for (const version of [1,2]) {
+        const eventId = crypto.randomUUID();
+        const event = {eventId,eventVersion:version,assignmentId,credentialGeneration:1,
+          clientStartedAt:'2026-01-01T10:00:00Z',clientEndedAt:'2026-01-01T10:00:31Z',durationSeconds:31};
+        if (version === 2) event.instructionId = instructionId;
+        await journal.change(version === 2 ? student+':slots-v2' : student, bucket=>{
+          bucket.queue[eventId] = {event,state:'pending',pieceVersion:'fixture'};
+        });
+      }
+    },{student,assignmentId,instructionId:slots[0].instructionId});
+    await page.goto(site.origin+path);
+    await expect.poll(()=>uploads.length).toBeGreaterThan(previousUploads);
+    await expect(page.locator(retry)).toBeVisible();
+  }
+});
+
+test('new private entrypoints bypass a cached pre-passages adapter and presenter',async({page})=>{
+  await page.unroute('**/login/supabase.js?*');
+  const requested = [];
+  await page.route(/\/(?:supabase|browser-data|fingering-card)\.js(?:\?|$)/, async route=>{
+    const url = new URL(route.request().url());
+    requested.push(url.pathname);
+    if (!url.searchParams.has('passages')) return route.fulfill({contentType:'text/javascript',body:'throw Error("old module");'});
+    return route.continue();
+  });
+  await page.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@*/+esm',route=>route.fulfill({
+    contentType:'text/javascript',body:'export const createClient=()=>({auth:{getSession:async()=>({data:{session:null}})}});'}));
+  await page.reload();
+  await expect.poll(()=>requested.includes('/login/browser-data.js')).toBe(true);
+  expect(requested).toContain('/login/practice/fingering-card.js');
+  const versioned = await page.evaluate(()=>performance.getEntriesByType('resource').map(e=>new URL(e.name))
+    .filter(url=>url.searchParams.get('passages')==='1').map(url=>url.pathname));
+  for (const name of ['/login/supabase.js','/login/browser-data.js','/login/practice/fingering-card.js'])
+    expect(versioned).toContain(name);
 });

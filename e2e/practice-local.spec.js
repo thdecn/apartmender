@@ -31,7 +31,7 @@ test("Login records assigned Practice, retries, and stops an active visit on acc
         `${new URL(request.url()).host}: ${request.failure()?.errorText}`));
       page.on("response", async (response) => {
         if (response.url().includes("/rest/v1/rpc/")) {
-          rpcResponses.push(`${new URL(response.url()).pathname}: ${response.status()} ${await response.text()}`);
+          rpcResponses.push(`${new URL(response.url()).pathname}: ${response.status()} ${await response.text().catch(() => "response unavailable after navigation")}`);
         }
       });
       await page.setViewportSize({ width: 844, height: 390 });

@@ -207,14 +207,16 @@ function updateCardNavigation() {
   nextCardBtn.disabled = !state?.canBrowseNext;
 }
 
+let displayed = true, displayGeneration = 0;
+
 function updateControls() {
   const state = practiceFlow?.snapshot();
   if (!state) return;
   counterEl.textContent = String(state.streak);
-  mistakeBtn.disabled = state.isBrowsing;
-  goodBtn.disabled = state.isBrowsing;
+  mistakeBtn.disabled = state.isBrowsing || !displayed;
+  goodBtn.disabled = state.isBrowsing || !displayed;
   advanceBtn.textContent = state.isBrowsing ? "Resume" : "Advance";
-  advanceBtn.disabled = !state.canAdvance;
+  advanceBtn.disabled = !state.canAdvance || (!state.isBrowsing && !displayed);
   if (activePiece) {
     const measureLabel = measureLabelForCard(state.currentCard);
     const position = `${state.currentCardIndex + 1} / ${(activePiece.passageCards ?? activePiece.cards).length}`;
@@ -231,15 +233,27 @@ function showCard() {
   if (!activePiece || !practiceFlow) return;
   const state = practiceFlow.snapshot();
   const file = state.currentCard;
+  const generation = ++displayGeneration;
+  displayed = !activePiece.instructionId;
+  const onDisplay = ready => {
+    if (generation !== displayGeneration || !practiceFlow || !activePiece?.instructionId) return;
+    displayed = ready;
+    updateControls();
+  };
   const custom = cardPresentation?.supports(activePiece);
   cardImageEl.hidden = Boolean(custom);
   // Cached base CSS can override the native hidden attribute for card images.
   cardImageEl.style.display = custom ? 'none' : '';
   if (custom) {
     cardImageEl.removeAttribute('src');
-    void cardPresentation.show({piece:activePiece,cardIndex:activePiece.cards.indexOf(file),container:cardFrameEl});
+    void cardPresentation.show({piece:activePiece,cardIndex:activePiece.cards.indexOf(file),container:cardFrameEl,onDisplay});
   } else {
     cardPresentation?.clear();
+    cardImageEl.onload = () => onDisplay(true);
+    cardImageEl.onerror = () => {
+      onDisplay(false);
+      if (activePiece?.instructionId) cardImageEl.alt = "Card unavailable. Return Home and reopen the slot to retry.";
+    };
     cardImageEl.src = new URL(`./cards/${activePiece.id}/${file}`, import.meta.url).href;
     cardImageEl.alt = `${activePiece.label} card ${state.currentCardIndex + 1}`;
   }
@@ -276,7 +290,7 @@ async function startPiece(piece) {
   }
   resetPracticeTimer();
   activePiece = piece;
-  practiceFlow = createPracticeFlow(piece.passageCards ?? piece.cards, { mode: practiceMode, freeBrowse: Boolean(piece.instructionId && piece.hands !== "together") });
+  practiceFlow = createPracticeFlow(piece.passageCards ?? piece.cards, { mode: practiceMode, singleHand: Boolean(piece.instructionId && piece.hands !== "together") });
   pieceTitleEl.textContent = piece.slotLabel ?? piece.label;
   homeEl.hidden = true;
   practiceEl.hidden = false;
@@ -311,7 +325,7 @@ async function goHome({ finalized = false } = {}) {
 }
 
 function onMistake() {
-  if (!practiceFlow || practiceFlow.snapshot().isBrowsing) return;
+  if (!displayed || !practiceFlow || practiceFlow.snapshot().isBrowsing) return;
   practiceFlow.dispatch({ type: "mistake" });
   updateControls();
   haptic([40, 30, 40]);
@@ -319,7 +333,7 @@ function onMistake() {
 }
 
 function onGood() {
-  if (!practiceFlow || practiceFlow.snapshot().isBrowsing) return;
+  if (!displayed || !practiceFlow || practiceFlow.snapshot().isBrowsing) return;
   const previousStreak = practiceFlow.snapshot().streak;
   practiceFlow.dispatch({ type: "good" });
   if (practiceFlow.snapshot().streak === previousStreak) {
@@ -334,7 +348,7 @@ function onGood() {
 async function onAdvance() {
   if (!activePiece || !practiceFlow) return;
   const state = practiceFlow.snapshot();
-  if (!state.canAdvance) return;
+  if (!state.canAdvance || (!state.isBrowsing && !displayed)) return;
   haptic(state.isBrowsing ? 12 : 24);
   practiceFlow.dispatch({ type: "advance" });
   if (practiceFlow.snapshot().status === "complete") {
