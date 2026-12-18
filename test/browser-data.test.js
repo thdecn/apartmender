@@ -1068,3 +1068,23 @@ function fakeClient({ user = null } = {}) {
     from: () => ({ select: async () => ({ data: [], error: null, status: 200 }) }),
   };
 }
+
+test('scoped Home falls back only when the slot RPC is absent and keeps reads bound to the signed-in Student', async () => {
+  const client = fakeClient({user:{id:"student-a"}});
+  client.auth.getSession = async () => ({data:{session:{user:{id:"student-a"}}}});
+  const calls = [];
+  let reason = 'PGRST202';
+  client.rpc = async name => {
+    calls.push(name);
+    if (name === 'student_practice_slots_v1') return {error:{code:reason},status:404};
+    return {data:{contractVersion:1,outcome:'assignments',assignments:[]},status:200};
+  };
+  const data = createData(client), options = {practiceSlots:true,expectedUserId:'student-a'};
+  assert.deepEqual(await data.readAssignments(options),{outcome:'assignments_loaded',assignments:[]});
+  assert.deepEqual(calls,['student_practice_slots_v1','student_active_assignments_v1']);
+  reason = '42501'; calls.length = 0;
+  assert.equal((await data.readAssignments(options)).outcome,'account_denied');
+  assert.deepEqual(calls,['student_practice_slots_v1']);
+  reason = 'PGRST202';
+  assert.equal((await data.readAssignments({...options,expectedUserId:'previous-student'})).outcome,'account_denied');
+});

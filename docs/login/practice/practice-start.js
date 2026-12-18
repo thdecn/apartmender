@@ -4,13 +4,14 @@ export function createPracticeStart({ readAssignments, readGeneration,
   initialGeneration, durable }) {
   let currentGeneration = initialGeneration;
 
-  return async (assignmentId) => {
+  return async (assignmentId, slot) => {
     const assignments = await readAssignments();
     if (assignments.outcome === "account_denied"
       || assignments.outcome === "unauthenticated") return { outcome: assignments.outcome };
     if (assignments.outcome === "assignments_loaded"
-      && !assignments.assignments.some((item) => item.assignmentId === assignmentId)) {
-      return { outcome: "archived" };
+      && !assignments.assignments.some((item) => item.assignmentId === assignmentId
+        && item.instructionId === slot?.instructionId && (!item.instructionId || item.position === slot.position))) {
+      return { outcome: "archived", ...(slot ? {assignments:assignments.assignments} : {}) };
     }
 
     const generation = await readGeneration();

@@ -12,7 +12,7 @@ async function practicePartition(page, userId) {
       request.onerror = () => reject(request.error);
       request.onsuccess = () => resolveQueue(request.result ?? { open: {}, queue: {} });
     };
-  }), userId);
+  }), userId + ':slots-v2');
 }
 
 async function queuedEvents(page, userId) {
@@ -49,14 +49,14 @@ test("Login records assigned Practice, retries, and stops an active visit on acc
       let accountDenied = false;
       let uploadsOffline = false;
       let assignmentsOffline = false;
-      await page.route("**/rest/v1/rpc/student_active_assignments_v1", async (route) => {
+      await page.route("**/rest/v1/rpc/student_practice_slots_v1", async (route) => {
         if (assignmentsOffline && route.request().method() === "POST") {
           await route.abort("failed");
         } else {
           await route.continue();
         }
       });
-      await page.route("**/rest/v1/rpc/student_ingest_practice_session_v1", async (route) => {
+      await page.route("**/rest/v1/rpc/student_ingest_practice_session_v2", async (route) => {
         if (uploadsOffline) {
           await route.abort("failed");
           return;
@@ -228,7 +228,7 @@ test("Login records assigned Practice, retries, and stops an active visit on acc
       await denialPeer.addInitScript((entries) => {
         for (const [key, value] of entries) sessionStorage.setItem(key, value);
       }, peerSession);
-      await denialPeer.route("**/rest/v1/rpc/student_ingest_practice_session_v1", async (route) => {
+      await denialPeer.route("**/rest/v1/rpc/student_ingest_practice_session_v2", async (route) => {
         await route.fulfill({ status: 403, contentType: "application/json",
           headers: { "access-control-allow-origin": "*" },
           body: JSON.stringify({ code: "42501", message: "Access denied" }) });
@@ -250,7 +250,7 @@ test("Login records assigned Practice, retries, and stops an active visit on acc
 
       // Either protected authority read can deny in a new tab while another
       // tab is timing. The denial must reach the timer owner as well.
-      for (const deniedRpc of ["student_active_assignments_v1", "student_practice_generation_v1"]) {
+      for (const deniedRpc of ["student_practice_slots_v1", "student_practice_generation_v1"]) {
         await piece.click();
         await expect(page.locator("#practice-timer-value")).not.toHaveText("0:00");
         accountDenied = true;
@@ -264,7 +264,7 @@ test("Login records assigned Practice, retries, and stops an active visit on acc
             headers: { "access-control-allow-origin": "*" },
             body: JSON.stringify({ code: "42501", message: "Access denied" }) });
         });
-        await authorityPeer.route("**/rest/v1/rpc/student_ingest_practice_session_v1", async (route) => {
+        await authorityPeer.route("**/rest/v1/rpc/student_ingest_practice_session_v2", async (route) => {
           await route.fulfill({ status: 403, contentType: "application/json",
             headers: { "access-control-allow-origin": "*" },
             body: JSON.stringify({ code: "42501", message: "Access denied" }) });
@@ -287,7 +287,7 @@ test("Login records assigned Practice, retries, and stops an active visit on acc
 
       // A refresh at Piece opening is another authority-denial source. Load
       // the peer first so only its start-time read, not its initial read, fails.
-      for (const deniedRpc of ["student_active_assignments_v1", "student_practice_generation_v1"]) {
+      for (const deniedRpc of ["student_practice_slots_v1", "student_practice_generation_v1"]) {
         const startSession = await page.evaluate(() => Object.entries(sessionStorage));
         const startPeer = await page.context().newPage();
         await startPeer.addInitScript((entries) => {
@@ -348,7 +348,7 @@ test("Login records assigned Practice, retries, and stops an active visit on acc
 
       // With IndexedDB but no Web Locks, old queued work still uploads while
       // new visits use tab-local memory and require the live backend.
-      await survivor.route("**/rest/v1/rpc/student_ingest_practice_session_v1", async (route) => {
+      await survivor.route("**/rest/v1/rpc/student_ingest_practice_session_v2", async (route) => {
         await route.abort("failed");
       });
       const survivorPiece = survivor.getByRole("button", { name: "Czerny Op. 821, 2" });

@@ -1,3 +1,5 @@
+import { cardsForPassage, imagePassageEdition } from '../../passage-catalog.js';
+
 const noteSlots = ["teacher_note_1", "teacher_note_2", "teacher_note_3"];
 const pieceSlots = ["piece_1", "piece_2", "piece_3"];
 
@@ -32,6 +34,17 @@ export function buildStudentHome(student, catalog) {
   return { comments, pieces, hasAssignedPiece: seenSlugs.size > 0, unavailable };
 }
 
+const handLabel = {left:"Left hand", right:"Right hand", together:"Hands together"};
+
+function scopedPiece(piece, slot) {
+  const {firstBar, lastBar, hands, position, assignmentId, instructionId} = slot;
+  const passageCards = cardsForPassage(imagePassageEdition(piece), {firstBar, lastBar});
+  if (hands === 'together') passageCards.reverse();
+  const bars = firstBar === null ? "Whole piece" : firstBar === lastBar ? "Bar " + firstBar : "Bars " + firstBar + "–" + lastBar;
+  return {...piece, assignmentId, instructionId, hands, position, passageCards,
+    slotLabel:"Slot " + position + " · " + piece.label + " · " + handLabel[hands] + " · " + bars};
+}
+
 export function buildAssignmentHome(assignments, catalog) {
   const bySlug = new Map(catalog.map((piece) => [piece.id, piece]));
   const pieces = [];
@@ -39,7 +52,9 @@ export function buildAssignmentHome(assignments, catalog) {
   for (const assignment of assignments) {
     const piece = bySlug.get(assignment.slug);
     if (piece?.assetsAvailable !== false && piece?.version && Array.isArray(piece.cards) && piece.cards.length > 0) {
-      pieces.push({ ...piece, assignmentId: assignment.assignmentId });
+      try {
+        pieces.push(assignment.instructionId ? scopedPiece(piece, assignment) : {...piece, assignmentId:assignment.assignmentId});
+      } catch { unavailable++; }
     } else {
       unavailable += 1;
     }

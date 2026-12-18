@@ -1,4 +1,4 @@
-import { decodeTeacherPractice } from "./teacher/teacher-practice.js";
+import { decodeTeacherPractice, isUuid } from "./teacher/teacher-practice.js";
 import { decodeTeacherNotes, decodeNotePublication } from "./teacher/teacher-notes.js";
 import { createRecoveryProgress } from "./recovery-progress.js?auth=operator-onboarding-v1";
 import { createFingeringAdapter } from "./fingerings.js";
@@ -456,7 +456,13 @@ export function createBrowserData({
     }
   }
 
-  async function readAssignments() {
+  async function readAssignments({practiceSlots = false, expectedUserId} = {}) {
+    if (practiceSlots) {
+      const plan = await readPracticeSlots();
+      const identity = await sessionIdentity();
+      if (identity.outcome !== 'authenticated') return identity;
+      return identity.userId === expectedUserId ? plan : {outcome:'account_denied'};
+    }
     return callProtectedRpc("student_active_assignments_v1", (data) => {
       if (data?.contractVersion !== 1 || data.outcome !== "assignments"
         || !Array.isArray(data.assignments)) return null;
@@ -471,6 +477,26 @@ export function createBrowserData({
       }
       return { outcome: "assignments_loaded", assignments };
     });
+  }
+
+  async function readPracticeSlots() {
+    const result = await callProtectedRpc("student_practice_slots_v1", data => {
+      if (data?.contractVersion !== 1 || data.outcome !== "plan" || typeof data.revision !== "string" ||
+          !data.revision || !Array.isArray(data.slots) || data.slots.length !== 3) return null;
+      const assignments = [];
+      for (const [index, slot] of data.slots.entries()) {
+        if (slot === null) continue;
+        if (!isUuid(slot?.assignmentId) || !isUuid(slot.instructionId) || typeof slot.slug !== "string" ||
+            !slot.slug || !["together","left","right"].includes(slot.hands)) return null;
+        const {firstBar, lastBar} = slot;
+        if (!(firstBar === null && lastBar === null) && !(Number.isSafeInteger(firstBar) && firstBar >= 0 &&
+            Number.isSafeInteger(lastBar) && lastBar >= firstBar)) return null;
+        assignments.push({...slot, position:index + 1});
+      }
+      return {outcome:"assignments_loaded", assignments};
+    });
+    // The slot API is additive. Only its explicit absence identifies an older deployment.
+    return result.outcome === "slot_api_missing" ? readAssignments() : result;
   }
 
   async function readPracticeGeneration() {
@@ -551,6 +577,7 @@ export function createBrowserData({
       const { data, error, status } = await client.rpc(name, args);
       if (status === 401) { validatedUserId = null; return { outcome: "unauthenticated" }; }
       if (error) {
+        if (name === "student_practice_slots_v1" && error.code === "PGRST202") return { outcome: "slot_api_missing" };
         if (error.code === "42501") return { outcome: "account_denied" };
         if (error.code === "55000") return { outcome: "practice_not_ready" };
         return { outcome: "practice_unavailable" };
@@ -566,14 +593,14 @@ export function createBrowserData({
     if (pendingRecoveryProgress(validatedUserId)) return { outcome: "account_denied" };
     try {
       const { data, error, status } = await client.rpc(
-        "student_ingest_practice_session_v1", { payload: event });
+        event.eventVersion === 2 ? "student_ingest_practice_session_v2" : "student_ingest_practice_session_v1", { payload: event });
       if (error) {
         if (status === 401) return { outcome: "unauthenticated" };
         if (error.code === "42501") return { outcome: "account_denied" };
         if (error.code === "55000") return { outcome: "practice_not_ready" };
         return { outcome: "retry" };
       }
-      return data?.contractVersion === 1 ? data : { outcome: "retry" };
+      return data?.contractVersion === (event.eventVersion === 2 ? 2 : 1) ? data : { outcome: "retry" };
     } catch {
       return { outcome: "retry" };
     }
