@@ -64,8 +64,9 @@ export function createFingeringCard({ browserData, visitContext, loadEdition = l
       // open() emits not_loaded while constructing its new scope: only subscribe
       // after that initial read, so the loading event cannot destroy the renderer.
       let opened = false;
-      const visit = input.piece.instructionId ? visitContext() : {};
-      if (input.piece.instructionId && !visit.visitToken) throw Error('Practice visit ended.');
+      // Cached pre-visit hosts still use their active-Assignment read.
+      const visit = input.piece.instructionId && visitContext ? visitContext() : {};
+      if (input.piece.instructionId && visitContext && !visit.visitToken) throw Error('Practice visit ended.');
       view = browserData.createFingerings({...visit,onChange:data => { if (opened) void render(data); }});
       const result = await view.open({assignmentId:input.piece.assignmentId,index:edition.score.index,
         visibleNoteIds:[...card.currentNoteIds,...card.previewNoteIds],

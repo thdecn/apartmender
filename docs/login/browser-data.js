@@ -1,10 +1,11 @@
-import { isUuid, decodeTeacherPractice } from "./teacher/teacher-practice.js";
+import { decodeTeacherPractice } from "./teacher/teacher-practice.js";
 import { decodeSlotPlan } from "./teacher/slot-plan.js";
 import { decodeTeacherNotes, decodeNotePublication } from "./teacher/teacher-notes.js";
 import { createRecoveryProgress } from "./recovery-progress.js?auth=operator-onboarding-v1";
 import { createFingeringAdapter } from "./fingerings.js?visits=1";
 import { createWarmUpSetting as warmUpSetting, createEarTrainingSetting as earTrainingSetting } from "./student-visibility-setting.js";
 
+import { authorizeFingeringVisit } from "./practice/fingering-visit.js";
 import { decodeStudentSlots } from "./practice/slot-read.js";
 
 const authRedirectKeys = ["type", "access_token", "refresh_token", "error", "error_code"];
@@ -110,30 +111,12 @@ export function createBrowserData({
     return { ...view, destroy() { view.destroy(); subscription?.data?.subscription?.unsubscribe(); } };
   }
 
-  async function openFingeringVisit(piece, eventId, generation, actor) {
-    const {notation} = piece;
-    const result = await practiceRpc(actor, 'student_open_fingering_visit_v1', {
-      requested_instruction_id:piece.instructionId, requested_event_id:eventId,
-      requested_edition_id:notation.editionId, requested_descriptor_sha256:notation.descriptor.sha256,
+  function openFingeringVisit(piece, eventId, generation, actor) {
+    return authorizeFingeringVisit({piece,eventId,generation,actor}, {
+      identity:sessionIdentity,
+      request:(args,signal) => practiceRpc(actor,'student_open_fingering_visit_v1',args,signal),
+      close:token => closeFingeringVisit(token,actor),
     });
-    if (result.outcome) return result;
-    const {data, error, status} = result;
-    if (status === 401) return {outcome:'unauthenticated'};
-    if (error?.code === '42501') return {outcome:'visit_denied'};
-    if (error || data?.contractVersion !== 1 || data.outcome !== 'opened' || !isUuid(data.visitToken))
-      return {outcome:'visit_unavailable'};
-    if (data.assignmentId !== piece.assignmentId || data.instructionId !== piece.instructionId
-      || data.editionId !== notation.editionId || data.credentialGeneration !== generation
-      || data.hands !== piece.hands || data.firstBar !== piece.firstBar || data.lastBar !== piece.lastBar) {
-      void closeFingeringVisit(data.visitToken, actor);
-      return {outcome:'visit_denied'};
-    }
-    const identity = await sessionIdentity();
-    if (identity.outcome !== 'authenticated' || identity.userId !== actor) {
-      void closeFingeringVisit(data.visitToken, actor);
-      return identity.outcome === 'authenticated' ? {outcome:'identity_changed'} : identity;
-    }
-    return {outcome:'opened', visitToken:data.visitToken};
   }
 
   function closeFingeringVisit(token, actor) {
@@ -633,7 +616,7 @@ export function createBrowserData({
     }
   }
 
-  async function practiceRpc(expectedUserId, name, args) {
+  async function practiceRpc(expectedUserId, name, args, signal) {
     if (!validatedUserId) return { outcome: "unauthenticated" };
     if (pendingRecoveryProgress(validatedUserId))
       return { outcome: expectedUserId === undefined ? "account_denied" : "password_completion_required" };
@@ -649,7 +632,9 @@ export function createBrowserData({
         accessToken = data.session.access_token;
         if (!accessToken) return { outcome: "retry" };
       }
+      if (signal?.aborted) return {outcome:"retry"};
       const request = client.rpc(name, args);
+      if (signal) request.abortSignal(signal);
       // Bind the request to the session checked above, even if Auth switches in flight.
       if (accessToken) request.setHeader("Authorization", `Bearer ${accessToken}`);
       return await request;

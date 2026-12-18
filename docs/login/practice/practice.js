@@ -321,7 +321,10 @@ async function initialize() {
   const syncAll = async () => {
     if (!accessBlocked && !leaving) await Promise.all(recorders.map(entry => entry.sync()));
   };
-  window.addEventListener("online", () => { void syncAll().catch(() => {}); });
+  window.addEventListener("online", () => {
+    void syncAll().catch(() => {});
+    void refreshHome();
+  });
   retrySync.addEventListener("click", () => { void syncAll().catch(() => {}); });
   const authorizeStart = createPracticeStart({
     readAssignments: readPlan,
@@ -392,6 +395,8 @@ async function initialize() {
         if (latest.outcome === "assignments_loaded") practiceHost.updatePieces(assignmentHome(latest.assignments));
         if (practiceAccessLost(latest.outcome)) onRecorderStatus(latest.outcome);
         pieceStatus.textContent = "The passage could not be opened. Choose a current slot.";
+      } else if (entryFailure === "edition_not_supported") {
+        pieceStatus.textContent = "Personalized notation is unavailable for this edition. Choose another slot.";
       } else if (practiceAccessLost(entryFailure)) {
         onRecorderStatus(entryFailure);
       } else if (!opened) {

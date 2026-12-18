@@ -71,7 +71,16 @@ test('an open Student practice visit survives Teacher removal and replacement on
       await page.getByRole('button',{name:'Reload fingerings'}).click();
       await expect(page.locator('[data-fingering-for="'+note+'"]')).toHaveText('4');
       await expect(page.locator('#practice-timer-value')).not.toHaveText('0:00');
-      if (nextSlot) await page.getByRole('button',{name:'Back home',exact:true}).click();
+      if (nextSlot) {
+        // Home cannot learn the replacement while the plan read is offline.
+        const planRoute = '**/rest/v1/rpc/student_practice_slots_v1';
+        await page.route(planRoute, route => route.abort());
+        const missedPlan = page.waitForEvent('requestfailed', r=>r.url().endsWith('/rpc/student_practice_slots_v1'));
+        await page.getByRole('button',{name:'Back home',exact:true}).click();
+        await missedPlan;
+        await page.unroute(planRoute);
+        await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+      }
       else { await score(); await saved(); await score(); }
       await expect(page.locator('#home')).toBeVisible();
       await expect(bach).toHaveCount(0);
