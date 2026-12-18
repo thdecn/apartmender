@@ -1,6 +1,7 @@
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1";
 import { teacherRows } from "./teacher-model.js";
 import { isUuid } from "./teacher-practice.js";
+import { createTeacherSlots } from "./teacher-slots.js";
 import { createTeacherDetail } from "./teacher-detail.js";
 import { createTeacherScore } from './teacher-score.js';
 
@@ -17,14 +18,20 @@ let requestNumber = 0;
 let userId = null;
 let leaving = false;
 const scoreView = detail ? createTeacherScore({data:browserData,studentId}) : null;
-const detailView = detail ? createTeacherDetail({ data: browserData, studentId, onDenied() {
+const detailContext = { data: browserData, studentId, onDenied() {
   requestNumber += 1; clearView(true); status.textContent = "This Student view is unavailable to this account.";
 }, onSessionUnavailable() {
   requestNumber += 1; clearView(); status.textContent = "Could not verify your session. Refresh to continue; your draft is retained.";
-} }) : null;
+} };
+const detailView = detail ? createTeacherDetail(detailContext) : null;
+// An older cached page or adapter can still serve the notes and report.
+const slotView = detail && document.querySelector('#teacher-slots') &&
+  typeof browserData.readTeacherSlots === 'function' && typeof browserData.publishTeacherSlots === 'function'
+  ? createTeacherSlots({...detailContext, refreshDetail:load}) : null;
 
 function clearView(forget = false) {
   scoreView?.clear();
+  slotView?.suspend(forget);
   content.hidden = true;
   table.replaceChildren();
   heading.textContent = detail ? "Student detail" : "Teacher dashboard";
@@ -74,6 +81,9 @@ async function load() {
     status.textContent = "Could not load this Student's notes. Please retry.";
     return;
   }
+  const plan = slotView ? await browserData.readTeacherSlots(studentId) : null;
+  if (request !== requestNumber || leaving) return;
+  if (plan && ["account_denied","unauthenticated"].includes(plan.outcome)) { detailContext.onDenied(); return; }
   let catalog = [];
   try {
     const response = await fetch(new URL("../../pieces.json", import.meta.url));
@@ -94,7 +104,10 @@ async function load() {
   if (detail) heading.textContent = result.students[0].name?.trim() || "Student detail";
   render(teacherRows(result.students, catalog));
   content.hidden = false;
-  if (detail) scoreView.show(result.students[0],catalog,userId);
+  if (detail) {
+    slotView?.show(plan, catalog, userId, notes.notes.episodeId);
+    scoreView.show(result.students[0],catalog,userId);
+  }
   status.textContent = "Last completed week. Baselines include eligible earlier weeks.";
 }
 

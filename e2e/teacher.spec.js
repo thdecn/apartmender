@@ -27,7 +27,7 @@ test("Teacher sign-in ignores metadata, lists current Pieces, formats exact delt
     await expect(page).toHaveURL(new RegExp(`/student/\\?student=${studentId}$`));
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("<img src=x onerror=alert(1)>");
     await expect(page.getByRole("table")).toBeVisible();
-    await expect(page.getByRole("textbox")).toHaveCount(3);
+    await expect(page.locator("#note-form").getByRole("textbox")).toHaveCount(3);
     const stored = await page.evaluate(() => Object.entries(localStorage));
     expect(stored).toEqual([["unrelated-sentinel", "keep"]]);
     await page.getByRole("link", { name: "Logout", exact: true }).click();
@@ -155,5 +155,27 @@ test("logout clears Teacher content while a refresh is still in flight", async (
     await page.goto(`${site.origin}/login/teacher/`);
     await expect(page.locator("#teacher-status")).toContainText("Sign in again");
     await expect(page.locator("#teacher-table")).toBeEmpty();
+  } finally { await site.close(); }
+});
+
+for (const cached of ["page", "adapter"]) test("cached Teacher " + cached + " keeps notes and report usable", async ({page}) => {
+  const site = await serveSite();
+  try {
+    await mockAdapter(page);
+    if (cached === "page") {
+      await page.route("**/login/teacher/student/?*", async route => {
+        const response = await route.fetch();
+        const body = (await response.text()).replace(/<section id="teacher-slots"[\s\S]*?<\/section>/, "");
+        await route.fulfill({response,body});
+      });
+    } else {
+      await page.route("**/login/supabase.js*", route => route.fulfill({contentType:"text/javascript",
+        body:adapterModule.replace("export const browserData =", "const current =") +
+          "\nexport const {readTeacherSlots, publishTeacherSlots, ...browserData} = current;"}));
+    }
+    await page.goto(site.origin + "/login/teacher/student/?student=" + studentId);
+    await expect(page.getByRole("table")).toBeVisible();
+    await expect(page.getByLabel("Note 1 (required)")).toBeVisible();
+    await expect(page.locator("#teacher-slots")).toBeHidden();
   } finally { await site.close(); }
 });

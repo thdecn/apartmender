@@ -58,6 +58,26 @@ export const adapterModule = `
       return { data: { contractVersion: 1, outcome: 'generation', credentialGeneration: 1 } };
     if (state.role !== 'Teacher') return { error: { code: '42501' }, status: 403 };
     if (name === 'teacher_students_practice_v1') return { data: structuredClone(state.response) };
+    if (name === 'teacher_student_practice_slots_v1' || name === 'teacher_publish_practice_slots_v1') {
+      if (state.slotDenied || args.target_student_id !== state.noteData.studentId) return {error:{code:'42501'},status:403};
+      if (state.slotUnavailable) return {error:{code:'XX000'},status:503};
+      const plan = state.slotPlan ??= {contractVersion:1,outcome:'plan',revision:'original',slots:[null,null,null]};
+      if (name === 'teacher_publish_practice_slots_v1') {
+        (state.slotWrites ??= []).push(structuredClone(args));
+        if (args.expected_revision !== plan.revision) return {data:{contractVersion:1,outcome:'stale_revision'}};
+        plan.revision = crypto.randomUUID();
+        const ids = state.slotAssignmentIds ??= Object.fromEntries(plan.slots.filter(Boolean).map(slot => [slot.slug,slot.assignmentId]));
+        plan.slots = args.requested_slots.map(slot => slot && {assignmentId:ids[slot.slug] ??= crypto.randomUUID(),
+          instructionId:crypto.randomUUID(), ...slot});
+        const student = state.response.students.find(s => s.studentId === args.target_student_id);
+        const distinct = new Map(plan.slots.filter(Boolean).map(slot => [slot.slug,slot]));
+        student.pieces = [...distinct.values()].map(({slug,assignmentId},i) => ({
+          slug,assignmentId,position:i+1,totalSeconds:0,baselineTotalSeconds:0,baselineWeekCount:0,
+          baselineStatus:'no_baseline',percentageChange:null,
+        }));
+      }
+      return {data:structuredClone(plan)};
+    }
     if (name === 'teacher_student_notes_v1') {
       if (state.notesDenied || args.target_student_id !== state.noteData.studentId)
         return { error: { code: '42501' }, status: 403 };

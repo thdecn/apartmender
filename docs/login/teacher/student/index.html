@@ -40,6 +40,36 @@
           <a id="admin-request" hidden>Admin Request</a>
           <p id="admin-info"></p>
         </section>
+        <section id="teacher-slots" hidden>
+          <h2>Practice slots</h2>
+          <form>
+            <fieldset disabled>
+              <legend class="slot-legend">Assigned passages</legend>
+              <div class="slot-rows"></div>
+              <div class="slot-actions">
+                <button type="submit" class="btn btn-continue">Save practice slots</button>
+                <button type="button" class="text-btn reload-plan" hidden>Load saved plan</button>
+              </div>
+            </fieldset>
+            <p role="status" aria-live="polite"></p>
+          </form>
+          <template id="practice-slot-row">
+            <fieldset class="slot">
+              <legend></legend>
+              <label>Piece <select name="piece"></select></label>
+              <label>Hands <select name="hands"></select></label>
+              <div class="slot-range">
+                <label>Start bar <input name="firstBar" inputmode="numeric" autocomplete="off"></label>
+                <label>End bar <input name="lastBar" inputmode="numeric" autocomplete="off"></label>
+              </div>
+              <small></small>
+              <div class="slot-actions">
+                <button type="button" class="text-btn" data-move="up">Move up</button>
+                <button type="button" class="text-btn" data-move="down">Move down</button>
+              </div>
+            </fieldset>
+          </template>
+        </section>
       </section>
     </main>
     <script type="module" src="../teacher.js?auth=operator-onboarding-v1"></script>
