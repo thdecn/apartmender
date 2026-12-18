@@ -24,6 +24,9 @@ const piecesSection = document.querySelector("#pieces-section");
 const pieceList = document.querySelector("#piece-list");
 const pieceStatus = document.querySelector("#piece-status");
 const syncStatus = document.querySelector("#sync-status");
+const uploadMessage = document.createTextNode("");
+const activityMessage = document.createTextNode("");
+syncStatus.append(uploadMessage, " ", activityMessage);
 const retrySync = document.querySelector("#retry-sync");
 const modePicker = document.querySelector("#student-practice-mode");
 const summaryLink = document.querySelector("#weekly-summary-link");
@@ -48,6 +51,7 @@ async function initialize() {
   }
   function blockPracticeAccess() {
     accessBlocked = true;
+    activityMessage.textContent = "";
     warmUp?.dispose();
     earTraining?.dispose();
     fingeringCard.clear();
@@ -156,7 +160,7 @@ async function initialize() {
     if (status === "disabled" || status === "password_change_required") {
       blockPracticeAccess();
       void practiceHost?.finish();
-      syncStatus.textContent = "Account access has changed. Please contact your teacher.";
+      uploadMessage.textContent = "Account access has changed. Please contact your teacher.";
       return;
     }
     if (status === "password_completion_required") {
@@ -175,16 +179,16 @@ async function initialize() {
         display.textContent = "";
         commentsSection.hidden = true;
       }
-      syncStatus.textContent = "Sign in again to sync Practice.";
+      uploadMessage.textContent = "Sign in again to sync Practice.";
       retrySync.hidden = true;
       return;
     }
     if (status === "practice_not_ready") {
-      syncStatus.textContent = "Practice upload is not ready yet. Your session remains saved.";
+      uploadMessage.textContent = "Practice upload is not ready yet. Your session remains saved.";
       retrySync.hidden = true;
       return;
     }
-    syncStatus.textContent = {
+    uploadMessage.textContent = {
       retry: memoryOnly
         ? "Practice is unsaved on this device. Retry before closing this page."
         : "Practice is waiting to sync. Retry when connected.",
@@ -360,7 +364,7 @@ async function initialize() {
     home: document.querySelector("#home"), pieceList,
     canOpen: () => !leaving && !accessBlocked && practiceHost.isHome() && document.querySelector("#warm-up")?.hidden !== false,
     onAccessLost(outcome) {
-      if (outcome === "identity_changed") syncStatus.textContent = "Account has changed. Reload to use Ear Training.";
+      if (outcome === "identity_changed") activityMessage.textContent = "Account has changed. Reload to use Ear Training.";
       else onRecorderStatus(outcome);
     } });
   warmUp = mountStudentWarmUp({ browserData, actorId: current.userId,
@@ -369,7 +373,7 @@ async function initialize() {
       if (outcome === "identity_changed") {
         // Warm Up's old actor view is disposed. Existing Practice/fingering
         // session policy continues to own its separate account transitions.
-        syncStatus.textContent = "Account has changed. Reload to use Warm Up.";
+        activityMessage.textContent = "Account has changed. Reload to use Warm Up.";
       } else onRecorderStatus(outcome);
     } });
 }
