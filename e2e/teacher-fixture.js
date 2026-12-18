@@ -58,6 +58,18 @@ export const adapterModule = `
       return { data: { contractVersion: 1, outcome: 'generation', credentialGeneration: 1 } };
     if (state.role !== 'Teacher') return { error: { code: '42501' }, status: 403 };
     if (name === 'teacher_students_practice_v1') return { data: structuredClone(state.response) };
+    if (name === 'teacher_student_practice_slots_v1' || name === 'teacher_publish_practice_slots_v1') {
+      if (state.slotDenied) return {error:{code:'42501'},status:403};
+      if (state.slotUnavailable) return {error:{code:'XX000'},status:503};
+      const plan = state.slotPlan ??= {contractVersion:1,outcome:'plan',revision:'original',slots:[null,null,null]};
+      if (name === 'teacher_publish_practice_slots_v1') {
+        (state.slotWrites ??= []).push(structuredClone(args));
+        if (args.expected_revision !== plan.revision) return {data:{contractVersion:1,outcome:'stale_revision'}};
+        plan.revision = crypto.randomUUID();
+        plan.slots = args.requested_slots.map(slot => slot && {assignmentId:crypto.randomUUID(), instructionId:crypto.randomUUID(), ...slot});
+      }
+      return {data:structuredClone(plan)};
+    }
     if (name === 'teacher_student_notes_v1') {
       if (state.notesDenied || args.target_student_id !== state.noteData.studentId)
         return { error: { code: '42501' }, status: 403 };

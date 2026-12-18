@@ -1,4 +1,5 @@
 import { decodeTeacherPractice } from "./teacher/teacher-practice.js";
+import { decodeSlotPlan } from "./teacher/slot-plan.js";
 import { decodeTeacherNotes, decodeNotePublication } from "./teacher/teacher-notes.js";
 import { createRecoveryProgress } from "./recovery-progress.js?auth=operator-onboarding-v1";
 import { createFingeringAdapter } from "./fingerings.js";
@@ -79,6 +80,8 @@ export function createBrowserData({
     readWeeklySummary,
     readTeacherStudents,
     readTeacherStudent,
+    readTeacherSlots,
+    publishTeacherSlots,
     readTeacherNotes,
     publishTeacherNotes,
     resolveWorkspace,
@@ -529,6 +532,16 @@ export function createBrowserData({
       ? { outcome: "workspace", workspace: "student" } : student;
   }
 
+  async function readTeacherSlots(studentId) {
+    return callProtectedRpc("teacher_student_practice_slots_v1", decodeSlotPlan, {target_student_id:studentId});
+  }
+
+  async function publishTeacherSlots(studentId, revision, slots) {
+    return callProtectedRpc("teacher_publish_practice_slots_v1", decodeSlotPlan, {
+      target_student_id:studentId, expected_revision:revision, requested_slots:slots,
+    });
+  }
+
   async function readTeacherNotes(studentId) {
     return callProtectedRpc("teacher_student_notes_v1", (data) => decodeTeacherNotes(data, studentId),
       { target_student_id: studentId });
@@ -714,6 +727,8 @@ function failedAdapter(outcome, { history, location, redirect }) {
     readWeeklySummary: failure,
     readTeacherStudents: failure,
     readTeacherStudent: failure,
+    readTeacherSlots: failure,
+    publishTeacherSlots: failure,
     readTeacherNotes: failure,
     publishTeacherNotes: failure,
     resolveWorkspace: failure,

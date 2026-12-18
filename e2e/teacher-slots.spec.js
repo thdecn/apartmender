@@ -1,0 +1,83 @@
+import { test, expect } from '@playwright/test';
+import { serveSite } from './site.js';
+import { mockAdapter, studentId } from './teacher-fixture.js';
+
+const bach = 'bach-bwv-779-invention-no-8';
+const chopin = 'chopin-op28-no4-prelude';
+const slot = (page, n) => page.getByRole('group', {name:'Slot ' + n, exact:true});
+const save = page => page.getByRole('button', {name:'Save practice slots'});
+const message = page => page.locator('#teacher-slots [role=status]');
+let site;
+test.beforeEach(async ({page}) => {
+  site = await serveSite();
+  await mockAdapter(page);
+  await page.goto(site.origin + '/login/teacher/student/?student=' + studentId);
+  await expect(slot(page,1)).toBeVisible();
+});
+test.afterEach(async () => { await site.close(); });
+
+test('overlapping hands retain written ranges, positions and weekly notes across reload', async ({page}) => {
+  for (const [n, hand, first, last] of [[1,'right','1','8'],[2,'left','4','6']]) {
+    const row = slot(page,n);
+    await row.getByLabel('Piece').selectOption(bach);
+    await expect(row.getByLabel('Hands')).toHaveValue('together');
+    await row.getByLabel('Hands').selectOption(hand);
+    await row.getByLabel('Start bar').fill(first);
+    await row.getByLabel('End bar').fill(last);
+  }
+  await slot(page,2).getByRole('button',{name:'Move up'}).click();
+  await save(page).click();
+  await expect(message(page)).toHaveText('Practice slots saved.');
+  const saved = await page.evaluate(() => teacherTest.slotPlan);
+  expect(saved.slots).toEqual([
+    expect.objectContaining({slug:bach, hands:'left', firstBar:4, lastBar:6}),
+    expect.objectContaining({slug:bach, hands:'right', firstBar:1, lastBar:8}), null]);
+  await page.addInitScript(plan => { window.addEventListener('DOMContentLoaded', () => { teacherTest.slotPlan = plan; }); }, saved);
+  await page.reload();
+  await expect(slot(page,1).getByLabel('Start bar')).toHaveValue('4');
+  await expect(slot(page,2).getByLabel('Hands')).toHaveValue('right');
+  await slot(page,1).getByLabel('Piece').selectOption('');
+  await save(page).click(); await expect(message(page)).toHaveText('Practice slots saved.');
+  expect(await page.evaluate(() => teacherTest.slotWrites.at(-1).requested_slots)).toEqual([null, saved.slots[1], null]);
+  expect(await page.evaluate(() => teacherTest.publications)).toEqual([]);
+});
+
+test('pickup, inclusive ends, whole-piece defaults and failed saves', async ({page}) => {
+  const row = slot(page,1);
+  await row.getByLabel('Piece').selectOption(chopin);
+  await expect(row).toContainText('Written bars 0–25');
+  await expect(row.getByLabel('Hands')).toBeDisabled();
+  for (const [first,last] of [['1',''],['3','2'],['0','26'],['-1','1']]) {
+    await row.getByLabel('Start bar').fill(first); await row.getByLabel('End bar').fill(last);
+    await save(page).click(); await expect(message(page)).toContainText('Slot 1');
+    expect(await page.evaluate(() => teacherTest.slotWrites ?? [])).toEqual([]);
+  }
+  await row.getByLabel('Start bar').fill('0'); await row.getByLabel('End bar').fill('0');
+  await page.evaluate(() => { teacherTest.slotUnavailable = true; });
+  await save(page).click(); await expect(message(page)).toContainText('draft is retained');
+  await expect(row.getByLabel('End bar')).toHaveValue('0');
+  await page.evaluate(() => { teacherTest.slotUnavailable = false; });
+  await save(page).click(); await expect(message(page)).toHaveText('Practice slots saved.');
+  expect(await page.evaluate(() => teacherTest.slotPlan.slots[0].firstBar)).toBe(0);
+  await row.getByLabel('Start bar').fill(''); await row.getByLabel('End bar').fill('');
+  await save(page).click(); await expect(message(page)).toHaveText('Practice slots saved.');
+  expect(await page.evaluate(() => teacherTest.slotPlan.slots[0])).toMatchObject({hands:'together',firstBar:null,lastBar:null});
+});
+
+test('Administrator override survives a stale draft and an unavailable reread', async ({page}) => {
+  await slot(page,1).getByLabel('Piece').selectOption(bach);
+  await page.evaluate(() => { teacherTest.slotPlan.revision = 'administrator-override'; });
+  await save(page).click(); await expect(message(page)).toContainText('saved plan changed');
+  await expect(save(page)).toBeDisabled(); await expect(slot(page,1).getByLabel('Piece')).toHaveValue(bach);
+  const load = page.getByRole('button',{name:'Load saved plan'});
+  await page.evaluate(() => { teacherTest.slotUnavailable = true; });
+  await load.click(); await expect(message(page)).toContainText('draft is retained');
+  await expect(slot(page,1).getByLabel('Piece')).toHaveValue(bach);
+  await page.evaluate(() => { teacherTest.slotUnavailable = false; });
+  await load.click(); await expect(slot(page,1).getByLabel('Piece')).toHaveValue('');
+  await expect(save(page)).toBeDisabled();
+  await slot(page,1).getByLabel('Piece').selectOption(chopin);
+  await page.evaluate(() => { teacherTest.slotDenied = true; });
+  await save(page).click(); await expect(page.locator('#teacher-content')).toBeHidden();
+  await expect(page.locator('.slot-rows .slot')).toHaveCount(0);
+});

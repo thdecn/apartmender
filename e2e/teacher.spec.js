@@ -27,7 +27,7 @@ test("Teacher sign-in ignores metadata, lists current Pieces, formats exact delt
     await expect(page).toHaveURL(new RegExp(`/student/\\?student=${studentId}$`));
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("<img src=x onerror=alert(1)>");
     await expect(page.getByRole("table")).toBeVisible();
-    await expect(page.getByRole("textbox")).toHaveCount(3);
+    await expect(page.locator("#note-form").getByRole("textbox")).toHaveCount(3);
     const stored = await page.evaluate(() => Object.entries(localStorage));
     expect(stored).toEqual([["unrelated-sentinel", "keep"]]);
     await page.getByRole("link", { name: "Logout", exact: true }).click();

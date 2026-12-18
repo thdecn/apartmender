@@ -13,7 +13,7 @@
     "test:notation": "playwright test --config=playwright.notation.config.mjs",
     "test:notation:evidence": "node tools/check-notation-evidence.mjs",
     "test:browser": "playwright test e2e/practice-local.spec.js --workers=1",
-    "test:teacher": "playwright test e2e/teacher.spec.js e2e/teacher-notes.spec.js --workers=1",
+    "test:teacher": "playwright test e2e/teacher.spec.js e2e/teacher-notes.spec.js e2e/teacher-slots.spec.js --workers=1",
     "test:teacher:local": "playwright test e2e/teacher-local.spec.js --workers=1",
     "test:onboarding": "playwright test e2e/onboarding.spec.js e2e/password-visibility.spec.js --workers=1",
     "test:onboarding:local": "playwright test e2e/onboarding-local.spec.js --workers=1",

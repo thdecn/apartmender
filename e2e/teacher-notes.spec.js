@@ -28,7 +28,7 @@ test("detail shows lesson, scoped metrics, frozen read-only history, raw prefill
     await expect(page.locator("#previous-notes")).toContainText("Earlier <script>text</script>");
     await expect(page.locator("#previous-notes script")).toHaveCount(0);
     await expect(page.locator("#previous-notes textarea")).toHaveCount(0);
-    await expect(page.getByRole("textbox")).toHaveCount(3);
+    await expect(page.locator("#note-form").getByRole("textbox")).toHaveCount(3);
     await first(page).fill("  New <b>free text</b> 🎹\n你好  ");
     await page.getByLabel("Note 2 (optional)").fill("");
     expect(await writes(page)).toHaveLength(0);
