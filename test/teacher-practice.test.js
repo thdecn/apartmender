@@ -105,3 +105,31 @@ test("Teacher adapter uses only scoped RPC arguments, normalizes denial, and nev
   const noConfig = createBrowserData({ config: null });
   assert.equal((await noConfig.resolveWorkspace()).outcome, "configuration_error");
 });
+
+test("weekly reports distinguish old responses from zero hand totals and require disjoint Piece rows", () => {
+  const data = sampleResponse();
+  const student = data.students[0];
+  const catalog = [{ id: "known", label: "Known" }];
+  assert.equal(teacherRows(decodeTeacherPractice(data).students, catalog)[0].right, "—");
+  student.pieces[0].handSeconds = { left: 0, right: 0, together: 0 };
+  student.historicalPieces = [{
+    assignmentId: "c2000000-0000-4000-8000-000000000004", slug: "older", totalSeconds: 240,
+    handSeconds: { left: 60, right: 120, together: 0 },
+  }];
+  const [current, historical] = teacherRows(decodeTeacherPractice(data).students, catalog);
+  assert.deepEqual([current.minutes, current.left, current.right, current.together], ["5 min", "0 min", "0 min", "0 min"]);
+  assert.deepEqual([historical.minutes, historical.left, historical.right, historical.together, historical.change],
+    ["4 min", "1 min", "2 min", "0 min", "—"]);
+  for (const damage of [
+    (s) => { delete s.pieces[0].handSeconds; },
+    (s) => { s.historicalPieces = null; },
+    (s) => { s.historicalPieces[0].handSeconds.left = -1; },
+    (s) => { s.historicalPieces[0].handSeconds.together = 61; },
+    (s) => { s.historicalPieces[0].assignmentId = s.pieces[0].assignmentId; },
+    (s) => { s.historicalPieces[0].slug = s.pieces[0].slug; },
+  ]) {
+    const invalid = structuredClone(data);
+    damage(invalid.students[0]);
+    assert.equal(decodeTeacherPractice(invalid), null);
+  }
+});

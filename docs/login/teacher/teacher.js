@@ -1,5 +1,5 @@
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1";
-import { teacherRows } from "./teacher-model.js";
+import { teacherRows } from "./teacher-model.js?weekly-hands=1";
 import { isUuid } from "./teacher-practice.js";
 import { createTeacherSlots } from "./teacher-slots.js";
 import { createTeacherDetail } from "./teacher-detail.js";
@@ -112,8 +112,13 @@ async function load() {
 }
 
 function render(rows) {
+  const columns = new Map([
+    ["period", "Completed week"], ["title", "Piece"], ["minutes", "Total practice"],
+    ["left", "Left hand"], ["right", "Right hand"], ["together", "Hands together"],
+    ["average", "Weekly average"], ["count", "Baseline weeks"], ["change", "Change"],
+  ]);
   const head = table.createTHead().insertRow();
-  for (const title of ["Student", "Completed week", "Current Piece", "Practice", "Weekly average", "Baseline weeks", "Change"]) {
+  for (const title of ["Student", ...columns.values()]) {
     const cell = document.createElement("th"); cell.scope = "col"; cell.textContent = title; head.append(cell);
   }
   const body = table.createTBody();
@@ -123,7 +128,7 @@ function render(rows) {
     const link = document.createElement("a");
     const url = new URL("student/", import.meta.url); url.searchParams.set("student", data.studentId);
     link.href = url.href; link.textContent = data.name; name.append(link); row.append(name);
-    for (const key of ["period", "title", "minutes", "average", "count", "change"]) {
+    for (const key of columns.keys()) {
       const cell = row.insertCell(); cell.textContent = data[key];
       if (key === "change") cell.className = `teacher-change-${data.tone}`;
     }
