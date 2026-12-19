@@ -9,15 +9,25 @@ export function teacherRows(students, catalog) {
     const period = `${week.kind === "calendar" ? "Calendar week" : "Lesson week"}: ` +
       `${date.format(new Date(week.startsAt))} – ${date.format(new Date(week.endsAt))} (${week.studentTimeZone})`;
     const common = { studentId: student.studentId, name: student.name?.trim() || "Student", period };
-    if (!student.pieces.length) return [{ ...common, title: "No current Pieces", minutes: "—",
-      average: "—", count: "—", change: "—", tone: "neutral" }];
-    return student.pieces.map((piece) => {
-      const delta = changeFor(piece);
+    const noComparison = { average: "—", count: "—", change: "—", tone: "neutral" };
+    const noHands = { left: "—", right: "—", together: "—" };
+    function pieceRow(piece) {
+      const hands = piece.handSeconds;
       return { ...common, title: titles.get(piece.slug) || `Unavailable Piece (${piece.slug})`,
-        minutes: formatMinutes(piece.totalSeconds), count: String(piece.baselineWeekCount),
-        average: piece.baselineWeekCount ? formatMinutes(piece.baselineTotalSeconds / piece.baselineWeekCount) : "—",
-        ...delta };
-    });
+        minutes: formatMinutes(piece.totalSeconds), ...(hands ? {
+          left: formatMinutes(hands.left), right: formatMinutes(hands.right), together: formatMinutes(hands.together),
+        } : noHands) };
+    }
+    const rows = student.pieces.map((piece) => ({
+      ...pieceRow(piece), count: String(piece.baselineWeekCount),
+      average: piece.baselineWeekCount ? formatMinutes(piece.baselineTotalSeconds / piece.baselineWeekCount) : "—",
+      ...changeFor(piece),
+    }));
+    for (const piece of student.historicalPieces ?? []) {
+      const row = pieceRow(piece);
+      rows.push({ ...row, title: `${row.title} (archived)`, ...noComparison });
+    }
+    return rows.length ? rows : [{ ...common, title: "No current Pieces", minutes: "—", ...noHands, ...noComparison }];
   });
 }
 

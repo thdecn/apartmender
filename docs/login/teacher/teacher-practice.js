@@ -26,15 +26,28 @@ function validStudent(student) {
     typeof week.studentTimeZone !== "string" || !week.studentTimeZone ||
     week.studentTimeZone !== student.schedule.studentTimeZone) return false;
   try { new Intl.DateTimeFormat("en", { timeZone: week.studentTimeZone }); } catch { return false; }
+  const historical = student.historicalPieces;
+  if (historical !== undefined && !Array.isArray(historical)) return false;
   const assignments = new Set();
-  return student.pieces.every((piece, index) => {
-    if (!isUuid(piece?.assignmentId) || assignments.has(piece.assignmentId) ||
-      typeof piece.slug !== "string" || !piece.slug || piece.position !== index + 1 ||
-      !integer(piece.totalSeconds) || !integer(piece.baselineTotalSeconds) || !integer(piece.baselineWeekCount)) return false;
+  const slugs = new Set();
+  function validPiece(piece) {
+    if (!isUuid(piece?.assignmentId) || typeof piece.slug !== "string" || !piece.slug ||
+      !integer(piece.totalSeconds) || assignments.has(piece.assignmentId) || slugs.has(piece.slug)) return false;
     assignments.add(piece.assignmentId);
+    slugs.add(piece.slug);
+    // Older Teacher responses omit both historicalPieces and the hand breakdown.
+    if (historical === undefined) return piece.handSeconds === undefined;
+    const hands = piece.handSeconds;
+    return integer(hands?.left) && integer(hands.right) && integer(hands.together) &&
+      hands.left + hands.right + hands.together <= piece.totalSeconds;
+  }
+  const validCurrent = student.pieces.every((piece, index) => {
+    if (!validPiece(piece) || piece.position !== index + 1 ||
+      !integer(piece.baselineTotalSeconds) || !integer(piece.baselineWeekCount)) return false;
     return piece.baselineStatus === "no_baseline"
       ? piece.baselineTotalSeconds === 0 && piece.percentageChange === null
       : piece.baselineStatus === "available" && piece.baselineTotalSeconds > 0 &&
         piece.baselineWeekCount > 0 && Number.isFinite(piece.percentageChange);
   });
+  return validCurrent && (historical === undefined || historical.every(validPiece));
 }
