@@ -47,29 +47,30 @@ test("the Teacher sees one weekly row across passages, archive and reassignment"
     await page.getByLabel("Password", { exact: true }).fill("local-test-password");
     await page.getByRole("button", { name: "Continue" }).click();
     const row = page.locator("#teacher-table tbody tr").filter({ hasText: "Integration Student" });
-    const check = async (total, leftHand, rightHand, together) => {
+    const expectMinutes = async ({ total, left, right, together }) => {
       await expect(row).toHaveCount(1);
       await expect(row.locator("td").nth(2)).toHaveText(total);
-      await expect(row.locator("td").nth(3)).toHaveText(leftHand);
-      await expect(row.locator("td").nth(4)).toHaveText(rightHand);
+      await expect(row.locator("td").nth(3)).toHaveText(left);
+      await expect(row.locator("td").nth(4)).toHaveText(right);
       await expect(row.locator("td").nth(5)).toHaveText(together);
     };
-    await check("1 min", "0 min", "0 min", "0 min");
+    await expectMinutes({ total: "1 min", left: "0 min", right: "0 min", together: "0 min" });
     await practice(first, 120);
     await practice(last, 180);
     await practice(left, 60);
     const [both] = await publish([{ ...opening, hands: "together" }, null, null]);
     await practice(both, 120);
+    const mixedWeek = { total: "9 min", left: "1 min", right: "5 min", together: "2 min" };
     await row.getByRole("link").click();
     await expect(page.getByRole("columnheader", { name: "Hands together" })).toBeVisible();
-    await check("9 min", "1 min", "5 min", "2 min");
+    await expectMinutes(mixedWeek);
     await publish([null, null, null]);
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await expect(row).toContainText("(archived)");
-    await check("9 min", "1 min", "5 min", "2 min");
+    await expectMinutes(mixedWeek);
     await publish([opening, null, null]);
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
-    await check("9 min", "1 min", "5 min", "2 min");
+    await expectMinutes(mixedWeek);
     await expect(row).not.toContainText("(archived)");
   } finally { await site.close(); }
 });
