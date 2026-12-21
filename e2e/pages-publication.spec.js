@@ -34,6 +34,18 @@ test('complete publication serves existing public/Auth/Teacher routes under the 
   await expect(page.locator('#home')).toBeVisible();
 });
 
+test('promoted demo serves the take controls and its matching MIDI laboratory', async ({ page }) => {
+  test.skip(process.env.EXPECT_FULL_RECORDING_DEMO !== 'true', 'Only a full recording-demo promotion selects this build.');
+  const pointer = JSON.parse(await readFile(`${directory}/rec-demo/release.json`));
+  await page.goto(site.origin + '/apartmender/rec-demo/');
+  await expect(page.locator('#take-downloads')).toBeAttached();
+  const lab = page.getByRole('link', { name: 'Open MIDI laboratory' });
+  await expect(lab).toHaveAttribute('href', './' + pointer.basePath + 'midi-lab.html');
+  await lab.click();
+  await expect(page.getByRole('heading', { name: 'MIDI laboratory' })).toBeVisible();
+  await expect(page.getByLabel('MIDI performance')).toBeVisible();
+});
+
 test('retained immutable cohort, vendor and legacy URLs serve the exact staged bytes', async ({ request }) => {
   const base = `${site.origin}/apartmender/`;
   const pointer = await (await request.get(base + 'rec-demo/release.json')).json();

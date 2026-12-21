@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { moduleURL } from './release.mjs';
+import { downloadTake } from './take-downloads.mjs';
 import { syntheticMicrophone } from './synthetic-microphone.mjs';
 
 // These checks use a generated Web Audio stream, not a real microphone or piano.
@@ -14,8 +15,8 @@ test('two takes use real browser audio, local inference and Verovio; no outbound
   await page.goto('/apartmender/rec-demo/');
   await page.evaluate(async audioURL => {
     const { AudioCapture } = await import(audioURL), stop = AudioCapture.prototype.stop;
-    AudioCapture.prototype.stop = async function () {
-      const audio = await stop.call(this);
+    AudioCapture.prototype.stop = async function (...args) {
+      const audio = await stop.call(this, ...args);
       window.canonicalPCM = audio.pcm; window.capturedAudio = audio;
       return audio;
     };
@@ -39,7 +40,7 @@ test('two takes use real browser audio, local inference and Verovio; no outbound
     await expect(page.locator('#notes tr').first()).toBeVisible();
     await expect(page.locator('#score-output')).toBeVisible();
     await expect(page.locator('#score-viewer img')).toBeVisible();
-    expect(await page.evaluate(() => window.testAudioContexts.every(context => context.state === 'closed'))).toBe(true);
+    await expect.poll(() => page.evaluate(() => window.testAudioContexts.every(context => context.state === 'closed'))).toBe(true);
   }
   const scoreDownloadEvent = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download straight-rhythm MusicXML' }).click();
@@ -56,7 +57,9 @@ test('two takes use real browser audio, local inference and Verovio; no outbound
   await download.saveAs(reportPath);
   const report = JSON.parse(await readFile(reportPath, 'utf8'));
   expect(report.takes).toHaveLength(2);
-  for (const take of report.takes) {
+  expect(new Set(report.takes.map(take => take.takeId)).size).toBe(2);
+  for (const [index, take] of report.takes.entries()) {
+    expect(await downloadTake(page, testInfo, index)).toEqual(take);
     expect(take.status).toBe('complete');
     expect(take.verovio.version).toMatch(/^6\.3\.0/);
     expect(take.verovio.reused).toBe(take.number === 2);
@@ -96,6 +99,24 @@ test('two takes use real browser audio, local inference and Verovio; no outbound
   expect(errors).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('result-390px.png'), fullPage: true });
+  // Back/forward cache keeps this document alive after pagehide.
+  const revokedOnDeparture = await page.evaluate(() => {
+    const create = URL.createObjectURL.bind(URL), revoke = URL.revokeObjectURL.bind(URL);
+    let wavURL;
+    const revoked = [];
+    URL.createObjectURL = blob => {
+      const url = create(blob);
+      if (blob.type === 'audio/wav') wavURL = url;
+      return url;
+    };
+    URL.revokeObjectURL = url => { revoked.push(url); revoke(url); };
+    document.querySelector('#captured-takes button').click();
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    return Boolean(wavURL && revoked.includes(wavURL));
+  });
+  expect(revokedOnDeparture).toBe(true);
+  await expect(page.locator('#take-downloads')).toBeHidden();
+  await expect(page.locator('#captured-takes li')).toHaveCount(0);
   await testInfo.attach('request-audit', { body: JSON.stringify(requests, null, 2), contentType: 'application/json' });
 });
 

@@ -92,7 +92,7 @@ export class AudioCapture {
     update();
   }
 
-  async stop() {
+  async stop(onPerformanceCaptured) {
     if (this.cancelled || !this.timing || this.context.currentTime <= this.timing.scoreOriginSeconds) throw new Error('Wait for the count-in to finish.');
     this.finishing = true;
     clearInterval(this.clockTimer);
@@ -106,13 +106,16 @@ export class AudioCapture {
       this.releaseAudio();
       const samples = performancePCM(this.packets, this.timing.scoreOriginFrame, stopFrame);
       this.packets = [];
-      const started = performance.now();
-      const pcm = await resamplePerformance(samples, this.context.sampleRate);
-      if (this.cancelled) throw new Error('Recording conversion was cancelled.');
-      return { pcm, metadata: { captureSampleRate: this.context.sampleRate, captureChannels: 1,
+      const metadata = { captureSampleRate: this.context.sampleRate, captureChannels: 1,
         performanceDurationSeconds: samples.length / this.context.sampleRate, capturedPCMBytes: samples.byteLength,
-        timing: { ...this.timing, stopFrame, discardedCountInFrames: this.timing.scoreOriginFrame - this.timing.captureFirstFrame },
-        modelSampleRate: MODEL_SAMPLE_RATE, modelSamples: pcm.length, resampleMs: performance.now() - started } };
+        timing: { ...this.timing, stopFrame, discardedCountInFrames: this.timing.scoreOriginFrame - this.timing.captureFirstFrame } };
+      onPerformanceCaptured?.(samples, metadata);
+      const started = performance.now();
+      const pcm = await resamplePerformance(samples, metadata.captureSampleRate);
+      if (this.cancelled) throw new Error('Recording conversion was cancelled.');
+      Object.assign(metadata, { modelSampleRate: MODEL_SAMPLE_RATE, modelSamples: pcm.length,
+        resampleMs: performance.now() - started });
+      return { pcm, metadata };
     } finally { await this.cancel(); }
   }
 

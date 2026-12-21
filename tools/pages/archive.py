@@ -57,6 +57,16 @@ def retain(site, previous):
         shutil.copyfile(old, target)
 
 
+def recording_release(demo):
+    release = json.loads((demo / "release.json").read_text())
+    base = f"releases/{release['buildId']}/"
+    if not re.fullmatch(r"releases/[0-9a-f]{16}/", base) or release["basePath"] != base:
+        raise ValueError("Invalid recording-demo pointer")
+    if release["manifest"] != base + "asset-manifest.json" or base not in (demo / "index.html").read_text():
+        raise ValueError("Recording-demo HTML and pointer disagree")
+    return release
+
+
 def validate_site(site, kind="full"):
     site = Path(site).resolve()
     files(site)
@@ -70,12 +80,7 @@ def validate_site(site, kind="full"):
     for name in required:
         if not (site / name).is_file():
             raise ValueError(f"Incomplete public site: {name}")
-    release = json.loads((site / "rec-demo/release.json").read_text())
-    base = f"releases/{release['buildId']}/"
-    if not re.fullmatch(r"releases/[0-9a-f]{16}/", base) or release["basePath"] != base:
-        raise ValueError("Invalid recording-demo pointer")
-    if release["manifest"] != base + "asset-manifest.json" or base not in (site / "rec-demo/index.html").read_text():
-        raise ValueError("Recording-demo HTML and pointer disagree")
+    release = recording_release(site / "rec-demo")
     manifests = [(site / "vendor/verovio/manifest.json", "files"),
         (site / "rec-demo/asset-manifest.json", "assets"),
         (site / "rec-demo" / release["manifest"], "assets")]
@@ -149,13 +154,25 @@ def unpack(source, destination, expected_tag):
     return metadata
 
 
-def stage(candidate, output, previous=None, rollback=None):
+def stage(candidate, output, previous=None, rollback=None, recording_demo=None):
+    if recording_demo and rollback:
+        raise ValueError("Choose either a new recording demo or an archived rollback")
     source = Path(rollback or candidate)
     files(source)
     shutil.copytree(source, output)
+    demo = Path(output) / "rec-demo"
+    if recording_demo:
+        # Only promote the selected cohort. A local build store can also hold
+        # unpublished experiments from earlier builds in this checkout.
+        built = Path(recording_demo)
+        release = recording_release(built)
+        cohort = Path(release["basePath"])
+        files(built / cohort)
+        shutil.copytree(built / cohort, demo / cohort, dirs_exist_ok=True)
+        for name in ("index.html", "release.json"):
+            shutil.copyfile(built / name, demo / name)
+    elif previous and not rollback:
+        shutil.rmtree(demo)
+        shutil.copytree(Path(previous) / "rec-demo", demo)
     if previous:
-        if not rollback:
-            # Keep the actual published recording demo; its source release is a separate task.
-            shutil.rmtree(Path(output) / "rec-demo")
-            shutil.copytree(Path(previous) / "rec-demo", Path(output) / "rec-demo")
         retain(output, previous)

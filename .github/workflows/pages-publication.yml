@@ -1,7 +1,7 @@
 name: Publish generated Pages site
 on:
   pull_request:
-    paths: ['docs/**', 'tools/pages/**', 'tools/ear-training/**', 'test/pages-publication.test.js', 'e2e/pages-publication.spec.js', 'e2e/ear-training-entry.spec.js', 'e2e/site.js', 'package*.json', 'playwright.pages.config.mjs', '.github/workflows/pages-publication.yml']
+    paths: ['docs/**', 'tools/pages/**', 'tools/ear-training/**', 'experiments/rec-demo/**', 'test/pages-publication.test.js', 'e2e/pages-publication.spec.js', 'e2e/ear-training-entry.spec.js', 'e2e/site.js', 'package*.json', 'playwright.pages.config.mjs', '.github/workflows/pages-publication.yml']
   workflow_dispatch:
     inputs:
       previous_release:
@@ -9,6 +9,10 @@ on:
         type: string
         required: true
         default: bootstrap
+      publish_recording_demo:
+        description: 'Publish the full recording demo from main (WAV, diagnostics and MIDI Lab)'
+        type: boolean
+        default: false
       rollback_to:
         description: 'Optional archived pages-site-* release to restore; blank builds accepted main'
         type: string
@@ -44,21 +48,31 @@ jobs:
       - run: npm test
       - run: npm run validate:catalog
       - run: npm run ear-training:build
+      - name: Build full recording demo
+        if: github.event_name == 'pull_request' || inputs.publish_recording_demo
+        run: npm run rec-demo:build
       - name: Prepare read-only PR preview
         if: github.event_name == 'pull_request'
-        run: python3 -B tools/pages/publication.py preview --revision "$GITHUB_SHA"
+        run: python3 -B tools/pages/publication.py preview --revision "$GITHUB_SHA" --recording-demo experiments/rec-demo/.build/site/rec-demo
       - name: Prepare verified publication or rollback
         if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
           PREVIOUS: ${{ inputs.previous_release }}
           ROLLBACK: ${{ inputs.rollback_to }}
-        run: >-
-          python3 -B tools/pages/publication.py prepare --revision "$GITHUB_SHA"
-          --tag "pages-site-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          --previous "$PREVIOUS" --rollback "$ROLLBACK"
+          PUBLISH_DEMO: ${{ inputs.publish_recording_demo }}
+        run: |
+          demo_args=()
+          if [[ "$PUBLISH_DEMO" == "true" ]]; then
+            demo_args=(--recording-demo experiments/rec-demo/.build/site/rec-demo)
+          fi
+          python3 -B tools/pages/publication.py prepare --revision "$GITHUB_SHA" \
+            --tag "pages-site-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --previous "$PREVIOUS" --rollback "$ROLLBACK" "${demo_args[@]}"
       - run: npx playwright install --with-deps chromium webkit
       - run: npx playwright test --config=playwright.pages.config.mjs
+        env:
+          EXPECT_FULL_RECORDING_DEMO: ${{ github.event_name == 'pull_request' || inputs.publish_recording_demo }}
       - run: git diff --exit-code
       - name: Upload recoverable candidate archives
         if: github.event_name == 'workflow_dispatch'

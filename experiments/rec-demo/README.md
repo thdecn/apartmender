@@ -69,7 +69,8 @@ zero and initial silence. No re-recording, first-attack realignment, content
 lookup or reference piece is used. Diagnostics record the canonical PCM SHA-256,
 length and origin for each engine, alongside its actual model input rate/length. The host uses the same named
 model/capture sample rates for resampling and these diagnostics.
-Raw PCM is neither persisted nor exported.
+The model input buffers are released after inference. Captured takes retain the
+original performance as a separate WAV for local download.
 
 The Magenta worker uses the library's `melSpectrogram`/`powerToDb` preprocessing
 (2048 FFT, 512 hop, 229 mel bins, 30-Hz minimum) and
@@ -138,6 +139,21 @@ packet, so resumed input retains its actual timestamp. The collector rejects
 gaps/overlaps in the performance interval visibly after Stop, including gaps
 inside a final packet with a delayed Stop. Startup gaps before score zero are
 outside the retained performance and do not invalidate it.
+
+## Download a microphone take
+
+After Stop, **Captured takes** offers a WAV and JSON for each completed capture
+until you leave the page. Both filenames share the take ID. Sample zero of the
+mono 32-bit floating-point WAV is the count-in endpoint. The WAV keeps the
+capture clock rate, performance silence and original level before model
+resampling. Play the downloaded WAV in a desktop audio player.
+
+Download the paired JSON after transcription settles for the final outcome.
+Its `takes` array contains that take’s full report, including timing, the
+capture sample rate and each engine’s original result or error. Failed
+inference leaves both downloads available. If WAV encoding fails, the take
+shows the error and keeps transcription and JSON available. **Download diagnostic report**
+under device observations continues to export all takes together.
 
 ## Note-event handoff
 
@@ -462,8 +478,9 @@ This replaces the MP4/MediaRecorder prototype path, which lacked an exact
 encoder-to-audio-clock mapping. Report schema 2 introduced (and schema 3 retains) `performanceDurationSeconds`,
 `captureSampleRate`, `captureChannels`, `capturedPCMBytes` and `resampleMs`;
 the nested timing object is used by the note-to-score adapter.
-No raw PCM is exported in diagnostic JSON. PCM is kept only for the active
-take; there is no recording cap. Worklet startup/stop acknowledgement has a
+The JSON contains timing and results. Audio samples stay in the separately
+downloadable WAV for each take until the page is left. Model input buffers
+are needed only for the active take. Worklet startup/stop acknowledgement has a
 10-second failure timeout, separate from recording duration.
 
 AudioWorklet support is required and failures are explicit. Hardware and room
@@ -546,21 +563,13 @@ requested remote delivery. Optional `PIANO_PORT`, `PIANO_HOST`,
 
 ## Public deployment
 
-The existing public site uses HTTPS and still publishes `main:/docs` directly.
-Its already-published compatibility files remain tracked. New demo source
-changes do not become live merely by merging this source-only PR.
+The public site uses the owner-dispatched Pages workflow. The tracked
+`docs/rec-demo/` files supply its compatibility baseline. The independent
+recording-demo build workflow packages a seven-day preview artifact for PRs.
 
-`.github/workflows/recording-demo-build.yml` installs locked dependencies,
-runs Node tests and catalog validation, builds the full static site and uploads
-it as a seven-day Actions artifact. It runs for relevant PR/main changes and
-can be requested manually with **Run workflow**. The workflow has read-only
-repository permissions and does not deploy or change Pages settings.
-
-Publishing generated releases needs a separately approved Pages workflow
-cutover and a durable way to carry previously published cohorts into each
-deployment. The temporary CI artifact and local cache are build outputs, not
-that durable publication archive. Preserve existing URLs and verify cache
-compatibility during that cutover. No backend deployment or Sludge sync is needed.
+To publish from merged main, follow the [full recording-demo runbook](../../docs/pages-publication.md#publish-the-full-recording-demo).
+Select the full recording-demo option to promote the generated WAV/JSON controls
+and MIDI Lab together. The cumulative Pages archive preserves older demo URLs.
 
 After publication, choose Compare both, record once and switch View result.
 Judge extra/missing notes and durations on the same take. Try a repeat and

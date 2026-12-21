@@ -1,15 +1,15 @@
 # Manual generated-site publication — sludge-akg / #138
 
-The existing host serves `main:/docs`; generated bundles are not committed.
+The original host served `main:/docs`. Generated bundles are built from source.
 The **Publish generated Pages site** workflow prepares and deploys a complete
 site to the same `https://thdecn.github.io/apartmender/` URL. Only a deliberate
 manual run from `main` can create recovery releases or deploy. PR runs have
 read-only permissions, build/test a local preview, and cannot publish.
-Merging this PR does not change Pages settings or deploy anything.
+Publication requires a manual dispatch from accepted main.
 
-This cutover builds Ear Training from pinned source/lockfiles and preserves the
-currently published recording demo, including its legacy graph and all immutable
-cohorts. It does not publish new recording-demo or MIDI-laboratory source work.
+The workflow builds Ear Training from pinned source and lockfiles. The owner
+can also publish the full recording demo from the same main revision. Every
+publication retains previously published immutable recording-demo and vendor URLs.
 Public/Auth/Student/Teacher routes, catalogue ordering, Warm Up, existing Practice,
 Auth origin and Supabase configuration stay as authored in accepted main.
 No database migration, hosted flag/account change or additional secret is needed.
@@ -45,12 +45,27 @@ A stale/missing live checkpoint fails closed, including after an approval wait.
 Manual deployments share one concurrency group; PR checks use separate groups.
 There is no automatic deployment on push or PR merge.
 
-The previous complete archive supplies the actual recording-demo graph/pointer
-and every old immutable cohort/vendor URL. Fresh source stages ordinary site
-files anew, so removed pages do not linger. An existing immutable path with
-changed bytes aborts instead of overwriting history. An independently authorized
-recording-demo publication needs an explicit workflow/source change; this
-cutover deliberately retains its live version.
+### Publish the full recording demo
+
+For the WAV/JSON and MIDI Lab rollout, merge PR #173 first. In **Publish
+generated Pages site**, select `main`, enter the current live tag as
+`previous_release`, check **Publish the full recording demo from main**
+(`publish_recording_demo`), and leave `rollback_to` blank. The build stages the
+selected recording-demo release, updates its entry page and pointer, and runs
+the generated-site browser checks before any deployment approval. The previous
+archive supplies older immutable recording-demo and vendor files. An immutable
+path collision stops the build.
+
+After the build and publish jobs succeed, check that `pages-release.json`
+reports the merged revision. Open `rec-demo/release.json` and confirm its
+build ID matches the recording-demo build log. Visit `/apartmender/rec-demo/`
+and select **Open MIDI laboratory**. Choose **Back to recording demo** to
+record two short takes. Download each WAV and its matching JSON.
+
+For an ordinary site update, leave the recording-demo checkbox clear to keep
+the current live demo. For a rollback, also leave it clear: the selected archive
+provides the entry page and recording-demo pointer. Both paths retain the
+cumulative immutable files.
 
 ## Durable recovery and rollback
 
@@ -105,13 +120,13 @@ release/deployment history; do not treat it as permission for a fresh bootstrap.
 
 ## Local verification and evidence limits
 
-Install pinned root/recording-demo/Ear Training dependencies, then run `npm test`
-and `npm run ear-training:build`. Remove only ignored `tools/pages/.build/` before
+Install pinned root/recording-demo/Ear Training dependencies, then run `npm test`, `npm run ear-training:build` and `npm run rec-demo:build`. Remove only ignored `tools/pages/.build/` before
 restaging, then run:
 
 ```sh
-python3 -B tools/pages/publication.py preview --revision "$(git rev-parse HEAD)"
-npx playwright test --config=playwright.pages.config.mjs
+python3 -B tools/pages/publication.py preview --revision "$(git rev-parse HEAD)" \
+  --recording-demo experiments/rec-demo/.build/site/rec-demo
+EXPECT_FULL_RECORDING_DEMO=true npx playwright test --config=playwright.pages.config.mjs
 ```
 
 Preview creates only local archives. Python regression tests cover carry-forward,

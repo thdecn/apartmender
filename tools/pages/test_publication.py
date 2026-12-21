@@ -90,6 +90,27 @@ class PublicationTests(unittest.TestCase):
         archive.unpack(second, restored, second.name)
         self.assertEqual((restored / 'rec-demo/old-runtime.js').read_bytes(), b'rec-demo/old-runtime.js')
 
+    def test_promote_one_built_cohort_and_keep_the_live_graph(self):
+        old = '1111111111111111'
+        new = '2222222222222222'
+        unused = '3333333333333333'
+        previous = self.root / 'live'
+        shutil.copytree(self.site, previous)
+        self.cohort(new, b'new demo')
+        self.cohort(unused, b'unpublished experiment')
+        self.point(new)
+        built = self.site / 'rec-demo'
+        out = self.root / 'upgraded'
+        archive.stage(previous, out, previous=previous, recording_demo=built)
+        archive.validate_site(out)
+        self.assertEqual((out / 'rec-demo/index.html').read_bytes(), (built / 'index.html').read_bytes())
+        self.assertEqual(archive.recording_release(out / 'rec-demo')['buildId'], new)
+        self.assertEqual((out / f'rec-demo/releases/{old}/app.js').read_bytes(),
+                         (previous / f'rec-demo/releases/{old}/app.js').read_bytes())
+        self.assertFalse((out / f'rec-demo/releases/{unused}').exists())
+        with self.assertRaisesRegex(ValueError, 'rollback'):
+            archive.stage(previous, self.root / 'mixed', previous=out, rollback=previous, recording_demo=built)
+
     def test_rollback_restores_ordinary_files_and_keeps_newer_cohorts(self):
         old = self.sealed()
         restored = self.root / 'old'
