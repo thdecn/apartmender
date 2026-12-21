@@ -335,7 +335,7 @@ function addTakeDownloads(capturedTake, samples) {
   wavButton.textContent = 'Download WAV';
   try {
     const wav = captureWav(samples, capturedTake.audio.captureSampleRate);
-    wavButton.onclick = () => downloadFile(`${capturedTake.takeId}.wav`, wav, 'audio/wav');
+    wavButton.onclick = () => downloadFile(`${capturedTake.takeId}.wav`, wav);
   } catch (error) {
     capturedTake.wavExportError = error.message ?? String(error);
     label.textContent += `— WAV unavailable: ${capturedTake.wavExportError} `;
