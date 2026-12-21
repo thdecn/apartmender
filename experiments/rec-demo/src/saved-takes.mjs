@@ -40,21 +40,26 @@ export async function transcribeWav(bytes, takeId, tempoBPM, beats, progress) {
   midiTempo(tempoBPM);
   const { samples, sampleRate } = readCaptureWav(bytes);
   const durationSeconds = samples.length / sampleRate;
-  const canonical = await resamplePerformance(samples, sampleRate);
+  let canonical = await resamplePerformance(samples, sampleRate);
   const manifestResponse = await fetch(new URL('./asset-manifest.json', import.meta.url));
   if (!manifestResponse.ok) throw new Error('Could not load recording-demo model versions.');
   const { versions, buildId } = await manifestResponse.json();
   const take = { takeId, versions, buildId, input: { sampleRate: MODEL_SAMPLE_RATE, samples: canonical.length,
     sha256: await sha256Hex(canonical), timeOrigin: 'count-in-end' }, engineResults: {} };
-  for (const [id, name] of Object.entries(engineNames)) {
+  const engines = Object.keys(engineNames);
+  for (const id of engines) {
+    const name = engineNames[id];
     let worker;
     try {
       progress(`Loading ${name}…`);
       worker = new InferenceWorker(id);
       await worker.initialize();
-      const { sampleRate: modelRate, pcm } = await engineInput(id, canonical, true);
+      const finalPass = id === engines.at(-1);
+      const { sampleRate: modelRate, pcm } = await engineInput(id, canonical, !finalPass);
+      if (finalPass) canonical = null;
       const modelInput = { sampleRate: modelRate, samples: pcm.length };
-      const result = await worker.infer(pcm, fraction => progress(`${name}: ${Math.round(fraction * 100)}%`));
+      const result = await worker.infer(pcm, fraction => progress(id === 'magenta'
+        ? 'Magenta is transcribing on this device…' : `${name}: ${Math.round(fraction * 100)}%`));
       take.engineResults[id] = { status: 'complete', thresholds: result.thresholds, modelInput,
         transcription: { timeUnit: 'seconds', timeOrigin: 'count-in-end', durationSeconds, tempoBPM,
           meter: { beats, beatType: 4 }, notes: normalizeNoteEvents(result.notes, durationSeconds) } };
