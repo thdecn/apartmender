@@ -58,9 +58,9 @@ path collision stops the build.
 
 After the build and publish jobs succeed, check that `pages-release.json`
 reports the merged revision. Open `rec-demo/release.json` and confirm its
-build ID matches the recording-demo build log. Open `/rec-demo/`, follow
-**Open MIDI laboratory**, then record two short takes and download their WAV
-and JSON pairs.
+build ID matches the recording-demo build log. Visit `/apartmender/rec-demo/`
+and select **Open MIDI laboratory**. Choose **Back to recording demo** to
+record two short takes. Download each WAV and its matching JSON.
 
 For an ordinary site update, leave the recording-demo checkbox clear to keep
 the current live demo. For a rollback, also leave it clear: the selected archive
