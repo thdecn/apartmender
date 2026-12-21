@@ -1,4 +1,4 @@
-import { engineNames, InferenceWorker } from './runtime.mjs';
+import { engineIds, engineNames, InferenceWorker } from './runtime.mjs';
 import { engineInput, MODEL_SAMPLE_RATE, resamplePerformance } from './transcription.mjs';
 import { normalizeNoteEvents } from './events.mjs';
 import { sha256Hex } from './sha256.mjs';
@@ -14,7 +14,7 @@ export function savedReportTakes(report, filename) {
   return takes.map((take, index) => {
     const takeId = take.takeId || `${filename}-take-${take.number ?? index + 1}`;
     const engineResults = {};
-    for (const engine of Object.keys(engineNames)) {
+    for (const engine of engineIds('both')) {
       const entry = take.engineResults?.[engine];
       // Pre-comparison demo reports carried Basic Pitch directly on the take.
       const source = entry ?? (!take.engineResults && engine === 'basic-pitch' ? take : undefined);
@@ -46,7 +46,7 @@ export async function transcribeWav(bytes, takeId, tempoBPM, beats, progress) {
   const { versions, buildId } = await manifestResponse.json();
   const take = { takeId, versions, buildId, input: { sampleRate: MODEL_SAMPLE_RATE, samples: canonical.length,
     sha256: await sha256Hex(canonical), timeOrigin: 'count-in-end' }, engineResults: {} };
-  const engines = Object.keys(engineNames);
+  const engines = engineIds('both');
   for (const id of engines) {
     const name = engineNames[id];
     let worker;
