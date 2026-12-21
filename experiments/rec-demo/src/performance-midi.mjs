@@ -13,7 +13,7 @@ export function midiTempo(tempoBPM) {
 
 // Assign overlapping instances of one key to separate melodic channels so
 // independent note-offs survive import. Quarter-note grid snapping is never used.
-export function performanceMidi({ tempoBPM, meter, durationSeconds }, notes, engine) {
+export function performanceMidi({ tempoBPM, meter, durationSeconds, notes }, engine) {
   const tempo = midiTempo(tempoBPM);
   if (![2, 3, 4].includes(meter?.beats) || meter.beatType !== 4
     || !Number.isFinite(durationSeconds) || durationSeconds <= 0 || !Array.isArray(notes)) {

@@ -2,7 +2,7 @@ import { sha256Hex } from './sha256.mjs';
 import { downloadFile } from './download-file.mjs';
 import { captureWav } from './capture-wav.mjs';
 import { AudioCapture } from './audio.mjs';
-import { InferenceWorker, initializeVerovio } from './runtime.mjs';
+import { engineNames, InferenceWorker, initializeVerovio } from './runtime.mjs';
 import { TapTempo } from './timing.mjs';
 import { createTranscription, engineInput, MODEL_SAMPLE_RATE } from './transcription.mjs';
 import { buildStraightScore } from './score.mjs';
@@ -21,7 +21,6 @@ const report = {
 let state = 'idle', generation = 0, worker, capture, take;
 const isActiveTake = phase => ['preparing', 'ready', 'permission', 'countin', 'recording', 'processing'].includes(phase);
 const tapTempo = new TapTempo();
-const engineNames = { 'basic-pitch': 'Spotify Basic Pitch', magenta: 'Magenta Onsets and Frames' };
 const engineIds = mode => mode === 'both' ? ['basic-pitch', 'magenta'] : [mode];
 let selection = 0;
 let bpm = 120;

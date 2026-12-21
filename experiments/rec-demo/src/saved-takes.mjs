@@ -1,33 +1,38 @@
-import { InferenceWorker } from './runtime.mjs';
+import { engineNames, InferenceWorker } from './runtime.mjs';
 import { engineInput, MODEL_SAMPLE_RATE, resamplePerformance } from './transcription.mjs';
 import { normalizeNoteEvents } from './events.mjs';
 import { sha256Hex } from './sha256.mjs';
 import { midiTempo } from './performance-midi.mjs';
 import { readCaptureWav } from './capture-wav.mjs';
 
-export const engineNames = { 'basic-pitch': 'Basic Pitch', magenta: 'Magenta Onsets and Frames' };
+export const comparisonFormat = 'piano-performance-comparison-v1';
 
 export function savedReportTakes(report, filename) {
-  if (!Array.isArray(report?.takes) || !report.takes.length) throw new Error('Choose a recording-demo diagnostic JSON with at least one take.');
-  return report.takes.map((take, index) => {
+  const comparison = report?.format === comparisonFormat;
+  const takes = comparison ? [report] : report?.takes;
+  if (!Array.isArray(takes) || !takes.length) throw new Error('Choose a recording-demo diagnostic JSON with at least one take.');
+  return takes.map((take, index) => {
     const takeId = take.takeId || `${filename}-take-${take.number ?? index + 1}`;
     const engineResults = {};
     for (const engine of Object.keys(engineNames)) {
       const entry = take.engineResults?.[engine];
       // Pre-comparison demo reports carried Basic Pitch directly on the take.
       const source = entry ?? (!take.engineResults && engine === 'basic-pitch' ? take : undefined);
-      if (!source || source.status !== 'complete') {
-        engineResults[engine] = { status: 'unavailable', reason: source?.error || source?.status || 'No saved result' };
-        continue;
-      }
-      const transcription = source.transcription;
+      const transcription = source?.transcription;
       if (transcription?.timeOrigin !== 'count-in-end' || transcription.timeUnit !== 'seconds' || !Array.isArray(transcription.notes)) {
-        engineResults[engine] = { status: 'unavailable', reason: 'Missing timed performance events' };
+        const reason = source?.reason || source?.error || (source?.status === 'complete' ? 'Missing timed performance events' : source?.status);
+        engineResults[engine] = { status: 'unavailable', reason: reason || 'No saved result' };
         continue;
       }
-      engineResults[engine] = { status: 'complete', transcription, thresholds: source.result?.thresholds, modelInput: source.modelInput };
+      // Recording can fail downstream during notation or display after the
+      // complete performance is already saved. MIDI only needs those events.
+      engineResults[engine] = { status: 'complete', transcription,
+        thresholds: source.result?.thresholds ?? source.thresholds, modelInput: source.modelInput,
+        recordingError: source.error ?? source.recordingError };
     }
-    return { takeId, buildId: report.build?.buildId, versions: report.build?.versions, input: take.input, engineResults };
+    return { takeId, buildId: comparison ? report.buildId : report.build?.buildId,
+      versions: comparison ? report.versions : report.build?.versions, originalFile: comparison ? report.originalFile : undefined,
+      input: take.input, engineResults };
   });
 }
 

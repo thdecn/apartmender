@@ -1,3 +1,5 @@
+export const engineNames = { 'basic-pitch': 'Spotify Basic Pitch', magenta: 'Magenta Onsets and Frames' };
+
 let verovioPromise;
 // Keep a strong reference while Basic Pitch runs; a destroyed probe toolkit
 // alone must not let the WASM module be collected before the coexistence check.

@@ -6,7 +6,7 @@ import { captureWav, readCaptureWav } from '../src/capture-wav.mjs';
 
 const timing = { tempoBPM: 90.5, meter: { beats: 3, beatType: 4 }, durationSeconds: 2 };
 function decode(notes, engine) {
-  const file = parseMidi(performanceMidi(timing, notes, engine));
+  const file = parseMidi(performanceMidi({ ...timing, notes }, engine));
   assert.equal(file.header.ticksPerBeat, ticksPerBeat);
   let tick = 0;
   return file.tracks[0].map(event => ({ ...event, tick: tick += event.deltaTime }));
@@ -33,7 +33,7 @@ test('zero notes retains the entire silent take; invalid timing yields no MIDI',
   const track = decode([], 'magenta');
   assert.equal(track.length, 3);
   assert.equal(track.at(-1).tick, Math.round(2e6 * ticksPerBeat / track[0].microsecondsPerBeat));
-  assert.throws(() => performanceMidi({ ...timing, tempoBPM: 0 }, [], 'magenta'));
+  assert.throws(() => performanceMidi({ ...timing, tempoBPM: 0, notes: [] }, 'magenta'));
   assert.throws(() => decode([{ pitchMidi: 60, onsetSeconds: 1, offsetSeconds: 3 }], 'basic-pitch'));
 });
 

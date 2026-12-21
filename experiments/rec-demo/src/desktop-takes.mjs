@@ -1,4 +1,5 @@
-import { engineNames, savedReportTakes, transcribeWav } from './saved-takes.mjs';
+import { engineNames } from './runtime.mjs';
+import { comparisonFormat, savedReportTakes, transcribeWav } from './saved-takes.mjs';
 import { performanceMidi, ticksPerBeat } from './performance-midi.mjs';
 import { downloadFile } from './download-file.mjs';
 import { sha256Hex } from './sha256.mjs';
@@ -36,7 +37,7 @@ function showTake(take, sourceFile) {
     }
     try {
       const t = entry.transcription;
-      const midi = performanceMidi(t, t.notes, engine);
+      const midi = performanceMidi(t, engine);
       row.textContent = `${label}: ${t.notes.length} notes · ${t.tempoBPM} BPM · ${t.meter.beats}/4 `;
       downloadButton(row, `Download ${label} MIDI`, `${stem}-${engine}.mid`, midi, 'audio/midi');
     } catch (error) {
@@ -44,7 +45,7 @@ function showTake(take, sourceFile) {
       row.textContent = `${label}: ${error.message}`;
     }
   }
-  const details = { ...take, sourceFile, ticksPerBeat };
+  const details = { format: comparisonFormat, ...take, originalFile: take.originalFile ?? sourceFile, sourceFile, ticksPerBeat };
   downloadButton(section, 'Download comparison details', `${stem}-comparison.json`, JSON.stringify(details, null, 2), 'application/json');
   outputs.append(section);
 }
