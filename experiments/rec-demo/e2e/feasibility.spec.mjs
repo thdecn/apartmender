@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { moduleURL } from './release.mjs';
+import { downloadTake } from './take-downloads.mjs';
 import { syntheticMicrophone } from './synthetic-microphone.mjs';
 
 // These checks use a generated Web Audio stream, not a real microphone or piano.
@@ -14,8 +15,8 @@ test('two takes use real browser audio, local inference and Verovio; no outbound
   await page.goto('/apartmender/rec-demo/');
   await page.evaluate(async audioURL => {
     const { AudioCapture } = await import(audioURL), stop = AudioCapture.prototype.stop;
-    AudioCapture.prototype.stop = async function () {
-      const audio = await stop.call(this);
+    AudioCapture.prototype.stop = async function (...args) {
+      const audio = await stop.call(this, ...args);
       window.canonicalPCM = audio.pcm; window.capturedAudio = audio;
       return audio;
     };
@@ -56,7 +57,9 @@ test('two takes use real browser audio, local inference and Verovio; no outbound
   await download.saveAs(reportPath);
   const report = JSON.parse(await readFile(reportPath, 'utf8'));
   expect(report.takes).toHaveLength(2);
-  for (const take of report.takes) {
+  expect(new Set(report.takes.map(take => take.takeId)).size).toBe(2);
+  for (const [index, take] of report.takes.entries()) {
+    expect(await downloadTake(page, testInfo, index)).toEqual(take);
     expect(take.status).toBe('complete');
     expect(take.verovio.version).toMatch(/^6\.3\.0/);
     expect(take.verovio.reused).toBe(take.number === 2);

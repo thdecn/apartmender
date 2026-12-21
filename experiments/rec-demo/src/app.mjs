@@ -1,5 +1,6 @@
 import { sha256Hex } from './sha256.mjs';
 import { downloadFile } from './download-file.mjs';
+import { captureWav } from './capture-wav.mjs';
 import { AudioCapture } from './audio.mjs';
 import { InferenceWorker, initializeVerovio } from './runtime.mjs';
 import { TapTempo } from './timing.mjs';
@@ -222,9 +223,15 @@ $('stop').addEventListener('click', async () => {
   const current = generation, started = performance.now(), activeCapture = capture;
   showState('processing', 'Stopping capture and preparing performance audio locally…');
   try {
-    const audio = await activeCapture.stop();
+    const audio = await activeCapture.stop((samples, metadata) => {
+      if (current !== generation) return;
+      take.status = 'processing';
+      take.audio = metadata;
+      take.takeId = `piano-take-${take.number}-${crypto.randomUUID()}`;
+      addTakeDownloads(take, captureWav(samples, metadata.captureSampleRate));
+    });
     if (current !== generation) return;
-    capture = undefined; take.audio = audio.metadata; take.status = 'processing';
+    capture = undefined;
     const sha256 = await sha256Hex(audio.pcm);
     if (current !== generation) return;
     take.input = { sha256,
@@ -303,14 +310,38 @@ $('score-download').addEventListener('click', () => {
   if (state === 'complete' && score) downloadFile(`piano-${take.selectedEngine}-straight.musicxml`, score.musicXML, 'application/vnd.recordare.musicxml+xml');
 });
 
-$('download').addEventListener('click', () => {
-  report.device = { model: $('device').value.trim(), osAndSafari: $('browser').value.trim(),
+function downloadDiagnostics(filename, capturedTake) {
+  const device = { model: $('device').value.trim(), osAndSafari: $('browser').value.trim(),
     observations: $('observations').value.trim() };
-  report.pageResources = performance.getEntriesByType('resource').map(entry => ({
+  const pageResources = performance.getEntriesByType('resource').map(entry => ({
     name: entry.name, initiatorType: entry.initiatorType, durationMs: entry.duration,
     transferBytes: entry.transferSize, decodedBytes: entry.decodedBodySize,
   }));
-  downloadFile(`piano-feasibility-${new Date().toISOString().replaceAll(':', '-')}.json`, JSON.stringify(report, null, 2), 'application/json');
+  const diagnostics = { ...report, device, pageResources };
+  if (capturedTake) {
+    diagnostics.takeId = capturedTake.takeId;
+    diagnostics.takes = [capturedTake];
+  }
+  downloadFile(filename, JSON.stringify(diagnostics, null, 2), 'application/json');
+}
+
+function addTakeDownloads(capturedTake, wav) {
+  const row = document.createElement('li');
+  const label = document.createElement('span');
+  label.textContent = `Take ${capturedTake.number} `;
+  const wavButton = document.createElement('button');
+  wavButton.textContent = 'Download WAV';
+  wavButton.onclick = () => downloadFile(`${capturedTake.takeId}.wav`, wav, 'audio/wav');
+  const jsonButton = document.createElement('button');
+  jsonButton.textContent = 'Download JSON';
+  jsonButton.onclick = () => downloadDiagnostics(`${capturedTake.takeId}.json`, capturedTake);
+  row.append(label, wavButton, ' ', jsonButton);
+  $('captured-takes').append(row);
+  $('take-downloads').hidden = false;
+}
+
+$('download').addEventListener('click', () => {
+  downloadDiagnostics(`piano-feasibility-${new Date().toISOString().replaceAll(':', '-')}.json`);
 });
 
 if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {

@@ -139,6 +139,20 @@ gaps/overlaps in the performance interval visibly after Stop, including gaps
 inside a final packet with a delayed Stop. Startup gaps before score zero are
 outside the retained performance and do not invalidate it.
 
+## Download a microphone take
+
+After Stop, **Captured takes** offers a WAV and JSON for each completed capture
+until you leave the page. Both filenames share the take ID. Sample zero of the
+mono 32-bit floating-point WAV is the count-in endpoint. The WAV keeps the
+capture clock rate, performance silence and original level before model
+resampling. Play the downloaded WAV in a desktop audio player.
+
+Download the paired JSON after transcription settles for the final outcome.
+Its `takes` array contains that take’s full report, including timing, the
+capture sample rate and each engine’s original result or error. Failed
+inference leaves both downloads available. **Download diagnostic report**
+under device observations continues to export all takes together.
+
 ## Note-event handoff
 
 `transcription.mjs` exports `createTranscription(notes, audioMetadata)`. The

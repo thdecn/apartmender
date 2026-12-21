@@ -35,6 +35,7 @@ test('Magenta checkpoint runs locally in a disposable CPU worker under the page 
 });
 
 import { readFile } from 'node:fs/promises';
+import { downloadTake } from './take-downloads.mjs';
 import { syntheticMicrophone } from './synthetic-microphone.mjs';
 
 async function recordTake(page, mode = 'both') {
@@ -85,6 +86,7 @@ test('one captured take compares both real engines with independently selectable
   expect(scoreDownload.suggestedFilename()).toBe('piano-magenta-straight.musicxml');
   const magentaXML = testInfo.outputPath('magenta.musicxml'); await scoreDownload.saveAs(magentaXML);
   const report = await reportDownload(page, testInfo, 'comparison-report.json'), take = report.takes[0];
+  expect(await downloadTake(page, testInfo, 0)).toEqual(take);
   expect(report.schemaVersion).toBe(3);
   expect(await page.evaluate(() => window.captureRequests)).toBe(1);
   expect(take.engineMode).toBe('both');
@@ -136,6 +138,7 @@ test('a Magenta download failure preserves the Basic Pitch result and a repeat t
   await expect(page.locator('#engine-outcomes')).toContainText('Magenta Onsets and Frames: failed');
   await expect(page.locator('#score-viewer img')).toBeVisible();
   const report = await reportDownload(page, testInfo, 'partial-report.json');
+  expect(await downloadTake(page, testInfo, 0)).toEqual(report.takes[0]);
   expect(report.takes[0].engineResults['basic-pitch'].status).toBe('complete');
   expect(report.takes[0].engineResults.magenta.status).toBe('error');
   await page.unroute('**/magenta-onsets-frames-uni-q2/weights_manifest.json');
@@ -262,4 +265,20 @@ test('single-engine empty and failed displays give actionable completion guidanc
   await expect(page.locator('#status')).toContainText('selected score could not be displayed');
   await expect(page.locator('#status')).toContainText('Download its MusicXML or prepare');
   await expect(page.locator('#status')).not.toContainText('another engine');
+});
+
+test('a stopped performance remains downloadable when all inference fails', async ({ page }, testInfo) => {
+  await syntheticMicrophone(page);
+  await page.addInitScript(() => {
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message, ...args) {
+      if (message.type === 'infer') throw new Error('inference failed after capture');
+      return post.call(this, message, ...args);
+    };
+  });
+  await recordTake(page, 'basic-pitch');
+  await expect(page.locator('body')).toHaveAttribute('data-state', 'error');
+  const take = await downloadTake(page, testInfo, 0);
+  expect(take.status).toBe('error');
+  expect(take.engineResults['basic-pitch'].error).toContain('inference failed after capture');
 });
