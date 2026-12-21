@@ -99,6 +99,10 @@ test('two takes use real browser audio, local inference and Verovio; no outbound
   expect(errors).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('result-390px.png'), fullPage: true });
+  // Back/forward cache keeps this document alive after pagehide.
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+  await expect(page.locator('#take-downloads')).toBeHidden();
+  await expect(page.locator('#captured-takes li')).toHaveCount(0);
   await testInfo.attach('request-audit', { body: JSON.stringify(requests, null, 2), contentType: 'application/json' });
 });
 

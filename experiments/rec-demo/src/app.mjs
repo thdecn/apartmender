@@ -298,6 +298,8 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 window.addEventListener('pagehide', () => {
+  $('captured-takes').replaceChildren();
+  $('take-downloads').hidden = true;
   if (isActiveTake(state)) fail('The page was left. Prepare a new take when you return.', 'cancelled');
   else {
     scoreViewer.clear(); $('score-output').hidden = true;
