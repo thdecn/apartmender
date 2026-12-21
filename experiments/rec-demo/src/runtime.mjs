@@ -1,3 +1,9 @@
+export const engineNames = { 'basic-pitch': 'Spotify Basic Pitch', magenta: 'Magenta Onsets and Frames' };
+// In comparison mode the recorder and desktop run Basic Pitch first.
+export function engineIds(mode) {
+  return mode === 'both' ? Object.keys(engineNames) : [mode];
+}
+
 let verovioPromise;
 // Keep a strong reference while Basic Pitch runs; a destroyed probe toolkit
 // alone must not let the WASM module be collected before the coexistence check.

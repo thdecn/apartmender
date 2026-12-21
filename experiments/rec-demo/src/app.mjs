@@ -2,12 +2,11 @@ import { sha256Hex } from './sha256.mjs';
 import { downloadFile } from './download-file.mjs';
 import { captureWav } from './capture-wav.mjs';
 import { AudioCapture } from './audio.mjs';
-import { InferenceWorker, initializeVerovio } from './runtime.mjs';
+import { engineIds, engineNames, InferenceWorker, initializeVerovio } from './runtime.mjs';
 import { TapTempo } from './timing.mjs';
-import { createTranscription, resamplePerformance, MODEL_SAMPLE_RATE } from './transcription.mjs';
+import { createTranscription, engineInput, MODEL_SAMPLE_RATE } from './transcription.mjs';
 import { buildStraightScore } from './score.mjs';
 import { createScoreViewer } from './score-viewer.mjs';
-import { MAGENTA_AUDIO } from './magenta-input.mjs';
 
 const $ = id => document.getElementById(id);
 const scoreViewer = createScoreViewer($('score-viewer'));
@@ -22,8 +21,6 @@ const report = {
 let state = 'idle', generation = 0, worker, capture, take;
 const isActiveTake = phase => ['preparing', 'ready', 'permission', 'countin', 'recording', 'processing'].includes(phase);
 const tapTempo = new TapTempo();
-const engineNames = { 'basic-pitch': 'Spotify Basic Pitch', magenta: 'Magenta Onsets and Frames' };
-const engineIds = mode => mode === 'both' ? ['basic-pitch', 'magenta'] : [mode];
 let selection = 0;
 let bpm = 120;
 let manifestPromise;
@@ -251,9 +248,7 @@ $('stop').addEventListener('click', async () => {
           entry.model = await activeWorker.initialize();
         } else entry.model = take.model;
         if (current !== generation) return;
-        const modelSampleRate = id === 'magenta' ? MAGENTA_AUDIO.sampleRate : MODEL_SAMPLE_RATE;
-        const pcm = id === 'magenta' ? await resamplePerformance(audio.pcm, MODEL_SAMPLE_RATE, modelSampleRate)
-          : engines.length > 1 ? audio.pcm.slice() : audio.pcm;
+        const { sampleRate: modelSampleRate, pcm } = await engineInput(id, audio.pcm, engines.length > 1);
         if (current !== generation) return;
         if (id === engines.at(-1)) audio.pcm = null; // No later pass needs the canonical buffer.
         entry.modelInput = { sampleRate: modelSampleRate, samples: pcm.length };

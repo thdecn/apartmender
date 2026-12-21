@@ -74,7 +74,7 @@ try {
       }));
     } }] });
   Object.assign(result.metafile.inputs, magentaResult.metafile.inputs);
-  const midiResult = await build({ absWorkingDir: root, entryPoints: ['src/midi-import.mjs', 'src/generated-measures.mjs'],
+  const midiResult = await build({ absWorkingDir: root, entryPoints: ['src/midi-import.mjs', 'src/generated-measures.mjs', 'src/performance-midi.mjs'],
     outdir: out, outExtension: { '.js': '.mjs' }, bundle: true, format: 'esm', platform: 'browser',
     target: ['safari16', 'chrome110'], metafile: true, legalComments: 'external' });
   Object.assign(result.metafile.inputs, midiResult.metafile.inputs);
@@ -163,6 +163,7 @@ try {
   const release = path.join(publicRoot, basePath);
   const html = await readFile(path.join(out, 'index.html'), 'utf8');
   await writeFile(path.join(publicRoot, 'index.html'), html.replaceAll('./app.mjs', `./${basePath}app.mjs`)
+    .replaceAll('./desktop-takes.html', `./${basePath}desktop-takes.html`)
     .replaceAll('./midi-lab.html', `./${basePath}midi-lab.html`)
     .replaceAll('./style.css', `./${basePath}style.css`).replaceAll('./notices/', `./${basePath}notices/`)
     .replaceAll('./asset-manifest.json', `./${basePath}asset-manifest.json`));

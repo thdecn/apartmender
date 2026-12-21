@@ -1,3 +1,4 @@
+import { MAGENTA_AUDIO } from './magenta-input.mjs';
 import { normalizeNoteEvents } from './events.mjs';
 
 export const MODEL_SAMPLE_RATE = 22050;
@@ -16,6 +17,14 @@ export async function resamplePerformance(samples, sampleRate, targetRate = MODE
   source.connect(offline.destination);
   source.start();
   return (await offline.startRendering()).getChannelData(0).slice();
+}
+
+// Both the microphone path and desktop replay start with the same 22,050 Hz
+// buffer. A transferred Basic Pitch input needs a copy if another engine follows.
+export async function engineInput(id, canonical, preserveCanonical) {
+  if (id === 'magenta') return { sampleRate: MAGENTA_AUDIO.sampleRate,
+    pcm: await resamplePerformance(canonical, MODEL_SAMPLE_RATE, MAGENTA_AUDIO.sampleRate) };
+  return { sampleRate: MODEL_SAMPLE_RATE, pcm: preserveCanonical ? canonical.slice() : canonical };
 }
 
 // Engine-neutral handoff for the subsequent score builder. Engine diagnostics

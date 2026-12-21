@@ -30,8 +30,12 @@ async function handler(request, response) {
     file = await realpath(file);
     if (!file.startsWith(root + path.sep)) throw new Error('outside root');
     const bytes = await readFile(file);
+    // Chromium can stall on the eight parallel Magenta weight responses under
+    // HTTP/1.1 no-store. Allow just those static bytes to enter the browser cache.
+    const cacheControl = /\/vendor\/magenta-onsets-frames-uni-q2\/group1-shard\d+of\d+$/.test(pathname)
+      ? 'public, max-age=600' : 'no-store';
     response.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream',
-      'Content-Length': bytes.length, 'Cache-Control': process.env.PIANO_CACHE_CONTROL || 'no-store', 'X-Content-Type-Options': 'nosniff',
+      'Content-Length': bytes.length, 'Cache-Control': process.env.PIANO_CACHE_CONTROL || cacheControl, 'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer', 'Permissions-Policy': 'microphone=(self)' });
     response.end(request.method === 'HEAD' ? undefined : bytes);
   } catch { response.writeHead(404); response.end('Not found'); }
