@@ -28,3 +28,32 @@ export function captureWav(samples, sampleRate) {
   for (let i = 0; i < samples.length; i++) view.setFloat32(headerBytes + i * 4, samples[i], true);
   return new Blob([bytes], { type: 'audio/wav' });
 }
+
+// Read the demo's mono IEEE Float32 WAV without decoder gain changes or resampling.
+export function readCaptureWav(bytes) {
+  const view = new DataView(bytes);
+  const tag = offset => String.fromCharCode(...new Uint8Array(bytes, offset, 4));
+  if (bytes.byteLength < 12 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE' || view.getUint32(4, true) !== bytes.byteLength - 8) {
+    throw new Error('Choose an original recording-demo WAV.');
+  }
+  let sampleRate, samples;
+  for (let offset = 12; offset + 8 <= bytes.byteLength;) {
+    const name = tag(offset), length = view.getUint32(offset + 4, true), start = offset + 8;
+    if (start + length > bytes.byteLength) throw new Error('Incomplete WAV chunk.');
+    if (name === 'fmt ') {
+      if (length < 16 || view.getUint16(start, true) !== 3 || view.getUint16(start + 2, true) !== 1
+        || view.getUint16(start + 12, true) !== 4 || view.getUint16(start + 14, true) !== 32) {
+        throw new Error('Choose a mono Float32 WAV from the recording demo.');
+      }
+      sampleRate = view.getUint32(start + 4, true);
+    }
+    if (name === 'data') {
+      if (length % 4) throw new Error('Incomplete Float32 WAV data.');
+      samples = new Float32Array(length / 4);
+      for (let i = 0; i < samples.length; i++) samples[i] = view.getFloat32(start + i * 4, true);
+    }
+    offset = start + length + (length % 2);
+  }
+  if (!sampleRate || !samples?.length || !samples.every(Number.isFinite)) throw new Error('Missing or invalid WAV samples.');
+  return { samples, sampleRate };
+}

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>Compare saved takes · Piano recording demo</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./desktop-takes.mjs"></script>
+</head>
+<body>
+  <main>
+    <a href="../../">Back to recording demo</a>
+    <h1>Compare saved takes</h1>
+    <p>Open an original recording-demo WAV to run both engines, or open a diagnostic JSON to export its saved performances. Your file stays on this device.</p>
+    <form class="controls" id="compare">
+      <label for="source">Saved WAV or diagnostic JSON</label>
+      <input id="source" type="file" accept=".wav,.json" required>
+      <fieldset id="timing" hidden disabled>
+        <legend>Recording tempo and meter</legend>
+        <p>Use the values from the original take. The WAV begins at the end of the count-in.</p>
+        <label for="tempo">Quarter-note BPM</label>
+        <input id="tempo" type="number" step="any" min="1" required>
+        <label for="beats">Time signature</label>
+        <select id="beats"><option>2/4</option><option>3/4</option><option selected>4/4</option></select>
+      </fieldset>
+      <button id="run" disabled>Compare take</button>
+    </form>
+    <p id="status" role="status"></p>
+    <div id="outputs"></div>
+  </main>
+</body>
+</html>

@@ -620,3 +620,11 @@ padded tails are filtered; simultaneous pitches, different lengths and repeated
 attacks are retained. Strength is an estimate, not calibrated velocity.
 Events now use time from the count-in endpoint, not quantized score beats.
 This interface is not the completed recording-to-notation demo.
+
+### Compare saved takes on desktop
+
+On the recording page choose **Compare saved takes**. Choose an original mono Float32 WAV, enter the recording's quarter-note BPM and meter, then select **Compare take**. The take ID comes from the original filename. Sample zero is the count-in endpoint. The same pinned workers, thresholds and note-event adapters used by the recorder run locally, first Basic Pitch at 22,050 Hz and then Magenta at 16,000 Hz from that same canonical input. Choosing a recording-demo diagnostic JSON instead uses each take's saved timing and results directly. An unavailable engine is identified individually. A successful zero-note result exports a silent MIDI track spanning the take.
+
+Download one Standard MIDI File per successful engine and **Download comparison details** to keep the events in seconds, original strength/velocity fields, thresholds, input identity, and model versions. MIDI uses 960 ticks per quarter and the nearest representable MIDI tempo. Each onset/release is rounded to the nearest tick; a shorter-than-one-tick note is held for at least one tick. Timings retain leading silence. For audition Basic Pitch strength is multiplied by 127; Magenta estimated velocity is used directly. Values are rounded and limited to 1–127; a missing value uses 80. The estimates describe different quantities.
+
+In GarageBand set the project to the recorded tempo and meter before importing. Place the original WAV and both MIDIs at bar 1 on separate tracks, choose the same piano patch for both MIDI tracks, disable quantization, and solo each against the original. Listen for missed, extra or mistimed notes.
