@@ -4,6 +4,7 @@ import { mockAdapter, studentId } from './teacher-fixture.js';
 
 const bach = 'bach-bwv-779-invention-no-8';
 const chopin = 'chopin-op28-no4-prelude';
+const arabesque = 'burgmuller-op-100-no-2-arabesque';
 const slot = (page, n) => page.getByRole('group', {name:'Slot ' + n, exact:true});
 const save = page => page.getByRole('button', {name:'Save practice slots'});
 const message = page => page.locator('#teacher-slots [role=status]');
@@ -44,11 +45,35 @@ test('overlapping hands retain written ranges, positions and weekly notes across
   expect(await page.evaluate(() => teacherTest.publications)).toEqual([]);
 });
 
+test('registered hand editions save separate passages and image-only pieces keep hands together', async ({page}) => {
+  const passages = [
+    {slug:chopin, hands:'right', firstBar:0, lastBar:0},
+    {slug:arabesque, hands:'left', firstBar:32, lastBar:33},
+  ];
+  for (const [index, passage] of passages.entries()) {
+    const row = slot(page,index + 1);
+    await row.getByLabel('Piece').selectOption(passage.slug);
+    await expect(row.getByLabel('Hands').locator('option')).toHaveCount(3);
+    await row.getByLabel('Hands').selectOption(passage.hands);
+    await row.getByLabel('Start bar').fill(String(passage.firstBar));
+    await row.getByLabel('End bar').fill(String(passage.lastBar));
+  }
+  const imageOnly = slot(page,3);
+  await imageOnly.getByLabel('Piece').selectOption('czerny-op-821-no-2');
+  await expect(imageOnly.getByLabel('Hands')).toHaveValue('together');
+  await expect(imageOnly.getByLabel('Hands')).toBeDisabled();
+  await save(page).click();
+  await expect(message(page)).toHaveText('Practice slots saved.');
+  expect(await page.evaluate(() => teacherTest.slotPlan.slots)).toMatchObject([
+    ...passages, {slug:'czerny-op-821-no-2', hands:'together', firstBar:null, lastBar:null},
+  ]);
+});
+
 test('pickup, inclusive ends, whole-piece defaults and failed saves', async ({page}) => {
   const row = slot(page,1);
   await row.getByLabel('Piece').selectOption(chopin);
   await expect(row).toContainText('Written bars 0–25');
-  await expect(row.getByLabel('Hands')).toBeDisabled();
+  await expect(row.getByLabel('Hands')).toHaveValue('together');
   for (const [first,last] of [['1',''],['3','2'],['0','26'],['-1','1']]) {
     await row.getByLabel('Start bar').fill(first); await row.getByLabel('End bar').fill(last);
     await save(page).click(); await expect(message(page)).toContainText('Slot 1');
