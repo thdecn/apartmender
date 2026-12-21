@@ -14,9 +14,13 @@ export function magentaNoteEvents(sequence, durationSeconds) {
       velocitySource: 'magenta-onsets-and-frames' }) })), durationSeconds);
 }
 
+export function isPianoPitch(pitch) {
+  return Number.isInteger(pitch) && pitch >= 21 && pitch <= 108;
+}
+
 export function normalizeNoteEvents(notes, durationSeconds) {
   if (!Array.isArray(notes) || !Number.isFinite(durationSeconds) || durationSeconds <= 0) throw new Error('Invalid note-event input.');
-  return notes.filter(note => note && Number.isInteger(note.pitchMidi) && note.pitchMidi >= 21 && note.pitchMidi <= 108
+  return notes.filter(note => note && isPianoPitch(note.pitchMidi)
     && Number.isFinite(note.onsetSeconds) && Number.isFinite(note.offsetSeconds)
     && note.offsetSeconds > note.onsetSeconds
     && (note.estimatedStrength === undefined || Number.isFinite(note.estimatedStrength))

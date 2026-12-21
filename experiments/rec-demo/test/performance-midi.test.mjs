@@ -37,6 +37,15 @@ test('zero notes retains the entire silent take; invalid timing yields no MIDI',
   assert.throws(() => decode([{ pitchMidi: 60, onsetSeconds: 1, offsetSeconds: 3 }], 'basic-pitch'));
 });
 
+test('imported note events must lie within the piano keyboard', () => {
+  for (const pitchMidi of [20, 109]) {
+    assert.throws(() => decode([{ pitchMidi, onsetSeconds: 0, offsetSeconds: 1 }], 'basic-pitch'), /pitch/);
+  }
+  for (const pitchMidi of [21, 108]) {
+    assert.equal(decode([{ pitchMidi, onsetSeconds: 0, offsetSeconds: 1 }], 'magenta')[2].noteNumber, pitchMidi);
+  }
+});
+
 test('original WAV decoding keeps sample zero and every float at the recorded rate', async () => {
   const samples = Float32Array.of(0, 0, 0.025, -1.02);
   const bytes = await captureWav(samples, 48000).arrayBuffer();

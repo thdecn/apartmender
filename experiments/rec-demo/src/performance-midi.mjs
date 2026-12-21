@@ -1,3 +1,4 @@
+import { isPianoPitch } from './events.mjs';
 import { writeMidi } from 'midi-file';
 
 export const ticksPerBeat = 960;
@@ -27,7 +28,7 @@ export function performanceMidi({ tempoBPM, meter, durationSeconds, notes }, eng
   const releases = new Map(), events = [];
   for (const note of [...notes].sort((a, b) => a.onsetSeconds - b.onsetSeconds)) {
     const { pitchMidi, onsetSeconds, offsetSeconds } = note;
-    if (!Number.isInteger(pitchMidi) || pitchMidi < 0 || pitchMidi > 127
+    if (!isPianoPitch(pitchMidi)
       || !Number.isFinite(onsetSeconds) || !Number.isFinite(offsetSeconds)
       || onsetSeconds < 0 || offsetSeconds <= onsetSeconds || offsetSeconds > durationSeconds + 1e-8) {
       throw new Error('Invalid pitch or note bounds in the saved performance.');
