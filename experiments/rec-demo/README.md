@@ -563,21 +563,13 @@ requested remote delivery. Optional `PIANO_PORT`, `PIANO_HOST`,
 
 ## Public deployment
 
-The existing public site uses HTTPS and still publishes `main:/docs` directly.
-Its already-published compatibility files remain tracked. New demo source
-changes do not become live merely by merging this source-only PR.
+The public site uses the owner-dispatched Pages workflow. The tracked
+`docs/rec-demo/` files supply its compatibility baseline. The independent
+recording-demo build workflow packages a seven-day preview artifact for PRs.
 
-`.github/workflows/recording-demo-build.yml` installs locked dependencies,
-runs Node tests and catalog validation, builds the full static site and uploads
-it as a seven-day Actions artifact. It runs for relevant PR/main changes and
-can be requested manually with **Run workflow**. The workflow has read-only
-repository permissions and does not deploy or change Pages settings.
-
-Publishing generated releases needs a separately approved Pages workflow
-cutover and a durable way to carry previously published cohorts into each
-deployment. The temporary CI artifact and local cache are build outputs, not
-that durable publication archive. Preserve existing URLs and verify cache
-compatibility during that cutover. No backend deployment or Sludge sync is needed.
+To publish from merged main, follow the [full recording-demo runbook](../../docs/pages-publication.md#publish-the-full-recording-demo).
+Select the full recording-demo option to promote the generated WAV/JSON controls
+and MIDI Lab together. The cumulative Pages archive preserves older demo URLs.
 
 After publication, choose Compare both, record once and switch View result.
 Judge extra/missing notes and durations on the same take. Try a repeat and

@@ -48,9 +48,7 @@ The owner controls the one-time Pages source switch and every deployment.
 
 The [Ear Training entries](docs/ear-training/entries.md) use the shared generated
 exercise flow. `npm run ear-training:build` prepares a complete static site under
-`tools/ear-training/.build/site/`, including the pinned piano runtime. Merge alone
-does not publish this generated runtime through the existing `main:/docs` Pages
-configuration; owner-controlled publication and integrated acceptance remain required.
+`tools/ear-training/.build/site/`, including the pinned piano runtime. The owner publishes the generated site from accepted main.
 
 The separate [recording demo frontend](experiments/rec-demo/README.md) is published
 at `/apartmender/rec-demo/`. It provides meter/tap-tempo setup, a timed count-in
@@ -58,8 +56,8 @@ and local note-event transcription. New demo releases are generated on demand
 with `npm run rec-demo:build` into ignored
 `experiments/rec-demo/.build/site/`, a complete static-site artifact.
 Existing `docs/rec-demo/` files remain the published compatibility baseline.
-The artifact-build workflow does not change the live Pages configuration;
-publishing generated releases requires a separately approved deployment cutover.
+To promote the complete recording demo, use the recording-demo option in the
+[manual publication runbook](docs/pages-publication.md#publish-the-full-recording-demo).
 Sludge retains the specification and Beads implementation tracking.
 
 ## Tests

@@ -103,7 +103,7 @@ def prepare(args):
                 rollback, restored = previous, previous_metadata
             else:
                 rollback, restored = download(args.rollback, Path(temp) / "rollback")
-        stage(args.source, args.output, previous, rollback)
+        stage(args.source, args.output, previous, rollback, args.recording_demo)
         seal(args.output, archive_root / args.tag, args.tag,
             restored["source_revision"] if restored else args.revision,
             kind=restored["kind"] if restored else "full", parent=parent,
@@ -132,6 +132,7 @@ def main():
     parser.add_argument("--rollback", default="")
     parser.add_argument("--tag", default="pages-site-0-0")
     parser.add_argument("--revision", default="")
+    parser.add_argument("--recording-demo", help="Promote the active cohort from this generated rec-demo directory")
     parser.add_argument("--source", default="tools/ear-training/.build/site")
     parser.add_argument("--output", default="tools/pages/.build/site")
     parser.add_argument("--archives", default="tools/pages/.build/archives")
