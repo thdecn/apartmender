@@ -46,6 +46,18 @@ test('imported note events must lie within the piano keyboard', () => {
   }
 });
 
+test('absent dynamics use audition velocity; malformed estimates are rejected before scaling', () => {
+  const note = { pitchMidi: 60, onsetSeconds: 0, offsetSeconds: 1 };
+  assert.equal(decode([note], 'basic-pitch')[2].velocity, 80);
+  for (const estimatedStrength of [null, '0.5']) {
+    assert.throws(() => decode([{ ...note, estimatedStrength }], 'basic-pitch'), /strength or velocity/);
+  }
+  for (const estimatedVelocity of [null, -1, 128]) {
+    assert.throws(() => decode([{ ...note, estimatedVelocity }], 'magenta'), /strength or velocity/);
+  }
+  assert.throws(() => performanceMidi({ ...timing, tempoBPM: '90.5', notes: [] }, 'basic-pitch'), /tempo/);
+});
+
 test('original WAV decoding keeps sample zero and every float at the recorded rate', async () => {
   const samples = Float32Array.of(0, 0, 0.025, -1.02);
   const bytes = await captureWav(samples, 48000).arrayBuffer();

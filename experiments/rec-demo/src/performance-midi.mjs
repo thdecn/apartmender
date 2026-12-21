@@ -1,4 +1,4 @@
-import { isPianoPitch } from './events.mjs';
+import { hasValidDynamics, isPianoPitch } from './events.mjs';
 import { writeMidi } from 'midi-file';
 
 export const ticksPerBeat = 960;
@@ -6,7 +6,7 @@ const melodicChannels = Array.from({ length: 16 }, (_, i) => i).filter(i => i !=
 
 export function midiTempo(tempoBPM) {
   const tempo = Math.round(60000000 / tempoBPM);
-  if (!Number.isInteger(tempo) || tempo < 1 || tempo > 0xffffff) {
+  if (!Number.isFinite(tempoBPM) || !Number.isInteger(tempo) || tempo < 1 || tempo > 0xffffff) {
     throw new Error('Enter a quarter-note tempo representable in a MIDI file.');
   }
   return tempo;
@@ -39,10 +39,10 @@ export function performanceMidi({ tempoBPM, meter, durationSeconds, notes }, eng
     const channel = melodicChannels.find(id => (channels.get(id) ?? 0) <= start);
     if (channel === undefined) throw new Error('Too many overlapping instances of the same piano key for MIDI.');
     channels.set(channel, end);
-    const strength = engine === 'magenta' ? note.estimatedVelocity :
-      note.estimatedStrength === undefined ? undefined : note.estimatedStrength * 127;
-    if (strength !== undefined && !Number.isFinite(strength)) throw new Error('Invalid note strength or velocity.');
-    const velocity = strength === undefined ? 80 : Math.min(127, Math.max(1, Math.round(strength)));
+    if (!hasValidDynamics(note)) throw new Error('Invalid note strength or velocity.');
+    const estimate = engine === 'magenta' ? note.estimatedVelocity : note.estimatedStrength;
+    const scaled = estimate === undefined ? 80 : estimate * (engine === 'magenta' ? 1 : 127);
+    const velocity = Math.min(127, Math.max(1, Math.round(scaled)));
     events.push({ tick: start, type: 'noteOn', channel, noteNumber: pitchMidi, velocity },
       { tick: end, type: 'noteOff', channel, noteNumber: pitchMidi, velocity: 0 });
   }

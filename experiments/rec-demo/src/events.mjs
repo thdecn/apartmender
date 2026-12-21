@@ -18,14 +18,18 @@ export function isPianoPitch(pitch) {
   return Number.isInteger(pitch) && pitch >= 21 && pitch <= 108;
 }
 
+export function hasValidDynamics({ estimatedStrength, estimatedVelocity }) {
+  return (estimatedStrength === undefined || Number.isFinite(estimatedStrength))
+    && (estimatedVelocity === undefined || (Number.isFinite(estimatedVelocity)
+      && estimatedVelocity >= 0 && estimatedVelocity <= 127));
+}
+
 export function normalizeNoteEvents(notes, durationSeconds) {
   if (!Array.isArray(notes) || !Number.isFinite(durationSeconds) || durationSeconds <= 0) throw new Error('Invalid note-event input.');
   return notes.filter(note => note && isPianoPitch(note.pitchMidi)
     && Number.isFinite(note.onsetSeconds) && Number.isFinite(note.offsetSeconds)
     && note.offsetSeconds > note.onsetSeconds
-    && (note.estimatedStrength === undefined || Number.isFinite(note.estimatedStrength))
-    && (note.estimatedVelocity === undefined || (Number.isFinite(note.estimatedVelocity)
-      && note.estimatedVelocity >= 0 && note.estimatedVelocity <= 127)))
+    && hasValidDynamics(note))
     .map(note => ({ pitchMidi: note.pitchMidi, onsetSeconds: Math.max(0, note.onsetSeconds),
       offsetSeconds: Math.min(durationSeconds, note.offsetSeconds),
       ...(note.estimatedStrength === undefined ? {} : { estimatedStrength: note.estimatedStrength,
