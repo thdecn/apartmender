@@ -69,7 +69,8 @@ zero and initial silence. No re-recording, first-attack realignment, content
 lookup or reference piece is used. Diagnostics record the canonical PCM SHA-256,
 length and origin for each engine, alongside its actual model input rate/length. The host uses the same named
 model/capture sample rates for resampling and these diagnostics.
-Raw PCM is neither persisted nor exported.
+The model input buffers are released after inference. Captured takes retain the
+original performance as a separate WAV for local download.
 
 The Magenta worker uses the library's `melSpectrogram`/`powerToDb` preprocessing
 (2048 FFT, 512 hop, 229 mel bins, 30-Hz minimum) and
@@ -476,8 +477,9 @@ This replaces the MP4/MediaRecorder prototype path, which lacked an exact
 encoder-to-audio-clock mapping. Report schema 2 introduced (and schema 3 retains) `performanceDurationSeconds`,
 `captureSampleRate`, `captureChannels`, `capturedPCMBytes` and `resampleMs`;
 the nested timing object is used by the note-to-score adapter.
-No raw PCM is exported in diagnostic JSON. PCM is kept only for the active
-take; there is no recording cap. Worklet startup/stop acknowledgement has a
+The JSON contains timing and results. Audio samples stay in the separately
+downloadable WAV for each take until the page is left. Model input buffers
+are needed only for the active take. Worklet startup/stop acknowledgement has a
 10-second failure timeout, separate from recording duration.
 
 AudioWorklet support is required and failures are explicit. Hardware and room

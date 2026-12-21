@@ -228,7 +228,7 @@ $('stop').addEventListener('click', async () => {
       take.status = 'processing';
       take.audio = metadata;
       take.takeId = `piano-take-${take.number}-${crypto.randomUUID()}`;
-      addTakeDownloads(take, captureWav(samples, metadata.captureSampleRate));
+      addTakeDownloads(take, samples);
     });
     if (current !== generation) return;
     capture = undefined;
@@ -325,13 +325,20 @@ function downloadDiagnostics(filename, capturedTake) {
   downloadFile(filename, JSON.stringify(diagnostics, null, 2), 'application/json');
 }
 
-function addTakeDownloads(capturedTake, wav) {
+function addTakeDownloads(capturedTake, samples) {
   const row = document.createElement('li');
   const label = document.createElement('span');
   label.textContent = `Take ${capturedTake.number} `;
   const wavButton = document.createElement('button');
   wavButton.textContent = 'Download WAV';
-  wavButton.onclick = () => downloadFile(`${capturedTake.takeId}.wav`, wav, 'audio/wav');
+  try {
+    const wav = captureWav(samples, capturedTake.audio.captureSampleRate);
+    wavButton.onclick = () => downloadFile(`${capturedTake.takeId}.wav`, wav, 'audio/wav');
+  } catch (error) {
+    capturedTake.wavExportError = error.message ?? String(error);
+    label.textContent += `— WAV unavailable: ${capturedTake.wavExportError} `;
+    wavButton.disabled = true;
+  }
   const jsonButton = document.createElement('button');
   jsonButton.textContent = 'Download JSON';
   jsonButton.onclick = () => downloadDiagnostics(`${capturedTake.takeId}.json`, capturedTake);

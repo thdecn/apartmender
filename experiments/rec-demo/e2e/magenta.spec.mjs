@@ -282,3 +282,23 @@ test('a stopped performance remains downloadable when all inference fails', asyn
   expect(take.status).toBe('error');
   expect(take.engineResults['basic-pitch'].error).toContain('inference failed after capture');
 });
+
+test('WAV encoding failure leaves inference and the original diagnostic report available', async ({ page }, testInfo) => {
+  await syntheticMicrophone(page);
+  await page.addInitScript(() => {
+    window.Blob = class extends Blob {
+      constructor(parts, options) {
+        if (options?.type === 'audio/wav') throw new RangeError('WAV allocation failed');
+        super(parts, options);
+      }
+    };
+  });
+  await recordTake(page, 'basic-pitch');
+  await expect(page.locator('body')).toHaveAttribute('data-state', 'complete');
+  await expect(page.locator('#captured-takes')).toContainText('WAV unavailable: WAV allocation failed');
+  await expect(page.getByRole('button', { name: 'Download WAV' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Download JSON' })).toBeEnabled();
+  const report = await reportDownload(page, testInfo, 'wav-error.json');
+  expect(report.takes[0].wavExportError).toBe('WAV allocation failed');
+  expect(report.takes[0].engineResults['basic-pitch'].status).toBe('complete');
+});
