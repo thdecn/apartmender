@@ -100,7 +100,21 @@ test('two takes use real browser audio, local inference and Verovio; no outbound
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('result-390px.png'), fullPage: true });
   // Back/forward cache keeps this document alive after pagehide.
-  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+  const revokedOnDeparture = await page.evaluate(() => {
+    const create = URL.createObjectURL.bind(URL), revoke = URL.revokeObjectURL.bind(URL);
+    let wavURL;
+    const revoked = [];
+    URL.createObjectURL = blob => {
+      const url = create(blob);
+      if (blob.type === 'audio/wav') wavURL = url;
+      return url;
+    };
+    URL.revokeObjectURL = url => { revoked.push(url); revoke(url); };
+    document.querySelector('#captured-takes button').click();
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    return Boolean(wavURL && revoked.includes(wavURL));
+  });
+  expect(revokedOnDeparture).toBe(true);
   await expect(page.locator('#take-downloads')).toBeHidden();
   await expect(page.locator('#captured-takes li')).toHaveCount(0);
   await testInfo.attach('request-audit', { body: JSON.stringify(requests, null, 2), contentType: 'application/json' });
