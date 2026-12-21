@@ -151,7 +151,8 @@ resampling. Play the downloaded WAV in a desktop audio player.
 Download the paired JSON after transcription settles for the final outcome.
 Its `takes` array contains that take’s full report, including timing, the
 capture sample rate and each engine’s original result or error. Failed
-inference leaves both downloads available. **Download diagnostic report**
+inference leaves both downloads available. If WAV encoding fails, the take
+shows the error and keeps transcription and JSON available. **Download diagnostic report**
 under device observations continues to export all takes together.
 
 ## Note-event handoff

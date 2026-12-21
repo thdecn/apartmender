@@ -40,7 +40,7 @@ test('two takes use real browser audio, local inference and Verovio; no outbound
     await expect(page.locator('#notes tr').first()).toBeVisible();
     await expect(page.locator('#score-output')).toBeVisible();
     await expect(page.locator('#score-viewer img')).toBeVisible();
-    expect(await page.evaluate(() => window.testAudioContexts.every(context => context.state === 'closed'))).toBe(true);
+    await expect.poll(() => page.evaluate(() => window.testAudioContexts.every(context => context.state === 'closed'))).toBe(true);
   }
   const scoreDownloadEvent = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download straight-rhythm MusicXML' }).click();

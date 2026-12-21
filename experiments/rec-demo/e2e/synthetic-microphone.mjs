@@ -1,6 +1,18 @@
 export async function syntheticMicrophone(page) {
   await page.addInitScript(() => {
     window.testAudioContexts = []; window.captureRequests = 0;
+    // A native stream can return a fresh JS wrapper for the same track.
+    // End the synthetic source by track ID when the recorder releases it.
+    const sources = new Map();
+    const stop = MediaStreamTrack.prototype.stop;
+    MediaStreamTrack.prototype.stop = function () {
+      stop.call(this);
+      const source = sources.get(this.id);
+      if (source) {
+        sources.delete(this.id);
+        void source.close();
+      }
+    };
     const getUserMedia = async () => {
       window.captureRequests++;
       const context = new AudioContext();
@@ -22,9 +34,7 @@ export async function syntheticMicrophone(page) {
           }
         }
       }
-      const track = destination.stream.getAudioTracks()[0];
-      const stop = track.stop.bind(track);
-      track.stop = () => { stop(); if (context.state !== 'closed') void context.close(); };
+      sources.set(destination.stream.getAudioTracks()[0].id, context);
       return destination.stream;
     };
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
