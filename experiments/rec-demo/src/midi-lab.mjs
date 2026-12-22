@@ -1,5 +1,5 @@
 import { reconstructExperiment, reopenBundle, serializeBundle } from './midi-bundle.mjs';
-import { compareNotation } from './score-comparison.mjs';
+import { compareNotation, findingSections } from './score-comparison.mjs';
 import { downloadFile } from './download-file.mjs';
 import { createScoreViewer } from './score-viewer.mjs';
 
@@ -69,9 +69,7 @@ function showComparison({ score, pair }) {
     panel.textContent = 'Automated comparison unavailable. ' + cause.message;
     return { generatedXML: score.musicXML, referenceXML: pair.referenceMusicXML };
   }
-  for (const [key, title] of [['pitch', 'Missing and extra pitches'], ['rhythm', 'Rhythm differences'],
-    ['decisions', 'Musical decisions for owner review'], ['spelling', 'Tie spelling · information'],
-    ['staff', 'Staff placement · information']]) {
+  for (const [key, title] of Object.entries(findingSections)) {
     const findings = comparison.rows[key];
     const section = document.createElement('details');
     section.open = key === 'decisions' && findings.length > 0;

@@ -1,5 +1,13 @@
 import { markedScore, near, readComparisonScore } from './comparison-musicxml.mjs';
 
+export const findingSections = Object.freeze({
+  pitch: 'Missing and extra pitches',
+  rhythm: 'Rhythm differences',
+  decisions: 'Musical decisions for owner review',
+  spelling: 'Tie spelling · information',
+  staff: 'Staff placement · information',
+});
+
 const roundQuarterBeats = n => Number(n.toFixed(5));
 const length = note => note.end - note.onset;
 
@@ -75,7 +83,7 @@ export function compareNotation(score, referenceXML, handoff) {
   const gridSize = toQuarterBeats(score.quantization.gridQuarterNotes);
   const reference = readComparisonScore(referenceXML, handoff.meter.beats);
   const generated = readComparisonScore(generatedXML, handoff.meter.beats);
-  const rows = { pitch: [], rhythm: [], decisions: [], spelling: [], staff: [] };
+  const rows = Object.fromEntries(Object.keys(findingSections).map(key => [key, []]));
   const marked = { reference: new Set(), generated: new Set() };
   const ref = byPitch(reference.notes), gen = byPitch(generated.notes);
   // The builder retains the source event ID through quantization. Match its
@@ -110,36 +118,39 @@ export function compareNotation(score, referenceXML, handoff) {
   }
 
   function compare(referenceNote, generatedNote) {
+    const addFinding = (category, text) => record(category, referenceNote, generatedNote, text);
     const raw = generatedNote.performance;
     const playedOnset = raw && raw.onsetSeconds * handoff.tempoBPM / 60;
     const playedLength = raw && (raw.offsetSeconds - raw.onsetSeconds) * handoff.tempoBPM / 60;
     const aligned = near(referenceNote.onset, generatedNote.onset);
     if (!aligned) {
-      record('rhythm', referenceNote, generatedNote, `Onset moved by ${roundQuarterBeats(generatedNote.onset - referenceNote.onset)} quarter beats (generated minus reference).`);
-      if (matchesMidiTime(playedOnset, (referenceNote.onset + generatedNote.onset) / 2, handoff.tempoBPM)) {
-        record('decisions', referenceNote, generatedNote, 'The performed attack lies halfway between the two written onsets, so I recommend retaining the reference onset pending your judgment.');
+      addFinding('rhythm', `Onset moved by ${roundQuarterBeats(generatedNote.onset - referenceNote.onset)} quarter beats (generated minus reference).`);
+      if (referenceNote.segments[0].chordGroup.rolled && raw && Math.abs(playedOnset - referenceNote.onset) < length(referenceNote)) {
+        addFinding('decisions', 'The staggered attack can express the marked rolled chord, so I recommend keeping the reference chord pending your judgment.');
+      } else if (matchesMidiTime(playedOnset, (referenceNote.onset + generatedNote.onset) / 2, handoff.tempoBPM)) {
+        addFinding('decisions', 'The performed attack lies halfway between the two written onsets, so I recommend retaining the reference onset pending your judgment.');
       }
     }
     if (!near(length(referenceNote), length(generatedNote))) {
-      record('rhythm', referenceNote, generatedNote, `Duration is ${roundQuarterBeats(length(generatedNote))} quarter beats versus the reference’s ${roundQuarterBeats(length(referenceNote))}.`);
+      addFinding('rhythm', `Duration is ${roundQuarterBeats(length(generatedNote))} quarter beats versus the reference’s ${roundQuarterBeats(length(referenceNote))}.`);
       const referenceLength = length(referenceNote);
       const midpoint = (referenceLength + length(generatedNote)) / 2;
       const shortened = raw && playedLength < referenceLength && !matchesMidiTime(playedLength, referenceLength, handoff.tempoBPM);
       if (matchesMidiTime(playedLength, midpoint, handoff.tempoBPM)) {
-        record('decisions', referenceNote, generatedNote, 'The performed duration lies halfway between the two written durations, so I recommend retaining the reference duration pending your judgment.');
+        addFinding('decisions', 'The performed duration lies halfway between the two written durations, so I recommend retaining the reference duration pending your judgment.');
       } else if (shortened && (referenceNote.detached ||
         !matchesMidiTime(playedLength, Math.round(playedLength / gridSize) * gridSize, handoff.tempoBPM))) {
-        record('decisions', referenceNote, generatedNote, 'The early release could indicate articulation or a shorter written note, so I recommend retaining the reference duration pending your judgment.');
+        addFinding('decisions', 'The early release could indicate articulation or a shorter written note, so I recommend retaining the reference duration pending your judgment.');
       }
     } else if (aligned && (referenceNote.segments.length !== generatedNote.segments.length ||
       referenceNote.segments.some((part, i) => !near(part.end, generatedNote.segments[i].end)))) {
-      record('spelling', referenceNote, generatedNote, 'Different tie spelling preserves the attack and release.');
+      addFinding('spelling', 'Different tie spelling preserves the attack and release.');
     }
     const staffRoute = n => n.segments.filter((s, i, all) => !i || s.staff !== all[i - 1].staff);
     const from = staffRoute(referenceNote), to = staffRoute(generatedNote);
     if (from.length !== to.length || from.some((s, i) => s.staff !== to[i].staff ||
       (i > 0 && !near(s.onset - referenceNote.onset, to[i].onset - generatedNote.onset)))) {
-      record('staff', referenceNote, generatedNote, `Reference staff ${from.map(s => s.staff).join(' → ')}, generated staff ${to.map(s => s.staff).join(' → ')}.`);
+      addFinding('staff', `Reference staff ${from.map(s => s.staff).join(' → ')}, generated staff ${to.map(s => s.staff).join(' → ')}.`);
     }
   }
 

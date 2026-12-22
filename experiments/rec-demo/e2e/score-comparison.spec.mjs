@@ -43,6 +43,23 @@ test('uninterrupted ties pass, staff observations stay informational, and a reat
   expect((await report(page, tied, twoAttacks)).rows.rhythm.join(' ')).toContain('Missing reattack');
 });
 
+test('a unique tie may continue in another voice', async ({ page }) => {
+  const tied = score(note('C', 4, '<voice>1</voice>' + tie('start')) + note('C', 4, '<voice>2</voice>' + tie('stop')));
+  const { rows } = await report(page, score(note('C', 8)), tied);
+  expect(rows.rhythm).toEqual([]);
+  expect(rows.pitch).toEqual([]);
+  expect(rows.spelling).toHaveLength(1);
+});
+
+test('one marked roll can explain the staggered attack of another chord member', async ({ page }) => {
+  const ref = score(note('C', 4, '<notations><arpeggiate/></notations>') + note('E', 4).replace('<note>', '<note><chord/>'));
+  const gen = score(note('C', 4) + '<backup><duration>3</duration></backup>' + note('E', 4));
+  const { rows } = await report(page, gen, ref, [{ midi: 60, onset: 0, duration: 1 }, { midi: 64, onset: 0.25, duration: 1 }]);
+  expect(rows.rhythm).toHaveLength(1);
+  expect(rows.decisions).toHaveLength(1);
+  expect(rows.decisions[0]).toContain('keeping the reference chord');
+});
+
 test('compare written beats across bars, voices and chords with separate missing and extra pitches', async ({ page }) => {
   const reference = score(rest(12) + note('C', 4, tie('start')), note('C', 4, tie('stop')) +
     note('E', 4) + note('G', 4).replace('<note>', '<note><chord/>'));
