@@ -6,7 +6,7 @@
     "fixtures:export": "node tools/export-notation-fixtures.mjs",
     "fixtures:inspect": "node tools/inspect-notation-fixtures.mjs",
     "fixtures:test:browser": "npm run build && playwright test e2e/notation-fixtures.spec.mjs",
-    "lab:verify": "npm run build && node --test test/notation-fixtures.test.mjs test/midi-import.test.mjs test/midi-score.test.mjs && npm run lab:recording-control && PLAYWRIGHT_HTML_OPEN=never playwright test e2e/notation-fixtures.spec.mjs e2e/midi-import.spec.mjs e2e/midi-score.spec.mjs e2e/midi-lab.spec.mjs --reporter=list,html",
+    "lab:verify": "npm run build && node --test test/notation-fixtures.test.mjs test/midi-import.test.mjs test/midi-score.test.mjs && npm run lab:recording-control && PLAYWRIGHT_HTML_OPEN=never playwright test e2e/notation-fixtures.spec.mjs e2e/midi-import.spec.mjs e2e/midi-score.spec.mjs e2e/midi-lab.spec.mjs e2e/score-comparison.spec.mjs --reporter=list,html",
     "build": "node tools/build.mjs",
     "serve": "npm run build && node tools/serve.mjs",
     "test": "node --test test/*.test.mjs",

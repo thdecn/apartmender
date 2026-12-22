@@ -13,7 +13,7 @@
   <main class="midi-lab">
     <a href="../../">Back to recording demo</a>
     <h1>MIDI laboratory</h1>
-    <p>Select the MIDI and uncompressed MusicXML exported from the same score. Both files stay on this device.</p>
+    <p>Select the MIDI and uncompressed MusicXML exported from the same score. Export the MIDI with each written bar played once, including each written ending. Both files stay on this device.</p>
     <section class="controls" aria-label="Score files">
       <label for="midi-file">MIDI performance</label>
       <input id="midi-file" type="file" accept=".mid,.midi">
@@ -26,13 +26,16 @@
     <p role="status" id="lab-status"></p>
     <p role="alert" id="lab-error"></p>
     <div id="lab-result" hidden>
-      <h2>Imported timing and events</h2>
+      <h2>Notation comparison</h2>
       <p id="source-names"></p>
       <button id="save-bundle" disabled>Save experiment bundle</button>
+      <div id="notation-findings"></div>
+      <details><summary>Imported timing and events</summary>
       <p id="timing"></p>
       <div class="table-scroll"><table aria-label="Reduced note events"><thead><tr>
         <th>MIDI pitch</th><th>Start (s)</th><th>End (s)</th><th>Velocity (source)</th><th>Strength (source)</th>
       </tr></thead><tbody id="events"></tbody></table></div>
+      </details>
       <div class="score-comparison">
         <section aria-labelledby="generated-heading">
           <h2 id="generated-heading">Generated score</h2>
