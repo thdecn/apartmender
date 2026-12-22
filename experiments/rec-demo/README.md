@@ -316,7 +316,7 @@ and structural equivalence, not owner readability acceptance.
 
 ## Comparing files in the MIDI laboratory
 
-The [starter regression report and owner review guide](evidence/midi-lab-verification.md) covers the original pairs, score comparison and bundle round-trip.
+The [starter regression report and owner review guide](evidence/midi-lab-verification.md) covers the original pairs, score comparison and bundle round-trip. The [ABRSM repertoire index](fixtures/abrsm/) lists the Grade 1–3 score pairs, listening references and the separate Grade 4 owner review.
 
 From the recording demo choose **Open MIDI laboratory**, select the two files
 from a starter pair under `fixtures/notation-lab/`, then choose **Compare scores**.
