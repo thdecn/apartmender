@@ -30,6 +30,7 @@ function reset() {
   referenceView.clear();
   result.hidden = true;
   element('events').replaceChildren();
+  element('notation-findings').replaceChildren();
   element('generated-xml').textContent = element('reference-xml').textContent = '';
   status.textContent = error.textContent = '';
   updateCompare();

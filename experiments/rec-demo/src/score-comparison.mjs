@@ -65,8 +65,8 @@ function pairAttacks(reference, generated, compare, unmatched) {
 
 export function compareNotation(score, referenceXML, handoff) {
   const generatedXML = score.musicXML;
-  const grid = score.quantization.gridQuarterNotes;
-  const gridSize = grid.numerator / grid.denominator;
+  const fraction = q => q.numerator / q.denominator;
+  const gridSize = fraction(score.quantization.gridQuarterNotes);
   const reference = readComparisonScore(referenceXML, handoff.meter.beats);
   const generated = readComparisonScore(generatedXML, handoff.meter.beats);
   const rows = { pitch: [], rhythm: [], decisions: [], spelling: [], staff: [] };
@@ -75,7 +75,6 @@ export function compareNotation(score, referenceXML, handoff) {
   // The builder retains the source event ID through quantization. Match its
   // written spans to the parsed attacks even when the raw onset was off-grid.
   const sourceEvents = new Map();
-  const fraction = q => q.numerator / q.denominator;
   const spanKey = (midi, onset, duration) => [midi, roundQuarterBeats(onset), roundQuarterBeats(duration)].join('/');
   for (const note of score.notes) {
     const key = spanKey(note.pitchMidi, fraction(note.onsetQuarters), fraction(note.durationQuarters));
@@ -115,8 +114,13 @@ export function compareNotation(score, referenceXML, handoff) {
       // articulation of a longer note. Exact nominal MIDI is clear evidence.
       const raw = generatedNote.performance;
       const playedLength = raw && (raw.offsetSeconds - raw.onsetSeconds) * handoff.tempoBPM / 60;
-      const shortened = playedLength != null && playedLength < length(referenceNote) - 1e-7;
-      if (shortened && (referenceNote.detached || !near(playedLength / gridSize, Math.round(playedLength / gridSize)))) {
+      // SMF tempo is whole microseconds per quarter. The importer accepts a
+      // one-microsecond difference from the reference tempo, which accumulates
+      // over the length of the note but is not evidence of articulation.
+      const matchesPlayedLength = nominal => Math.abs(playedLength - nominal) <=
+        1e-7 + nominal * handoff.tempoBPM / 60_000_000;
+      const shortened = raw && playedLength < length(referenceNote) && !matchesPlayedLength(length(referenceNote));
+      if (shortened && (referenceNote.detached || !matchesPlayedLength(Math.round(playedLength / gridSize) * gridSize))) {
         record('decisions', referenceNote, generatedNote, 'The early release could indicate articulation or a shorter written note, so I recommend retaining the reference duration pending your judgment.');
       }
     } else if (aligned && (referenceNote.segments.length !== generatedNote.segments.length ||

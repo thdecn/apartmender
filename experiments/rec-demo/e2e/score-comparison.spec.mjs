@@ -99,6 +99,22 @@ test('owner recommendations identify repeated notes within the same bar', async 
   expect(decisions[1]).toContain('Bar 1, beat 2 · C4');
 });
 
+test('integer MIDI tempo rounding keeps a clear grid-duration error out of owner review', async ({ page }) => {
+  const xml = referenceXML.replaceAll('60', '110');
+  const bytes = midiBytes([{ deltaTime: 0, meta: true, type: 'setTempo', microsecondsPerBeat: 545455 },
+    noteOn(0), noteOff(480), end(1440)]);
+  const rows = await page.evaluate(async ({ bundleURL, comparisonURL, bytes, xml }) => {
+    const { reconstructExperiment } = await import(bundleURL);
+    const { compareNotation } = await import(comparisonURL);
+    const { score, pair } = await reconstructExperiment(new File([Uint8Array.from(bytes)], 'one-quarter.mid'),
+      new File([xml], 'longer.musicxml'));
+    return compareNotation(score, pair.referenceMusicXML, pair.handoff).rows;
+  }, { bundleURL: moduleURL('midi-bundle.mjs'), comparisonURL: moduleURL('score-comparison.mjs'), bytes: [...bytes], xml });
+  expect(rows.rhythm).toHaveLength(1);
+  expect(rows.rhythm[0]).toContain('Duration is 1 quarter beats');
+  expect(rows.decisions).toEqual([]);
+});
+
 test('an articulated release produces one owner recommendation in the live comparison and on bundle reopen', async ({ page }) => {
   await page.getByRole('link', { name: 'Open MIDI laboratory' }).click();
   await page.evaluate(() => {
@@ -128,6 +144,8 @@ test('an articulated release produces one owner recommendation in the live compa
   await page.getByRole('button', { name: 'Save experiment bundle' }).click();
   await page.getByLabel('Or reopen an experiment bundle').setInputFiles(await (await downloaded).path());
   await page.getByRole('button', { name: 'Open bundle' }).click();
-  await expect(queue.locator('li')).toHaveCount(1);
   await expect(page.locator('#lab-status')).toContainText('Loaded the first page');
+  await expect(queue.locator('li')).toHaveCount(1);
+  await expect(queue.locator('li')).toBeVisible();
+  await expect(queue.locator('li')).toContainText('Bar 1, beat 1 · C4');
 });
