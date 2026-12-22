@@ -4,7 +4,8 @@ import { moduleURL } from './release.mjs';
 
 const note = (step, duration, marks = '') =>
   `<note><pitch><step>${step}</step><octave>4</octave></pitch><duration>${duration}</duration>${marks}</note>`;
-const bar = (music, n) => `<measure number="${n}"><attributes><divisions>4</divisions></attributes>${music}</measure>`;
+const fullBar = '<forward><duration>16</duration></forward><backup><duration>16</duration></backup>';
+const bar = (music, n) => `<measure number="${n}"><attributes><divisions>4</divisions></attributes>${fullBar}${music}</measure>`;
 const score = (...bars) => `<score-partwise><part id="P1">${bars.map((b, i) => bar(b, i + 1)).join('')}</part></score-partwise>`;
 const tie = type => `<tie type="${type}"/>`;
 const rest = d => `<note><rest/><duration>${d}</duration></note>`;
@@ -62,13 +63,17 @@ test('compare written beats across bars, voices and chords with separate missing
 
 test('a pickup boundary is a rhythm finding even with identical attacks and score length', async ({ page }) => {
   const opening = note('C', 4), downbeat = note('D', 4);
-  const reference = score(opening, downbeat + rest(8)).replaceAll('<measure number=', '<measure implicit="yes" number=');
+  const reference = score(opening, downbeat + rest(8)).replaceAll(fullBar, '');
   const generated = score(opening + downbeat + rest(8));
   const result = await report(page, generated, reference);
   expect(result.rows.pitch).toEqual([]);
   expect(result.rows.rhythm).toEqual(['Missing barline at quarter beat 1 from score zero (start of reference bar 2).']);
   expect(result.generatedXML).toContain('Compare bar 1');
   expect(result.referenceXML).toContain('Compare bar 2');
+  const paddedPickup = score(opening + rest(12), downbeat + rest(8));
+  const delayedDownbeat = await report(page, paddedPickup, reference);
+  expect(delayedDownbeat.rows.rhythm.some(row => row.includes('Onset moved by 3'))).toBe(true);
+  expect(delayedDownbeat.rows.rhythm.some(row => row.includes('Missing barline at quarter beat 1'))).toBe(true);
 });
 
 test('a late attack is a rhythm difference, including shifts greater than a beat', async ({ page }) => {
@@ -121,7 +126,8 @@ async function reconstructReport(page, xml, bytes) {
 }
 
 test('midpoint attacks and durations each retain their own recommendation', async ({ page }) => {
-  const quarter = referenceXML.replace('<duration>16</duration>', '<duration>4</duration>').replace('whole', 'quarter');
+  const quarter = referenceXML.replace('<duration>16</duration>', '<duration>4</duration>').replace('whole', 'quarter')
+    .replace('</measure>', rest(12) + '</measure>');
   const midpointAttack = await reconstructReport(page, quarter, midiBytes([noteOn(60), noteOff(480), end(1380)]));
   expect(midpointAttack.decisions).toHaveLength(1);
   expect(midpointAttack.decisions[0]).toContain('recommend retaining the reference onset');

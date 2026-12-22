@@ -71,7 +71,9 @@ export function readComparisonScore(xml, beatsPerBar) {
       if (open.length) ties.set(key, open);
       else ties.delete(key);
     }
-    const length = measure.getAttribute('implicit') === 'yes' && extent > 0 ? extent : Math.max(extent, beatsPerBar);
+    // The written contents place the next downbeat, including a numbered
+    // pickup without an implicit attribute. Only an empty measure needs meter.
+    const length = extent || beatsPerBar;
     bars.push({ start, end: start + length, label: measure.getAttribute('number') || String(bar + 1) });
     start += length;
   }

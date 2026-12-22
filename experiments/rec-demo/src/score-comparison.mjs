@@ -158,22 +158,22 @@ export function compareNotation(score, referenceXML, handoff) {
   }
   // Written downbeats matter even when all absolute attacks and the final
   // release agree (for example a pickup merged into the first full bar).
-  let r = 1, g = 1;
-  while (r < reference.bars.length || g < generated.bars.length) {
-    const referenceStart = reference.bars[r]?.start ?? Infinity;
-    const generatedStart = generated.bars[g]?.start ?? Infinity;
-    if (near(referenceStart, generatedStart)) { r++; g++; continue; }
+  let nextReferenceBar = 1, nextGeneratedBar = 1;
+  while (nextReferenceBar < reference.bars.length || nextGeneratedBar < generated.bars.length) {
+    const referenceStart = reference.bars[nextReferenceBar]?.start ?? Infinity;
+    const generatedStart = generated.bars[nextGeneratedBar]?.start ?? Infinity;
+    if (near(referenceStart, generatedStart)) { nextReferenceBar++; nextGeneratedBar++; continue; }
     const missing = referenceStart < generatedStart;
-    const index = missing ? r++ : g++;
+    const index = missing ? nextReferenceBar++ : nextGeneratedBar++;
     const bar = (missing ? reference : generated).bars[index];
     rows.rhythm.push(`${missing ? 'Missing' : 'Extra'} barline at quarter beat ${roundQuarterBeats(bar.start)} from score zero (start of ${missing ? 'reference' : 'generated'} bar ${bar.label}).`);
-    marked.reference.add(missing ? index : r - 1);
-    marked.generated.add(missing ? g - 1 : index);
+    marked.reference.add(missing ? index : nextReferenceBar - 1);
+    marked.generated.add(missing ? nextGeneratedBar - 1 : index);
   }
   if (!near(reference.bars.at(-1)?.end, generated.bars.at(-1)?.end)) {
-    const last = reference.bars.length - 1, other = generated.bars.length - 1;
-    rows.rhythm.push(`Score ends at quarter beat ${roundQuarterBeats(generated.bars[other].end)} (generated bar ${generated.bars[other].label}) versus ${roundQuarterBeats(reference.bars[last].end)} (reference bar ${reference.bars[last].label}).`);
-    marked.generated.add(other); marked.reference.add(last);
+    const lastReferenceBar = reference.bars.length - 1, lastGeneratedBar = generated.bars.length - 1;
+    rows.rhythm.push(`Score ends at quarter beat ${roundQuarterBeats(generated.bars[lastGeneratedBar].end)} (generated bar ${generated.bars[lastGeneratedBar].label}) versus ${roundQuarterBeats(reference.bars[lastReferenceBar].end)} (reference bar ${reference.bars[lastReferenceBar].label}).`);
+    marked.generated.add(lastGeneratedBar); marked.reference.add(lastReferenceBar);
   }
   return { rows, generatedXML: markedScore(generated, marked.generated, generatedXML),
     referenceXML: markedScore(reference, marked.reference, referenceXML) };
