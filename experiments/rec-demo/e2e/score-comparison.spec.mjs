@@ -99,17 +99,34 @@ test('owner recommendations identify repeated notes within the same bar', async 
   expect(decisions[1]).toContain('Bar 1, beat 2 · C4');
 });
 
+async function reconstructReport(page, xml, bytes) {
+  return page.evaluate(async ({ bundleURL, comparisonURL, bytes, xml }) => {
+    const { reconstructExperiment } = await import(bundleURL);
+    const { compareNotation } = await import(comparisonURL);
+    const { score, pair } = await reconstructExperiment(new File([Uint8Array.from(bytes)], 'test.mid'),
+      new File([xml], 'test.musicxml'));
+    return compareNotation(score, pair.referenceMusicXML, pair.handoff).rows;
+  }, { bundleURL: moduleURL('midi-bundle.mjs'), comparisonURL: moduleURL('score-comparison.mjs'), bytes: [...bytes], xml });
+}
+
+test('midpoint attacks and durations each retain their own recommendation', async ({ page }) => {
+  const quarter = referenceXML.replace('<duration>16</duration>', '<duration>4</duration>').replace('whole', 'quarter');
+  const midpointAttack = await reconstructReport(page, quarter, midiBytes([noteOn(60), noteOff(480), end(1380)]));
+  expect(midpointAttack.decisions).toHaveLength(1);
+  expect(midpointAttack.decisions[0]).toContain('recommend retaining the reference onset');
+  const midpointRelease = await reconstructReport(page, quarter, midiBytes([noteOn(0), noteOff(540), end(1380)]));
+  expect(midpointRelease.decisions).toHaveLength(1);
+  expect(midpointRelease.decisions[0]).toContain('recommend retaining the reference duration');
+  const shifted = await reconstructReport(page, quarter, midiBytes([noteOn(120), noteOff(480), end(1320)]));
+  expect(shifted.rhythm).toHaveLength(1);
+  expect(shifted.decisions).toEqual([]);
+});
+
 test('integer MIDI tempo rounding keeps a clear grid-duration error out of owner review', async ({ page }) => {
   const xml = referenceXML.replaceAll('60', '110');
   const bytes = midiBytes([{ deltaTime: 0, meta: true, type: 'setTempo', microsecondsPerBeat: 545455 },
     noteOn(0), noteOff(480), end(1440)]);
-  const rows = await page.evaluate(async ({ bundleURL, comparisonURL, bytes, xml }) => {
-    const { reconstructExperiment } = await import(bundleURL);
-    const { compareNotation } = await import(comparisonURL);
-    const { score, pair } = await reconstructExperiment(new File([Uint8Array.from(bytes)], 'one-quarter.mid'),
-      new File([xml], 'longer.musicxml'));
-    return compareNotation(score, pair.referenceMusicXML, pair.handoff).rows;
-  }, { bundleURL: moduleURL('midi-bundle.mjs'), comparisonURL: moduleURL('score-comparison.mjs'), bytes: [...bytes], xml });
+  const rows = await reconstructReport(page, xml, bytes);
   expect(rows.rhythm).toHaveLength(1);
   expect(rows.rhythm[0]).toContain('Duration is 1 quarter beats');
   expect(rows.decisions).toEqual([]);

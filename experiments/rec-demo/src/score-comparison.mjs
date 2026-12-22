@@ -3,6 +3,12 @@ import { markedScore, near, readComparisonScore } from './comparison-musicxml.mj
 const roundQuarterBeats = n => Number(n.toFixed(5));
 const length = note => note.end - note.onset;
 
+// The importer permits one microsecond per quarter of integer SMF tempo
+// rounding. Its effect on positions grows with elapsed written score time.
+function matchesMidiTime(measured, nominal, tempoBPM) {
+  return measured != null && Math.abs(measured - nominal) <= 1e-7 + nominal * tempoBPM / 60_000_000;
+}
+
 function byPitch(notes) {
   const groups = new Map();
   for (const note of notes) {
@@ -65,8 +71,8 @@ function pairAttacks(reference, generated, compare, unmatched) {
 
 export function compareNotation(score, referenceXML, handoff) {
   const generatedXML = score.musicXML;
-  const fraction = q => q.numerator / q.denominator;
-  const gridSize = fraction(score.quantization.gridQuarterNotes);
+  const toQuarterBeats = q => q.numerator / q.denominator;
+  const gridSize = toQuarterBeats(score.quantization.gridQuarterNotes);
   const reference = readComparisonScore(referenceXML, handoff.meter.beats);
   const generated = readComparisonScore(generatedXML, handoff.meter.beats);
   const rows = { pitch: [], rhythm: [], decisions: [], spelling: [], staff: [] };
@@ -77,7 +83,7 @@ export function compareNotation(score, referenceXML, handoff) {
   const sourceEvents = new Map();
   const spanKey = (midi, onset, duration) => [midi, roundQuarterBeats(onset), roundQuarterBeats(duration)].join('/');
   for (const note of score.notes) {
-    const key = spanKey(note.pitchMidi, fraction(note.onsetQuarters), fraction(note.durationQuarters));
+    const key = spanKey(note.pitchMidi, toQuarterBeats(note.onsetQuarters), toQuarterBeats(note.durationQuarters));
     if (!sourceEvents.has(key)) sourceEvents.set(key, []);
     sourceEvents.get(key).push(handoff.notes[note.id - 1]);
   }
@@ -104,23 +110,25 @@ export function compareNotation(score, referenceXML, handoff) {
   }
 
   function compare(referenceNote, generatedNote) {
+    const raw = generatedNote.performance;
+    const playedOnset = raw && raw.onsetSeconds * handoff.tempoBPM / 60;
+    const playedLength = raw && (raw.offsetSeconds - raw.onsetSeconds) * handoff.tempoBPM / 60;
     const aligned = near(referenceNote.onset, generatedNote.onset);
     if (!aligned) {
       record('rhythm', referenceNote, generatedNote, `Onset moved by ${roundQuarterBeats(generatedNote.onset - referenceNote.onset)} quarter beats (generated minus reference).`);
+      if (matchesMidiTime(playedOnset, (referenceNote.onset + generatedNote.onset) / 2, handoff.tempoBPM)) {
+        record('decisions', referenceNote, generatedNote, 'The performed attack lies halfway between the two written onsets, so I recommend retaining the reference onset pending your judgment.');
+      }
     }
     if (!near(length(referenceNote), length(generatedNote))) {
       record('rhythm', referenceNote, generatedNote, `Duration is ${roundQuarterBeats(length(generatedNote))} quarter beats versus the reference’s ${roundQuarterBeats(length(referenceNote))}.`);
-      // A detached MIDI release can support either a short written note or
-      // articulation of a longer note. Exact nominal MIDI is clear evidence.
-      const raw = generatedNote.performance;
-      const playedLength = raw && (raw.offsetSeconds - raw.onsetSeconds) * handoff.tempoBPM / 60;
-      // SMF tempo is whole microseconds per quarter. The importer accepts a
-      // one-microsecond difference from the reference tempo, which accumulates
-      // over the length of the note but is not evidence of articulation.
-      const matchesPlayedLength = nominal => Math.abs(playedLength - nominal) <=
-        1e-7 + nominal * handoff.tempoBPM / 60_000_000;
-      const shortened = raw && playedLength < length(referenceNote) && !matchesPlayedLength(length(referenceNote));
-      if (shortened && (referenceNote.detached || !matchesPlayedLength(Math.round(playedLength / gridSize) * gridSize))) {
+      const referenceLength = length(referenceNote);
+      const midpoint = (referenceLength + length(generatedNote)) / 2;
+      const shortened = raw && playedLength < referenceLength && !matchesMidiTime(playedLength, referenceLength, handoff.tempoBPM);
+      if (matchesMidiTime(playedLength, midpoint, handoff.tempoBPM)) {
+        record('decisions', referenceNote, generatedNote, 'The performed duration lies halfway between the two written durations, so I recommend retaining the reference duration pending your judgment.');
+      } else if (shortened && (referenceNote.detached ||
+        !matchesMidiTime(playedLength, Math.round(playedLength / gridSize) * gridSize, handoff.tempoBPM))) {
         record('decisions', referenceNote, generatedNote, 'The early release could indicate articulation or a shorter written note, so I recommend retaining the reference duration pending your judgment.');
       }
     } else if (aligned && (referenceNote.segments.length !== generatedNote.segments.length ||
