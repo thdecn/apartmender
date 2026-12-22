@@ -11,6 +11,41 @@ function integer(text, minimum) {
   return number;
 }
 
+// A printed tie can lead along a repeat jump the written-once performance
+// omits. Keep its two endpoints sounding separately unless a written-order
+// predecessor also matches. Ordinary broken ties still surface as errors.
+function markRepeatTies(measures, bars, segments) {
+  const starts = bars.map(() => []), stops = bars.map(() => []);
+  for (const note of segments) {
+    if (note.tieStart && near(note.end, bars[note.bar].end)) starts[note.bar].push(note);
+    if (note.tieStop && near(note.onset, bars[note.bar].start)) stops[note.bar].push(note);
+  }
+  function markJump(from, to) {
+    for (const start of starts[from] ?? []) {
+      for (const stop of stops[to] ?? []) {
+        if (start.midi !== stop.midi) continue;
+        start.repeatExit = true;
+        stop.repeatEntry = true;
+      }
+    }
+  }
+  const repeatStarts = [];
+  let beforeFirstEnding;
+  for (const [index, measure] of measures.entries()) {
+    for (const barline of measure.querySelectorAll(':scope > barline')) {
+      const boundary = barline.getAttribute('location') === 'left' ? index : index + 1;
+      if (barline.querySelector('repeat[direction="forward"]')) repeatStarts.push(boundary);
+      const ending = barline.querySelector('ending[type="start"]');
+      if (ending) {
+        const passes = ending.getAttribute('number')?.split(',').map(Number) ?? [];
+        if (passes.includes(1)) beforeFirstEnding = boundary - 1;
+        else if (passes.some(n => n > 1)) markJump(beforeFirstEnding, boundary);
+      }
+      if (barline.querySelector('repeat[direction="backward"]')) markJump(boundary - 1, repeatStarts.pop() ?? 0);
+    }
+  }
+}
+
 function joinWrittenTies(segments) {
   const notes = [], openByPitch = new Map();
   for (const segment of segments.sort((a, b) => a.onset - b.onset)) {
@@ -23,11 +58,12 @@ function joinWrittenTies(segments) {
         const same = candidates.filter(previous => previous.segments.at(-1)[field] === segment[field]);
         if (same.length) candidates = same;
       }
-      if (candidates.length !== 1) throw new Error('Unmatched or ambiguous tied continuation.');
+      if (candidates.length > 1 || (!candidates.length && !segment.repeatEntry)) throw new Error('Unmatched or ambiguous tied continuation.');
       [note] = candidates;
-      open.splice(open.indexOf(note), 1);
-    } else {
-      note = { midi, name, onset, bar, segments: [] };
+      if (note) open.splice(open.indexOf(note), 1);
+    }
+    if (!note) {
+      note = { midi, name, onset, bar, attackStaff: segment.staff, rolled: segment.chordGroup.rolled, segments: [] };
       notes.push(note);
     }
     note.end = segment.end;
@@ -37,7 +73,9 @@ function joinWrittenTies(segments) {
     if (open.length) openByPitch.set(midi, open);
     else openByPitch.delete(midi);
   }
-  if (openByPitch.size) throw new Error('Unfinished tie in score.');
+  for (const open of openByPitch.values()) {
+    if (open.some(note => !note.segments.at(-1).repeatExit)) throw new Error('Unfinished tie in score.');
+  }
   return notes;
 }
 
@@ -95,6 +133,7 @@ export function readComparisonScore(xml, beatsPerBar) {
     bars.push({ start, end: start + length, label: measure.getAttribute('number') || String(bar + 1) });
     start += length;
   }
+  if (doc.querySelector('barline > repeat, barline > ending')) markRepeatTies(measures, bars, segments);
   return { notes: joinWrittenTies(segments), bars, doc, measures };
 }
 

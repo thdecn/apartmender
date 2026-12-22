@@ -158,6 +158,17 @@ test('repeat signs and numbered endings compare once in written order', async ({
   expect(unfolded.rhythm.some(row => row.includes('Score ends'))).toBe(true);
 });
 
+test('a tie into two endings follows only the written predecessor', async ({ page }) => {
+  const ref = score(note('C', 16, tie('start')),
+    '<barline location="left"><ending number="1" type="start"/></barline>' + note('C', 4, tie('stop')) + note('D', 12) +
+    '<barline location="right"><ending number="1" type="stop"/><repeat direction="backward"/></barline>',
+    '<barline location="left"><ending number="2" type="start"/></barline>' + note('C', 16, tie('stop')));
+  const gen = score(note('C', 16, tie('start')), note('C', 4, tie('stop')) + note('D', 12), note('C', 16));
+  expect(Object.values((await report(page, gen, ref)).rows).flat()).toEqual([]);
+  const broken = ref.replaceAll('<ending number="2" type="start"/>', '');
+  await expect(report(page, gen, broken)).rejects.toThrow('Unmatched or ambiguous tied continuation');
+});
+
 test('midpoint attacks and durations each retain their own recommendation', async ({ page }) => {
   const quarter = referenceXML.replace('<duration>16</duration>', '<duration>4</duration>').replace('whole', 'quarter')
     .replace('</measure>', rest(12) + '</measure>');

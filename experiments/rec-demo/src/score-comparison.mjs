@@ -24,7 +24,7 @@ function byPitch(notes) {
     groups.get(note.midi).push(note);
   }
   for (const group of groups.values()) group.sort((a, b) => a.onset - b.onset || a.end - b.end ||
-    a.segments[0].staff.localeCompare(b.segments[0].staff));
+    a.attackStaff.localeCompare(b.attackStaff));
   return groups;
 }
 
@@ -56,7 +56,7 @@ function pairAttacks(reference, generated, compare, unmatched) {
       const first = shorter[i], second = longer[i + extra];
       const onset = onsets[extra] + Math.abs(first.onset - second.onset);
       const duration = durations[extra] + Math.abs(length(first) - length(second));
-      const staff = staffs[extra] + Number(first.segments[0].staff !== second.segments[0].staff);
+      const staff = staffs[extra] + Number(first.attackStaff !== second.attackStaff);
       const next = extra + 1;
       const preferSkip = next < width && (near(onset, onsets[next])
         ? (near(duration, durations[next]) ? staff > staffs[next] : duration > durations[next])
@@ -125,7 +125,7 @@ export function compareNotation(score, referenceXML, handoff) {
     const aligned = near(referenceNote.onset, generatedNote.onset);
     if (!aligned) {
       addFinding('rhythm', `Onset moved by ${roundQuarterBeats(generatedNote.onset - referenceNote.onset)} quarter beats (generated minus reference).`);
-      if (referenceNote.segments[0].chordGroup.rolled && raw && Math.abs(playedOnset - referenceNote.onset) < length(referenceNote)) {
+      if (referenceNote.rolled && raw && Math.abs(playedOnset - referenceNote.onset) < length(referenceNote)) {
         addFinding('decisions', 'The staggered attack can express the marked rolled chord, so I recommend keeping the reference chord pending your judgment.');
       } else if (matchesMidiTime(playedOnset, (referenceNote.onset + generatedNote.onset) / 2, handoff.tempoBPM)) {
         addFinding('decisions', 'The performed attack lies halfway between the two written onsets, so I recommend retaining the reference onset pending your judgment.');
