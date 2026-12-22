@@ -62,7 +62,7 @@ function showComparison({ score, pair }) {
   panel.replaceChildren();
   let comparison;
   try {
-    comparison = compareNotation(score.musicXML, pair.referenceMusicXML, pair.handoff);
+    comparison = compareNotation(score, pair.referenceMusicXML, pair.handoff);
   } catch (cause) {
     // Import and engraving also support scores outside the comparison reader.
     panel.textContent = 'Automated comparison unavailable. ' + cause.message;

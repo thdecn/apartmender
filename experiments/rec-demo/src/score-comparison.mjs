@@ -1,4 +1,4 @@
-import { markedScore, near, readComparisonScore } from './comparison-score.mjs';
+import { markedScore, near, readComparisonScore } from './comparison-musicxml.mjs';
 
 const pitchName = midi => ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'][midi % 12] + (Math.floor(midi / 12) - 1);
 const beats = n => Number(n.toFixed(5));
@@ -23,8 +23,8 @@ function pairAttacks(reference, generated, compare, unmatched) {
     while (i < left.length && j < right.length) {
       const a = left[i], b = right[j], gap = Math.abs(a.onset - b.onset);
       const nextLeft = left[i + 1], nextRight = right[j + 1];
-      if (nextLeft && Math.abs(nextLeft.onset - b.onset) < gap) unmatched(left[i++], true);
-      else if (nextRight && Math.abs(nextRight.onset - a.onset) < gap) unmatched(right[j++], false);
+      if (left.length - i > right.length - j && nextLeft && Math.abs(nextLeft.onset - b.onset) < gap) unmatched(left[i++], true);
+      else if (right.length - j > left.length - i && nextRight && Math.abs(nextRight.onset - a.onset) < gap) unmatched(right[j++], false);
       else { compare(a, b); i++; j++; }
     }
     for (; i < left.length; i++) unmatched(left[i], true);
@@ -57,16 +57,27 @@ function pairAttacks(reference, generated, compare, unmatched) {
   alignBetween(left.concat(reference.slice(i)), right.concat(generated.slice(j)));
 }
 
-export function compareNotation(generatedXML, referenceXML, handoff) {
+export function compareNotation(score, referenceXML, handoff) {
+  const generatedXML = score.musicXML;
+  const grid = score.quantization.gridQuarterNotes;
+  const gridSize = grid.numerator / grid.denominator;
   const reference = readComparisonScore(referenceXML, handoff.meter.beats);
   const generated = readComparisonScore(generatedXML, handoff.meter.beats);
   const rows = { pitch: [], rhythm: [], decisions: [], spelling: [], staff: [] };
   const marked = { reference: new Set(), generated: new Set() };
   const ref = byPitch(reference.notes), gen = byPitch(generated.notes);
-  const performed = new Map();
-  for (const note of handoff.notes) {
-    if (!performed.has(note.pitchMidi)) performed.set(note.pitchMidi, []);
-    performed.get(note.pitchMidi).push(note);
+  // The builder retains the source event ID through quantization. Match its
+  // written spans to the parsed attacks even when the raw onset was off-grid.
+  const sourceEvents = new Map();
+  const fraction = q => q.numerator / q.denominator;
+  const spanKey = (midi, onset, duration) => [midi, beats(onset), beats(duration)].join('/');
+  for (const note of score.notes) {
+    const key = spanKey(note.pitchMidi, fraction(note.onsetQuarters), fraction(note.durationQuarters));
+    if (!sourceEvents.has(key)) sourceEvents.set(key, []);
+    sourceEvents.get(key).push(handoff.notes[note.id - 1]);
+  }
+  for (const note of generated.notes) {
+    note.performance = sourceEvents.get(spanKey(note.midi, note.onset, length(note)))?.shift();
   }
 
   function record(category, a, b, explanation, location = a ?? b) {
@@ -94,10 +105,10 @@ export function compareNotation(generatedXML, referenceXML, handoff) {
       record('rhythm', a, b, `Duration is ${beats(length(b))} quarter beats versus the reference’s ${beats(length(a))}.`);
       // A detached MIDI release can support either a short written note or
       // articulation of a longer note. Exact nominal MIDI is clear evidence.
-      const raw = performed.get(a.midi)?.find(note => near(note.onsetSeconds * handoff.tempoBPM / 60, a.onset));
+      const raw = b.performance;
       const release = raw && raw.offsetSeconds * handoff.tempoBPM / 60;
       const shortened = release != null && release < a.end - 1e-7;
-      if (aligned && shortened && (a.detached || !near(release * 4, Math.round(release * 4)))) {
+      if (aligned && shortened && (a.detached || !near(release / gridSize, Math.round(release / gridSize)))) {
         record('decisions', a, b, 'The early release could indicate articulation or a shorter written note, so I recommend retaining the reference duration pending your judgment.');
       }
     } else if (aligned && (a.segments.length !== b.segments.length ||

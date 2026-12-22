@@ -12,7 +12,8 @@ const rest = d => `<note><rest/><duration>${d}</duration></note>`;
 async function report(page, generated, reference, notes = []) {
   return page.evaluate(async ({ url, generated, reference, notes }) => {
     const { compareNotation } = await import(url);
-    return compareNotation(generated, reference, { meter: { beats: 4 }, tempoBPM: 60, notes });
+    const score = { musicXML: generated, notes: [], quantization: { gridQuarterNotes: { numerator: 1, denominator: 4 } } };
+    return compareNotation(score, reference, { meter: { beats: 4 }, tempoBPM: 60, notes });
   }, { url: moduleURL('score-comparison.mjs'), generated, reference, notes });
 }
 
@@ -58,6 +59,11 @@ test('a late attack is a rhythm difference, including shifts greater than a beat
   expect(result.rows.pitch).toEqual([]);
   expect(result.rows.rhythm).toHaveLength(1);
   expect(result.rows.rhythm[0]).toContain('Onset moved by 2');
+  const twice = note('C', 1) + rest(3) + note('C', 1);
+  const shifted = await report(page, score(rest(3) + twice), score(twice));
+  expect(shifted.rows.pitch).toEqual([]);
+  expect(shifted.rows.rhythm).toHaveLength(2);
+  expect(shifted.rows.rhythm.every(row => row.includes('Onset moved by 0.75'))).toBe(true);
 });
 
 test('an articulated release produces one owner recommendation in the live comparison and on bundle reopen', async ({ page }) => {
@@ -71,7 +77,8 @@ test('an articulated release produces one owner recommendation in the live compa
     };
   });
   const xml = referenceXML.replace('</note>', '<notations><articulations><staccato/></articulations></notations></note>');
-  const midi = midiBytes([noteOn(0), noteOff(960), end(960)]);
+  // A one-tick performed onset rounds back to the written beat.
+  const midi = midiBytes([noteOn(1), noteOff(959), end(960)]);
   await page.getByLabel('MIDI performance').setInputFiles({ name: 'detached.mid', mimeType: 'audio/midi', buffer: Buffer.from(midi) });
   await page.getByLabel('Reference MusicXML').setInputFiles({ name: 'detached.musicxml', mimeType: 'application/xml', buffer: Buffer.from(xml) });
   await page.getByRole('button', { name: 'Compare scores' }).click();

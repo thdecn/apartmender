@@ -338,12 +338,20 @@ the lab still offers both engravings for inspection.
 
 For each named piece, the routine records the pitch and rhythm findings on its
 Sludge Bead. Fix clear errors and rerun the same input as a regression. Copy
-each recommendation under **Musical decisions for owner review**, with its bar
-and piece Bead, into the review queue on the Sludge epic `sludge-86p`. Multiple
-decisions on one piece occupy one slot across runs. With two distinct pieces
-waiting, resolve a pending decision before starting a new piece. Record staff
-and equivalent-tie observations separately. Only the owner resolves a musical
-choice. Importing a local file keeps the report on the device.
+the bar and one-sentence recommendation for each musical decision to the
+piece, add the Beads label `awaiting-musical-judgment`, and reference the piece
+in the progress notes on `sludge-86p`. Before starting a piece, read the queue
+in the Sludge checkout with
+`bd list --parent sludge-86p --label awaiting-musical-judgment --all --limit 0`.
+Two labeled pieces pause new starts. Record staff and equivalent-tie findings
+as information. After the owner decides, record the verdict and remove the
+label when that piece has no remaining decisions.
+
+A rehearsal with synthetic pieces in a disposable Beads ledger verified this
+handoff. Reopening one piece kept one slot occupied. A staff observation on
+another piece left the count at one. A second piece with a musical decision
+filled the queue, and the third waited until a simulated owner decision freed
+a slot. The browser comparison and bundle remain local to the device.
 
 ### Portable experiment files
 
