@@ -147,15 +147,28 @@ export function compareNotation(score, referenceXML, handoff) {
     const opposite = (missing ? gen : ref).get(note.midi) ?? [];
     const sustained = opposite.find(other => other.onset < note.onset && other.end > note.onset && !near(other.end, note.onset));
     const referenceNote = missing ? note : sustained, generatedNote = missing ? sustained : note;
-    if (sustained) {
-      record('rhythm', referenceNote, generatedNote, `${missing ? 'Missing' : 'Extra'} reattack at quarter beat ${roundQuarterBeats(note.onset)} from score zero.`, note);
-    } else {
-      record('pitch', referenceNote, generatedNote, `${missing ? 'Missing' : 'Extra'} pitch at quarter beat ${roundQuarterBeats(note.onset)} from score zero.`, note);
-    }
+    const category = sustained ? 'rhythm' : 'pitch';
+    const difference = sustained ? 'reattack' : 'pitch';
+    record(category, referenceNote, generatedNote,
+      `${missing ? 'Missing' : 'Extra'} ${difference} at quarter beat ${roundQuarterBeats(note.onset)} from score zero.`, note);
   }
 
   for (const midi of new Set([...ref.keys(), ...gen.keys()])) {
     pairAttacks(ref.get(midi) ?? [], gen.get(midi) ?? [], compare, unmatched);
+  }
+  // Written downbeats matter even when all absolute attacks and the final
+  // release agree (for example a pickup merged into the first full bar).
+  let r = 1, g = 1;
+  while (r < reference.bars.length || g < generated.bars.length) {
+    const referenceStart = reference.bars[r]?.start ?? Infinity;
+    const generatedStart = generated.bars[g]?.start ?? Infinity;
+    if (near(referenceStart, generatedStart)) { r++; g++; continue; }
+    const missing = referenceStart < generatedStart;
+    const index = missing ? r++ : g++;
+    const bar = (missing ? reference : generated).bars[index];
+    rows.rhythm.push(`${missing ? 'Missing' : 'Extra'} barline at quarter beat ${roundQuarterBeats(bar.start)} from score zero (start of ${missing ? 'reference' : 'generated'} bar ${bar.label}).`);
+    marked.reference.add(missing ? index : r - 1);
+    marked.generated.add(missing ? g - 1 : index);
   }
   if (!near(reference.bars.at(-1)?.end, generated.bars.at(-1)?.end)) {
     const last = reference.bars.length - 1, other = generated.bars.length - 1;

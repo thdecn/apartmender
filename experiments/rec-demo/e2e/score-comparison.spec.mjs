@@ -60,6 +60,17 @@ test('compare written beats across bars, voices and chords with separate missing
   expect((await report(page, reference, reference)).rows.rhythm).toEqual([]);
 });
 
+test('a pickup boundary is a rhythm finding even with identical attacks and score length', async ({ page }) => {
+  const opening = note('C', 4), downbeat = note('D', 4);
+  const reference = score(opening, downbeat + rest(8)).replaceAll('<measure number=', '<measure implicit="yes" number=');
+  const generated = score(opening + downbeat + rest(8));
+  const result = await report(page, generated, reference);
+  expect(result.rows.pitch).toEqual([]);
+  expect(result.rows.rhythm).toEqual(['Missing barline at quarter beat 1 from score zero (start of reference bar 2).']);
+  expect(result.generatedXML).toContain('Compare bar 1');
+  expect(result.referenceXML).toContain('Compare bar 2');
+});
+
 test('a late attack is a rhythm difference, including shifts greater than a beat', async ({ page }) => {
   const ref = score(note('C', 4));
   const result = await report(page, score(rest(8) + note('C', 4)), ref);
