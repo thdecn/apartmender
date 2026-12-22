@@ -1,4 +1,5 @@
 import { reconstructExperiment, reopenBundle, serializeBundle } from './midi-bundle.mjs';
+import { compareNotation } from './score-comparison.mjs';
 import { downloadFile } from './download-file.mjs';
 import { createScoreViewer } from './score-viewer.mjs';
 
@@ -56,6 +57,40 @@ function showEvents({ tempoBPM, meter, alignment, durationSeconds, notes }) {
   element('events').replaceChildren(rows);
 }
 
+function showComparison({ score, pair }) {
+  const panel = element('notation-findings');
+  panel.replaceChildren();
+  let comparison;
+  try {
+    comparison = compareNotation(score.musicXML, pair.referenceMusicXML, pair.handoff);
+  } catch (cause) {
+    // Import and engraving also support scores outside the comparison reader.
+    panel.textContent = 'Automated comparison unavailable. ' + cause.message;
+    return { generatedXML: score.musicXML, referenceXML: pair.referenceMusicXML };
+  }
+  for (const [key, title] of [['pitch', 'Missing and extra pitches'], ['rhythm', 'Rhythm differences'],
+    ['decisions', 'Musical decisions for owner review'], ['spelling', 'Tie spelling · information'],
+    ['staff', 'Staff placement · information']]) {
+    const findings = comparison.rows[key];
+    const section = document.createElement('details');
+    section.open = key === 'decisions' && findings.length > 0;
+    const heading = document.createElement('summary');
+    heading.textContent = title + ' (' + findings.length + ')';
+    section.append(heading);
+    if (findings.length) {
+      const list = document.createElement('ul');
+      for (const finding of findings) {
+        const item = document.createElement('li');
+        item.textContent = finding;
+        list.append(item);
+      }
+      section.append(list);
+    }
+    panel.append(section);
+  }
+  return comparison;
+}
+
 for (const input of [midi, reference]) {
   input.addEventListener('change', () => {
     bundle.value = '';
@@ -85,9 +120,10 @@ compare.addEventListener('click', async () => {
     element('reference-xml').textContent = pair.referenceMusicXML;
     result.hidden = false;
     // The source timeline gives silence a real score containing measure rests.
+    const comparison = showComparison(loaded);
     const drawings = await Promise.all([
-      generatedView.render({ musicXML: score.musicXML }),
-      referenceView.render({ musicXML: pair.referenceMusicXML }),
+      generatedView.render({ musicXML: comparison.generatedXML }),
+      referenceView.render({ musicXML: comparison.referenceXML }),
     ]);
     if (request !== generation) return;
     for (const drawing of drawings) {

@@ -329,6 +329,22 @@ correct the selection or retry the same pair. **Back to recording demo** returns
 to the recording engines. Run `npx playwright test e2e/midi-lab.spec.mjs` after
 building to exercise the view with Chromium and WebKit.
 
+The comparison uses quarter beats from score zero. Expand the pitch and rhythm
+summaries for individual findings. A tied span counts as one attack. Timing,
+tie spelling and staff assignment are compared independently. “Compare bar”
+marks the relevant bars on the display copies. Original XML and saved bundles
+retain their source notation. If automatic comparison cannot interpret a score,
+the lab still offers both engravings for inspection.
+
+For each named piece, the routine records the pitch and rhythm findings on its
+Sludge Bead. Fix clear errors and rerun the same input as a regression. Copy
+each recommendation under **Musical decisions for owner review**, with its bar
+and piece Bead, into the review queue on the Sludge epic `sludge-86p`. Multiple
+decisions on one piece occupy one slot across runs. With two distinct pieces
+waiting, resolve a pending decision before starting a new piece. Record staff
+and equivalent-tie observations separately. Only the owner resolves a musical
+choice. Importing a local file keeps the report on the device.
+
 ### Portable experiment files
 
 Choose **Save experiment bundle** after reconstructing a pair. To repeat the

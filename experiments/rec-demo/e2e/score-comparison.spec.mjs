@@ -1,0 +1,93 @@
+import { test, expect } from '@playwright/test';
+import { end, midiBytes, noteOff, noteOn, referenceXML } from '../fixtures/midi-import-samples.mjs';
+import { moduleURL } from './release.mjs';
+
+const note = (step, duration, marks = '') =>
+  `<note><pitch><step>${step}</step><octave>4</octave></pitch><duration>${duration}</duration>${marks}</note>`;
+const bar = (music, n) => `<measure number="${n}"><attributes><divisions>4</divisions></attributes>${music}</measure>`;
+const score = (...bars) => `<score-partwise><part id="P1">${bars.map((b, i) => bar(b, i + 1)).join('')}</part></score-partwise>`;
+const tie = type => `<tie type="${type}"/>`;
+const rest = d => `<note><rest/><duration>${d}</duration></note>`;
+
+async function report(page, generated, reference, notes = []) {
+  return page.evaluate(async ({ url, generated, reference, notes }) => {
+    const { compareNotation } = await import(url);
+    return compareNotation(generated, reference, { meter: { beats: 4 }, tempoBPM: 60, notes });
+  }, { url: moduleURL('score-comparison.mjs'), generated, reference, notes });
+}
+
+test.beforeEach(async ({ page }) => { await page.goto('/apartmender/rec-demo/'); });
+
+test('uninterrupted ties pass, staff observations stay informational, and a reattack fails rhythm', async ({ page }) => {
+  const continuous = score(note('C', 8, '<staff>2</staff>'));
+  const tied = score(note('C', 4, tie('start')) + note('C', 4, tie('stop')));
+  const { rows } = await report(page, continuous, tied);
+  expect(rows.rhythm).toEqual([]);
+  expect(rows.pitch).toEqual([]);
+  expect(rows.decisions).toEqual([]);
+  expect(rows.spelling).toHaveLength(1);
+  expect(rows.staff).toHaveLength(1);
+  const twoAttacks = score(note('C', 4) + note('C', 4));
+  const split = await report(page, twoAttacks, tied);
+  expect(split.rows.rhythm.join(' ')).toContain('Extra reattack');
+  expect(split.rows.pitch).toEqual([]);
+  expect((await report(page, tied, twoAttacks)).rows.rhythm.join(' ')).toContain('Missing reattack');
+});
+
+test('compare written beats across bars, voices and chords with separate missing and extra pitches', async ({ page }) => {
+  const reference = score(rest(12) + note('C', 4, tie('start')), note('C', 4, tie('stop')) +
+    note('E', 4) + note('G', 4).replace('<note>', '<note><chord/>'));
+  const generated = score(rest(12) + note('C', 4, tie('start')), note('C', 4, tie('stop')) +
+    '<backup><duration>4</duration></backup>' + note('D', 4) + rest(1) + note('G', 2));
+  const { rows, generatedXML, referenceXML: markedReference } = await report(page, generated, reference);
+  expect(rows.pitch.join(' ')).toContain('Bar 2 · E4 · Missing pitch');
+  expect(rows.pitch.join(' ')).toContain('Bar 2 · D4 · Extra pitch');
+  expect(rows.rhythm.join(' ')).toContain('Bar 2 · G4 · Onset moved by 0.25');
+  expect(rows.rhythm.join(' ')).toContain('Duration is 0.5');
+  expect(rows.decisions).toEqual([]);
+  for (const xml of [generatedXML, markedReference]) {
+    expect(xml).toContain('Compare bar 2');
+    expect(xml).not.toContain('Compare bar 1');
+  }
+  expect((await report(page, reference, reference)).rows.rhythm).toEqual([]);
+});
+
+test('a late attack is a rhythm difference, including shifts greater than a beat', async ({ page }) => {
+  const ref = score(note('C', 4));
+  const result = await report(page, score(rest(8) + note('C', 4)), ref);
+  expect(result.rows.pitch).toEqual([]);
+  expect(result.rows.rhythm).toHaveLength(1);
+  expect(result.rows.rhythm[0]).toContain('Onset moved by 2');
+});
+
+test('an articulated release produces one owner recommendation in the live comparison and on bundle reopen', async ({ page }) => {
+  await page.getByRole('link', { name: 'Open MIDI laboratory' }).click();
+  await page.evaluate(() => {
+    window.renderedPages = [];
+    const createURL = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = blob => {
+      if (blob.type === 'image/svg+xml') window.renderedPages.push(blob.text());
+      return createURL(blob);
+    };
+  });
+  const xml = referenceXML.replace('</note>', '<notations><articulations><staccato/></articulations></notations></note>');
+  const midi = midiBytes([noteOn(0), noteOff(960), end(960)]);
+  await page.getByLabel('MIDI performance').setInputFiles({ name: 'detached.mid', mimeType: 'audio/midi', buffer: Buffer.from(midi) });
+  await page.getByLabel('Reference MusicXML').setInputFiles({ name: 'detached.musicxml', mimeType: 'application/xml', buffer: Buffer.from(xml) });
+  await page.getByRole('button', { name: 'Compare scores' }).click();
+  const queue = page.locator('#notation-findings details').filter({ hasText: 'Musical decisions for owner review' });
+  await expect(page.locator('#lab-status')).toContainText('Loaded the first page');
+  await expect(queue.locator('li')).toHaveCount(1);
+  await expect(queue).toContainText('Bar 1 · C4');
+  await expect(queue).toContainText('recommend retaining the reference duration');
+  await expect(page.locator('#reference-xml')).toHaveText(xml);
+  const labels = await page.evaluate(async () => (await Promise.all(window.renderedPages)).map(svg =>
+    new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement.textContent.includes('Compare bar 1')));
+  expect(labels).toEqual([true, true]);
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save experiment bundle' }).click();
+  await page.getByLabel('Or reopen an experiment bundle').setInputFiles(await (await downloaded).path());
+  await page.getByRole('button', { name: 'Open bundle' }).click();
+  await expect(queue.locator('li')).toHaveCount(1);
+  await expect(page.locator('#lab-status')).toContainText('Loaded the first page');
+});
