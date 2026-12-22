@@ -1,6 +1,6 @@
 import { markedScore, near, readComparisonScore } from './comparison-musicxml.mjs';
 
-const beats = n => Number(n.toFixed(5));
+const roundQuarterBeats = n => Number(n.toFixed(5));
 const length = note => note.end - note.onset;
 
 function byPitch(notes) {
@@ -69,7 +69,7 @@ export function compareNotation(score, referenceXML, handoff) {
   // written spans to the parsed attacks even when the raw onset was off-grid.
   const sourceEvents = new Map();
   const fraction = q => q.numerator / q.denominator;
-  const spanKey = (midi, onset, duration) => [midi, beats(onset), beats(duration)].join('/');
+  const spanKey = (midi, onset, duration) => [midi, roundQuarterBeats(onset), roundQuarterBeats(duration)].join('/');
   for (const note of score.notes) {
     const key = spanKey(note.pitchMidi, fraction(note.onsetQuarters), fraction(note.durationQuarters));
     if (!sourceEvents.has(key)) sourceEvents.set(key, []);
@@ -81,9 +81,10 @@ export function compareNotation(score, referenceXML, handoff) {
 
   function record(category, a, b, explanation, location = a ?? b) {
     const source = a ?? b;
-    const label = (location === a ? reference : generated).bars[location.bar].label;
+    const bar = (location === a ? reference : generated).bars[location.bar];
+    const beatInBar = roundQuarterBeats(location.onset - bar.start + 1);
     const name = a && b && a.name !== b.name ? `${a.name} (reference), ${b.name} (generated)` : source.name;
-    rows[category].push(`Bar ${label} · ${name} · ${explanation}`);
+    rows[category].push(`Bar ${bar.label}, beat ${beatInBar} · ${name} · ${explanation}`);
     for (const [side, score, note] of [
       ['reference', reference, a], ['generated', generated, b],
     ]) {
@@ -99,10 +100,10 @@ export function compareNotation(score, referenceXML, handoff) {
   function compare(a, b) {
     const aligned = near(a.onset, b.onset);
     if (!aligned) {
-      record('rhythm', a, b, `Onset moved by ${beats(b.onset - a.onset)} quarter beats (generated minus reference).`);
+      record('rhythm', a, b, `Onset moved by ${roundQuarterBeats(b.onset - a.onset)} quarter beats (generated minus reference).`);
     }
     if (!near(length(a), length(b))) {
-      record('rhythm', a, b, `Duration is ${beats(length(b))} quarter beats versus the reference’s ${beats(length(a))}.`);
+      record('rhythm', a, b, `Duration is ${roundQuarterBeats(length(b))} quarter beats versus the reference’s ${roundQuarterBeats(length(a))}.`);
       // A detached MIDI release can support either a short written note or
       // articulation of a longer note. Exact nominal MIDI is clear evidence.
       const raw = b.performance;
@@ -128,9 +129,9 @@ export function compareNotation(score, referenceXML, handoff) {
     const sustained = opposite.find(other => other.onset < note.onset && other.end > note.onset && !near(other.end, note.onset));
     const a = missing ? note : sustained, b = missing ? sustained : note;
     if (sustained) {
-      record('rhythm', a, b, `${missing ? 'Missing' : 'Extra'} reattack at quarter beat ${beats(note.onset)} from score zero.`, note);
+      record('rhythm', a, b, `${missing ? 'Missing' : 'Extra'} reattack at quarter beat ${roundQuarterBeats(note.onset)} from score zero.`, note);
     } else {
-      record('pitch', a, b, `${missing ? 'Missing' : 'Extra'} pitch at quarter beat ${beats(note.onset)} from score zero.`, note);
+      record('pitch', a, b, `${missing ? 'Missing' : 'Extra'} pitch at quarter beat ${roundQuarterBeats(note.onset)} from score zero.`, note);
     }
   }
 
@@ -139,7 +140,7 @@ export function compareNotation(score, referenceXML, handoff) {
   }
   if (!near(reference.bars.at(-1)?.end, generated.bars.at(-1)?.end)) {
     const last = reference.bars.length - 1, other = generated.bars.length - 1;
-    rows.rhythm.push(`Score ends at quarter beat ${beats(generated.bars[other].end)} (generated bar ${generated.bars[other].label}) versus ${beats(reference.bars[last].end)} (reference bar ${reference.bars[last].label}).`);
+    rows.rhythm.push(`Score ends at quarter beat ${roundQuarterBeats(generated.bars[other].end)} (generated bar ${generated.bars[other].label}) versus ${roundQuarterBeats(reference.bars[last].end)} (reference bar ${reference.bars[last].label}).`);
     marked.generated.add(other); marked.reference.add(last);
   }
   return { rows, generatedXML: markedScore(generated, marked.generated, generatedXML),

@@ -9,12 +9,19 @@ const score = (...bars) => `<score-partwise><part id="P1">${bars.map((b, i) => b
 const tie = type => `<tie type="${type}"/>`;
 const rest = d => `<note><rest/><duration>${d}</duration></note>`;
 
-async function report(page, generated, reference, notes = []) {
-  return page.evaluate(async ({ url, generated, reference, notes }) => {
+async function report(page, generated, reference, attacks = []) {
+  return page.evaluate(async ({ url, generated, reference, attacks }) => {
     const { compareNotation } = await import(url);
-    const score = { musicXML: generated, notes: [], quantization: { gridQuarterNotes: { numerator: 1, denominator: 4 } } };
-    return compareNotation(score, reference, { meter: { beats: 4 }, tempoBPM: 60, notes });
-  }, { url: moduleURL('score-comparison.mjs'), generated, reference, notes });
+    const quarters = value => ({ numerator: value * 4, denominator: 4 });
+    const notes = attacks.map(({ midi, onset, duration }, i) => ({
+      id: i + 1, pitchMidi: midi, onsetQuarters: quarters(onset), durationQuarters: quarters(duration),
+    }));
+    const score = { musicXML: generated, notes, quantization: { gridQuarterNotes: quarters(0.25) } };
+    const performed = attacks.map(({ midi, onset, duration }) => ({
+      pitchMidi: midi, onsetSeconds: onset, offsetSeconds: onset + duration,
+    }));
+    return compareNotation(score, reference, { meter: { beats: 4 }, tempoBPM: 60, notes: performed });
+  }, { url: moduleURL('score-comparison.mjs'), generated, reference, attacks });
 }
 
 test.beforeEach(async ({ page }) => { await page.goto('/apartmender/rec-demo/'); });
@@ -41,9 +48,9 @@ test('compare written beats across bars, voices and chords with separate missing
   const generated = score(rest(12) + note('C', 4, tie('start')), note('C', 4, tie('stop')) +
     '<backup><duration>4</duration></backup>' + note('D', 4) + rest(1) + note('G', 2));
   const { rows, generatedXML, referenceXML: markedReference } = await report(page, generated, reference);
-  expect(rows.pitch.join(' ')).toContain('Bar 2 · E4 · Missing pitch');
-  expect(rows.pitch.join(' ')).toContain('Bar 2 · D4 · Extra pitch');
-  expect(rows.rhythm.join(' ')).toContain('Bar 2 · G4 · Onset moved by 0.25');
+  expect(rows.pitch.join(' ')).toContain('Bar 2, beat 2 · E4 · Missing pitch');
+  expect(rows.pitch.join(' ')).toContain('Bar 2, beat 1 · D4 · Extra pitch');
+  expect(rows.rhythm.join(' ')).toContain('Bar 2, beat 2 · G4 · Onset moved by 0.25');
   expect(rows.rhythm.join(' ')).toContain('Duration is 0.5');
   expect(rows.decisions).toEqual([]);
   for (const xml of [generatedXML, markedReference]) {
@@ -70,17 +77,21 @@ test('a late detached attack can also need a duration decision and retains each 
   const ref = score(note('E', 16, '<notations><articulations><staccato/></articulations></notations>')
     .replace('</step>', '</step><alter>-1</alter>'));
   const gen = score(rest(1) + note('D', 7).replace('</step>', '</step><alter>1</alter>'));
-  const rows = await page.evaluate(async ({ ref, gen, url }) => {
-    const { compareNotation } = await import(url);
-    const score = { musicXML: gen, quantization: { gridQuarterNotes: { numerator: 1, denominator: 4 } },
-      notes: [{ id: 1, pitchMidi: 63, onsetQuarters: { numerator: 1, denominator: 4 }, durationQuarters: { numerator: 7, denominator: 4 } }] };
-    return compareNotation(score, ref, { meter: { beats: 4 }, tempoBPM: 60,
-      notes: [{ pitchMidi: 63, onsetSeconds: 0.25, offsetSeconds: 2 }] }).rows;
-  }, { ref, gen, url: moduleURL('score-comparison.mjs') });
+  const { rows } = await report(page, gen, ref, [{ midi: 63, onset: 0.25, duration: 1.75 }]);
   expect(rows.rhythm).toHaveLength(2);
   expect(rows.pitch).toEqual([]);
   expect(rows.decisions).toHaveLength(1);
   expect(rows.decisions[0]).toContain('E♭4 (reference), D♯4 (generated)');
+});
+
+test('owner recommendations identify repeated notes within the same bar', async ({ page }) => {
+  const marked = note('C', 4, '<notations><articulations><staccato/></articulations></notations>');
+  const ref = score(marked + marked);
+  const gen = score(note('C', 2) + rest(2) + note('C', 2));
+  const { rows: { decisions } } = await report(page, gen, ref, [0, 1].map(onset => ({ midi: 60, onset, duration: 0.5 })));
+  expect(decisions).toHaveLength(2);
+  expect(decisions[0]).toContain('Bar 1, beat 1 · C4');
+  expect(decisions[1]).toContain('Bar 1, beat 2 · C4');
 });
 
 test('an articulated release produces one owner recommendation in the live comparison and on bundle reopen', async ({ page }) => {
@@ -102,7 +113,7 @@ test('an articulated release produces one owner recommendation in the live compa
   const queue = page.locator('#notation-findings details').filter({ hasText: 'Musical decisions for owner review' });
   await expect(page.locator('#lab-status')).toContainText('Loaded the first page');
   await expect(queue.locator('li')).toHaveCount(1);
-  await expect(queue).toContainText('Bar 1 · C4');
+  await expect(queue).toContainText('Bar 1, beat 1 · C4');
   await expect(queue).toContainText('recommend retaining the reference duration');
   await expect(page.locator('#reference-xml')).toHaveText(xml);
   const labels = await page.evaluate(async () => (await Promise.all(window.renderedPages)).map(svg =>
