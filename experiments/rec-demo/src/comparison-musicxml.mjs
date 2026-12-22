@@ -46,9 +46,10 @@ function joinWrittenTies(segments) {
 export function readComparisonScore(xml, beatsPerBar) {
   const doc = new DOMParser().parseFromString(prepareMusicXMLForLocalParsing(xml), 'application/xml');
   const parts = doc.querySelectorAll('score-partwise > part');
-  if (parts.length !== 1 || doc.querySelector('parsererror, grace, unpitched, transpose, repeat, ending, measure-repeat, multiple-rest')) {
+  if (parts.length !== 1 || doc.querySelector('parsererror, grace, unpitched, transpose, measure-repeat, multiple-rest')) {
     throw new Error('Comparison requires one pitched piano part in written playback order without grace notes or transposition.');
   }
+  // Review each written measure once, including separate written endings.
   const measures = [...parts[0].querySelectorAll(':scope > measure')];
   const segments = [], bars = [];
   let divisions, start = 0;

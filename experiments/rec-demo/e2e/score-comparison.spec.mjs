@@ -142,6 +142,22 @@ async function reconstructReport(page, xml, bytes) {
   }, { bundleURL: moduleURL('midi-bundle.mjs'), comparisonURL: moduleURL('score-comparison.mjs'), bytes: [...bytes], xml });
 }
 
+test('repeat signs and numbered endings compare once in written order', async ({ page }) => {
+  const section = referenceXML.replace('<note>', '<barline location="left"><repeat direction="forward"/></barline><note>');
+  const xml = section.replace('</part>', [
+    '<measure number="2"><barline location="left"><ending number="1" type="start"/></barline>',
+    note('D', 16), '<barline location="right"><ending number="1" type="stop"/><repeat direction="backward" times="3"/></barline></measure>',
+    '<measure number="3"><barline location="left"><ending number="2,3" type="start"/></barline>',
+    note('E', 16), '<barline location="right"><ending number="2,3" type="stop"/></barline></measure></part>',
+  ].join(''));
+  const performance = pitches => midiBytes([...pitches.flatMap(pitch => [noteOn(0, pitch), noteOff(1920, pitch)]), end(0)]);
+  const once = await reconstructReport(page, xml, performance([60, 62, 64]));
+  expect(Object.values(once).flat()).toEqual([]);
+  const unfolded = await reconstructReport(page, xml, performance([60, 62, 60, 64, 60, 64]));
+  expect(unfolded.pitch.filter(row => row.includes('Extra pitch'))).toHaveLength(3);
+  expect(unfolded.rhythm.some(row => row.includes('Score ends'))).toBe(true);
+});
+
 test('midpoint attacks and durations each retain their own recommendation', async ({ page }) => {
   const quarter = referenceXML.replace('<duration>16</duration>', '<duration>4</duration>').replace('whole', 'quarter')
     .replace('</measure>', rest(12) + '</measure>');

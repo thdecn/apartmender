@@ -329,6 +329,10 @@ correct the selection or retry the same pair. **Back to recording demo** returns
 to the recording engines. Run `npx playwright test e2e/midi-lab.spec.mjs` after
 building to exercise the view with Chromium and WebKit.
 
+Each written bar, including each numbered ending, appears once on the reference
+timeline. Export the MIDI in that order. Additional performed passes appear
+as comparison differences.
+
 The comparison pairs attacks of the same sounding pitch in written order. When
 one side has extra attacks, it minimizes total onset displacement, then uses
 duration and staff to break ties. Findings identify the written bar and beat.
