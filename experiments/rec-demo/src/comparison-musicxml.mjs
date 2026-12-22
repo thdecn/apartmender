@@ -46,7 +46,10 @@ export function readComparisonScore(xml, beatsPerBar) {
       if (!pitch || !Object.hasOwn(semitones, value(pitch, 'step'))) throw new Error('Unsupported pitch.');
       const alter = integer(value(pitch, 'alter') ?? '0', -2);
       const octave = integer(value(pitch, 'octave'), 0);
-      const midi = 12 * (octave + 1) + semitones[value(pitch, 'step')] + alter;
+      const step = value(pitch, 'step');
+      const midi = 12 * (octave + 1) + semitones[step] + alter;
+      const accidental = alter < 0 ? '♭' : '♯';
+      if (Math.abs(alter) > 2) throw new Error('Unsupported pitch alteration.');
       const segment = { onset, end: onset + duration, staff: value(item, 'staff') ?? '1', bar };
       const key = (value(item, 'voice') ?? '1') + '/' + midi;
       const types = [...item.querySelectorAll(':scope > tie, :scope > notations > tied')].map(t => t.getAttribute('type'));
@@ -58,7 +61,7 @@ export function readComparisonScore(xml, beatsPerBar) {
         if (match < 0) throw new Error('Unmatched tied continuation.');
         [note] = open.splice(match, 1);
       } else {
-        note = { midi, onset, bar, segments: [] };
+        note = { midi, name: step + accidental.repeat(Math.abs(alter)) + octave, onset, bar, segments: [] };
         notes.push(note);
       }
       note.end = segment.end;

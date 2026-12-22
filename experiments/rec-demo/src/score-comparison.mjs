@@ -1,6 +1,5 @@
 import { markedScore, near, readComparisonScore } from './comparison-musicxml.mjs';
 
-const pitchName = midi => ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'][midi % 12] + (Math.floor(midi / 12) - 1);
 const beats = n => Number(n.toFixed(5));
 const length = note => note.end - note.onset;
 
@@ -83,7 +82,8 @@ export function compareNotation(score, referenceXML, handoff) {
   function record(category, a, b, explanation, location = a ?? b) {
     const source = a ?? b;
     const label = (location === a ? reference : generated).bars[location.bar].label;
-    rows[category].push(`Bar ${label} · ${pitchName(source.midi)} · ${explanation}`);
+    const name = a && b && a.name !== b.name ? `${a.name} (reference), ${b.name} (generated)` : source.name;
+    rows[category].push(`Bar ${label} · ${name} · ${explanation}`);
     for (const [side, score, note] of [
       ['reference', reference, a], ['generated', generated, b],
     ]) {
@@ -106,9 +106,9 @@ export function compareNotation(score, referenceXML, handoff) {
       // A detached MIDI release can support either a short written note or
       // articulation of a longer note. Exact nominal MIDI is clear evidence.
       const raw = b.performance;
-      const release = raw && raw.offsetSeconds * handoff.tempoBPM / 60;
-      const shortened = release != null && release < a.end - 1e-7;
-      if (aligned && shortened && (a.detached || !near(release / gridSize, Math.round(release / gridSize)))) {
+      const playedLength = raw && (raw.offsetSeconds - raw.onsetSeconds) * handoff.tempoBPM / 60;
+      const shortened = playedLength != null && playedLength < length(a) - 1e-7;
+      if (shortened && (a.detached || !near(playedLength / gridSize, Math.round(playedLength / gridSize)))) {
         record('decisions', a, b, 'The early release could indicate articulation or a shorter written note, so I recommend retaining the reference duration pending your judgment.');
       }
     } else if (aligned && (a.segments.length !== b.segments.length ||

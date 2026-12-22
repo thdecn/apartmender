@@ -66,6 +66,23 @@ test('a late attack is a rhythm difference, including shifts greater than a beat
   expect(shifted.rows.rhythm.every(row => row.includes('Onset moved by 0.75'))).toBe(true);
 });
 
+test('a late detached attack can also need a duration decision and retains each score’s pitch spelling', async ({ page }) => {
+  const ref = score(note('E', 16, '<notations><articulations><staccato/></articulations></notations>')
+    .replace('</step>', '</step><alter>-1</alter>'));
+  const gen = score(rest(1) + note('D', 7).replace('</step>', '</step><alter>1</alter>'));
+  const rows = await page.evaluate(async ({ ref, gen, url }) => {
+    const { compareNotation } = await import(url);
+    const score = { musicXML: gen, quantization: { gridQuarterNotes: { numerator: 1, denominator: 4 } },
+      notes: [{ id: 1, pitchMidi: 63, onsetQuarters: { numerator: 1, denominator: 4 }, durationQuarters: { numerator: 7, denominator: 4 } }] };
+    return compareNotation(score, ref, { meter: { beats: 4 }, tempoBPM: 60,
+      notes: [{ pitchMidi: 63, onsetSeconds: 0.25, offsetSeconds: 2 }] }).rows;
+  }, { ref, gen, url: moduleURL('score-comparison.mjs') });
+  expect(rows.rhythm).toHaveLength(2);
+  expect(rows.pitch).toEqual([]);
+  expect(rows.decisions).toHaveLength(1);
+  expect(rows.decisions[0]).toContain('E♭4 (reference), D♯4 (generated)');
+});
+
 test('an articulated release produces one owner recommendation in the live comparison and on bundle reopen', async ({ page }) => {
   await page.getByRole('link', { name: 'Open MIDI laboratory' }).click();
   await page.evaluate(() => {
