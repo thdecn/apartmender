@@ -14,46 +14,53 @@ function byPitch(notes) {
   return groups;
 }
 
-// Reserve coincident attacks first so a missing repeat cannot shift every
-// subsequent pairing. Pair remaining nearby attacks monotonically by pitch.
+// A coincident onset can belong to the next attack in a shifted repeated
+// passage. Preserve attack order and match as many occurrences as possible.
+// When one side has extras, choose the alignment with the smallest total
+// onset displacement, breaking ties by duration and then staff.
 function pairAttacks(reference, generated, compare, unmatched) {
-  function alignBetween(left, right) {
-    let i = 0, j = 0;
-    while (i < left.length && j < right.length) {
-      const a = left[i], b = right[j], gap = Math.abs(a.onset - b.onset);
-      const nextLeft = left[i + 1], nextRight = right[j + 1];
-      if (left.length - i > right.length - j && nextLeft && Math.abs(nextLeft.onset - b.onset) < gap) unmatched(left[i++], true);
-      else if (right.length - j > left.length - i && nextRight && Math.abs(nextRight.onset - a.onset) < gap) unmatched(right[j++], false);
-      else { compare(a, b); i++; j++; }
-    }
-    for (; i < left.length; i++) unmatched(left[i], true);
-    for (; j < right.length; j++) unmatched(right[j], false);
+  const missing = reference.length > generated.length;
+  const longer = missing ? reference : generated;
+  const shorter = missing ? generated : reference;
+  const surplus = longer.length - shorter.length;
+  if (!surplus) {
+    reference.forEach((note, i) => compare(note, generated[i]));
+    return;
   }
-
-  let i = 0, j = 0, left = [], right = [];
-  while (i < reference.length && j < generated.length) {
-    const a = reference[i], b = generated[j];
-    if (!near(a.onset, b.onset)) {
-      if (a.onset < b.onset) left.push(reference[i++]);
-      else right.push(generated[j++]);
-      continue;
-    }
-    alignBetween(left, right);
-    left = []; right = [];
-    // Preserve exact durations in simultaneous unisons before matching by order.
-    const unisons = [];
-    while (j < generated.length && near(generated[j].onset, a.onset)) unisons.push(generated[j++]);
-    const remaining = [];
-    while (i < reference.length && near(reference[i].onset, a.onset)) {
-      const note = reference[i++];
-      let match = unisons.findIndex(other => near(note.end, other.end) && note.segments[0].staff === other.segments[0].staff);
-      if (match < 0) match = unisons.findIndex(other => near(note.end, other.end));
-      if (match >= 0) compare(note, unisons.splice(match, 1)[0]);
-      else remaining.push(note);
-    }
-    alignBetween(remaining, unisons);
+  if (!shorter.length) {
+    longer.forEach(note => unmatched(note, missing));
+    return;
   }
-  alignBetween(left.concat(reference.slice(i)), right.concat(generated.slice(j)));
+  // The number of discarded attacks fixes the width of the alignment band.
+  // Keep the viewers available when an unusually large comparison exceeds it.
+  const width = surplus + 1;
+  if (shorter.length * width > 2_000_000) throw new Error('Too many unmatched repeated attacks for automatic alignment.');
+  const skip = new Uint8Array(shorter.length * width);
+  const onsets = new Float64Array(width), durations = new Float64Array(width), staffs = new Uint32Array(width);
+  for (let i = shorter.length - 1; i >= 0; i--) {
+    for (let extra = surplus; extra >= 0; extra--) {
+      const first = shorter[i], second = longer[i + extra];
+      const onset = onsets[extra] + Math.abs(first.onset - second.onset);
+      const duration = durations[extra] + Math.abs(length(first) - length(second));
+      const staff = staffs[extra] + Number(first.segments[0].staff !== second.segments[0].staff);
+      const next = extra + 1;
+      const preferSkip = next < width && (near(onset, onsets[next])
+        ? (near(duration, durations[next]) ? staff > staffs[next] : duration > durations[next])
+        : onset > onsets[next]);
+      skip[i * width + extra] = Number(preferSkip);
+      onsets[extra] = preferSkip ? onsets[next] : onset;
+      durations[extra] = preferSkip ? durations[next] : duration;
+      staffs[extra] = preferSkip ? staffs[next] : staff;
+    }
+  }
+  let extra = 0;
+  for (const [i, note] of shorter.entries()) {
+    while (skip[i * width + extra]) unmatched(longer[i + extra++], missing);
+    const match = longer[i + extra];
+    if (missing) compare(match, note);
+    else compare(note, match);
+  }
+  for (let i = shorter.length + extra; i < longer.length; i++) unmatched(longer[i], missing);
 }
 
 export function compareNotation(score, referenceXML, handoff) {
@@ -79,14 +86,14 @@ export function compareNotation(score, referenceXML, handoff) {
     note.performance = sourceEvents.get(spanKey(note.midi, note.onset, length(note)))?.shift();
   }
 
-  function record(category, a, b, explanation, location = a ?? b) {
-    const source = a ?? b;
-    const bar = (location === a ? reference : generated).bars[location.bar];
+  function record(category, referenceNote, generatedNote, explanation, location = referenceNote ?? generatedNote) {
+    const source = referenceNote ?? generatedNote;
+    const bar = (location === referenceNote ? reference : generated).bars[location.bar];
     const beatInBar = roundQuarterBeats(location.onset - bar.start + 1);
-    const name = a && b && a.name !== b.name ? `${a.name} (reference), ${b.name} (generated)` : source.name;
+    const name = referenceNote && generatedNote && referenceNote.name !== generatedNote.name ? `${referenceNote.name} (reference), ${generatedNote.name} (generated)` : source.name;
     rows[category].push(`Bar ${bar.label}, beat ${beatInBar} · ${name} · ${explanation}`);
     for (const [side, score, note] of [
-      ['reference', reference, a], ['generated', generated, b],
+      ['reference', reference, referenceNote], ['generated', generated, generatedNote],
     ]) {
       if (note) {
         for (const segment of note.segments) marked[side].add(segment.bar);
@@ -97,41 +104,41 @@ export function compareNotation(score, referenceXML, handoff) {
     }
   }
 
-  function compare(a, b) {
-    const aligned = near(a.onset, b.onset);
+  function compare(referenceNote, generatedNote) {
+    const aligned = near(referenceNote.onset, generatedNote.onset);
     if (!aligned) {
-      record('rhythm', a, b, `Onset moved by ${roundQuarterBeats(b.onset - a.onset)} quarter beats (generated minus reference).`);
+      record('rhythm', referenceNote, generatedNote, `Onset moved by ${roundQuarterBeats(generatedNote.onset - referenceNote.onset)} quarter beats (generated minus reference).`);
     }
-    if (!near(length(a), length(b))) {
-      record('rhythm', a, b, `Duration is ${roundQuarterBeats(length(b))} quarter beats versus the reference’s ${roundQuarterBeats(length(a))}.`);
+    if (!near(length(referenceNote), length(generatedNote))) {
+      record('rhythm', referenceNote, generatedNote, `Duration is ${roundQuarterBeats(length(generatedNote))} quarter beats versus the reference’s ${roundQuarterBeats(length(referenceNote))}.`);
       // A detached MIDI release can support either a short written note or
       // articulation of a longer note. Exact nominal MIDI is clear evidence.
-      const raw = b.performance;
+      const raw = generatedNote.performance;
       const playedLength = raw && (raw.offsetSeconds - raw.onsetSeconds) * handoff.tempoBPM / 60;
-      const shortened = playedLength != null && playedLength < length(a) - 1e-7;
-      if (shortened && (a.detached || !near(playedLength / gridSize, Math.round(playedLength / gridSize)))) {
-        record('decisions', a, b, 'The early release could indicate articulation or a shorter written note, so I recommend retaining the reference duration pending your judgment.');
+      const shortened = playedLength != null && playedLength < length(referenceNote) - 1e-7;
+      if (shortened && (referenceNote.detached || !near(playedLength / gridSize, Math.round(playedLength / gridSize)))) {
+        record('decisions', referenceNote, generatedNote, 'The early release could indicate articulation or a shorter written note, so I recommend retaining the reference duration pending your judgment.');
       }
-    } else if (aligned && (a.segments.length !== b.segments.length ||
-      a.segments.some((part, i) => !near(part.end, b.segments[i].end)))) {
-      record('spelling', a, b, 'Different tie spelling preserves the attack and release.');
+    } else if (aligned && (referenceNote.segments.length !== generatedNote.segments.length ||
+      referenceNote.segments.some((part, i) => !near(part.end, generatedNote.segments[i].end)))) {
+      record('spelling', referenceNote, generatedNote, 'Different tie spelling preserves the attack and release.');
     }
     const staffRoute = n => n.segments.filter((s, i, all) => !i || s.staff !== all[i - 1].staff);
-    const from = staffRoute(a), to = staffRoute(b);
+    const from = staffRoute(referenceNote), to = staffRoute(generatedNote);
     if (from.length !== to.length || from.some((s, i) => s.staff !== to[i].staff ||
-      (i > 0 && !near(s.onset - a.onset, to[i].onset - b.onset)))) {
-      record('staff', a, b, `Reference staff ${from.map(s => s.staff).join(' → ')}, generated staff ${to.map(s => s.staff).join(' → ')}.`);
+      (i > 0 && !near(s.onset - referenceNote.onset, to[i].onset - generatedNote.onset)))) {
+      record('staff', referenceNote, generatedNote, `Reference staff ${from.map(s => s.staff).join(' → ')}, generated staff ${to.map(s => s.staff).join(' → ')}.`);
     }
   }
 
   function unmatched(note, missing) {
     const opposite = (missing ? gen : ref).get(note.midi) ?? [];
     const sustained = opposite.find(other => other.onset < note.onset && other.end > note.onset && !near(other.end, note.onset));
-    const a = missing ? note : sustained, b = missing ? sustained : note;
+    const referenceNote = missing ? note : sustained, generatedNote = missing ? sustained : note;
     if (sustained) {
-      record('rhythm', a, b, `${missing ? 'Missing' : 'Extra'} reattack at quarter beat ${roundQuarterBeats(note.onset)} from score zero.`, note);
+      record('rhythm', referenceNote, generatedNote, `${missing ? 'Missing' : 'Extra'} reattack at quarter beat ${roundQuarterBeats(note.onset)} from score zero.`, note);
     } else {
-      record('pitch', a, b, `${missing ? 'Missing' : 'Extra'} pitch at quarter beat ${roundQuarterBeats(note.onset)} from score zero.`, note);
+      record('pitch', referenceNote, generatedNote, `${missing ? 'Missing' : 'Extra'} pitch at quarter beat ${roundQuarterBeats(note.onset)} from score zero.`, note);
     }
   }
 

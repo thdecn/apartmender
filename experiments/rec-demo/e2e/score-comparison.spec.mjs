@@ -71,6 +71,11 @@ test('a late attack is a rhythm difference, including shifts greater than a beat
   expect(shifted.rows.pitch).toEqual([]);
   expect(shifted.rows.rhythm).toHaveLength(2);
   expect(shifted.rows.rhythm.every(row => row.includes('Onset moved by 0.75'))).toBe(true);
+  const phrase = note('C', 1) + rest(3) + note('C', 2);
+  const delayed = await report(page, score(rest(4) + phrase), score(phrase));
+  expect(delayed.rows.pitch).toEqual([]);
+  expect(delayed.rows.rhythm).toHaveLength(2);
+  expect(delayed.rows.rhythm.every(row => row.includes('Onset moved by 1'))).toBe(true);
 });
 
 test('a late detached attack can also need a duration decision and retains each score’s pitch spelling', async ({ page }) => {

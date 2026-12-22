@@ -329,7 +329,10 @@ correct the selection or retry the same pair. **Back to recording demo** returns
 to the recording engines. Run `npx playwright test e2e/midi-lab.spec.mjs` after
 building to exercise the view with Chromium and WebKit.
 
-The comparison uses quarter beats from score zero. Expand the pitch and rhythm
+The comparison pairs attacks of the same sounding pitch in written order. When
+one side has extra attacks, it minimizes total onset displacement, then uses
+duration and staff to break ties. Findings identify the written bar and beat.
+Expand the pitch and rhythm
 summaries for individual findings. A tied span counts as one attack. Timing,
 tie spelling and staff assignment are compared independently. “Compare bar”
 marks the relevant bars on the display copies. Original XML and saved bundles
