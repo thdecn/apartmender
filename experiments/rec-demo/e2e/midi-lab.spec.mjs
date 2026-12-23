@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const corpus = new URL('../fixtures/notation-lab/', import.meta.url);
-const fixturePath = name => fileURLToPath(new URL(name, corpus));
+const fixturePath = (name, directory = corpus) => fileURLToPath(new URL(name, directory));
 const { fixtures } = JSON.parse(readFileSync(fixturePath('manifest.json'), 'utf8'));
 
 async function openLab(page) {
@@ -14,9 +14,9 @@ async function openLab(page) {
   await page.getByRole('link', { name: 'Open MIDI laboratory' }).click();
 }
 
-async function selectPair(page, id) {
-  await page.getByLabel('MIDI performance').setInputFiles(fixturePath(id + '.mid'));
-  await page.getByLabel('Reference MusicXML').setInputFiles(fixturePath(id + '.musicxml'));
+async function selectPair(page, id, directory = corpus) {
+  await page.getByLabel('MIDI performance').setInputFiles(fixturePath(id + '.mid', directory));
+  await page.getByLabel('Reference MusicXML').setInputFiles(fixturePath(id + '.musicxml', directory));
 }
 
 test('compare every starter pair from the demo without preparing recording engines', async ({ page }, testInfo) => {
@@ -227,4 +227,19 @@ test('bundle verifies playback and written ties independently across a barline',
   }
   await openBundleFile(page, saved);
   await expect(page.locator('#lab-status')).toContainText('Loaded the first page');
+});
+
+test('Grade 1 Reinagle Minuet in C preserves pitch and rhythm across the written score', async ({ page }) => {
+  const directory = new URL('../fixtures/abrsm/grade-1-reinagle/', import.meta.url);
+  await openLab(page);
+  await selectPair(page, 'reinagle-minuet-in-c', directory);
+  await page.getByRole('button', { name: 'Compare scores' }).click();
+  await expect(page.locator('#lab-status')).toContainText('Loaded the first page');
+  await expect(page.locator('#events tr')).toHaveCount(100);
+  const findings = page.locator('#notation-findings');
+  await expect(page.locator('#timing')).toContainText('120 quarter-note BPM · 3/4 meter');
+  await expect(page.locator('#timing')).toContainText('24 s · 100 note events');
+  await expect(findings).toContainText('Missing and extra pitches (0)');
+  await expect(findings).toContainText('Rhythm differences (0)');
+  await expect(findings).toContainText('Musical decisions for owner review (0)');
 });
