@@ -229,17 +229,27 @@ test('bundle verifies playback and written ties independently across a barline',
   await expect(page.locator('#lab-status')).toContainText('Loaded the first page');
 });
 
-test('Grade 1 Reinagle Minuet in C preserves pitch and rhythm across the written score', async ({ page }) => {
-  const directory = new URL('../fixtures/abrsm/grade-1-reinagle/', import.meta.url);
-  await openLab(page);
-  await selectPair(page, 'reinagle-minuet-in-c', directory);
-  await page.getByRole('button', { name: 'Compare scores' }).click();
-  await expect(page.locator('#lab-status')).toContainText('Loaded the first page');
-  await expect(page.locator('#events tr')).toHaveCount(100);
-  const findings = page.locator('#notation-findings');
-  await expect(page.locator('#timing')).toContainText('120 quarter-note BPM · 3/4 meter');
-  await expect(page.locator('#timing')).toContainText('24 s · 100 note events');
-  await expect(findings).toContainText('Missing and extra pitches (0)');
-  await expect(findings).toContainText('Rhythm differences (0)');
-  await expect(findings).toContainText('Musical decisions for owner review (0)');
-});
+const gradedPieces = [
+  { title: 'Grade 1 Reinagle Minuet in C', folder: 'grade-1-reinagle', id: 'reinagle-minuet-in-c',
+    attacks: 100, tempo: 120, seconds: 24 },
+  { title: 'Grade 2 Petzold Minuet in G minor', folder: 'grade-2-petzold', id: 'petzold-minuet-in-g-minor',
+    attacks: 199, tempo: 140, seconds: 41.142816 },
+];
+
+for (const piece of gradedPieces) {
+  test(piece.title + ' preserves pitch and rhythm across the written score', async ({ page }) => {
+    const directory = new URL('../fixtures/abrsm/' + piece.folder + '/', import.meta.url);
+    await openLab(page);
+    await selectPair(page, piece.id, directory);
+    await page.getByRole('button', { name: 'Compare scores' }).click();
+    await expect(page.locator('#lab-status')).toContainText('Loaded the first page');
+    await expect(page.locator('#events tr')).toHaveCount(piece.attacks);
+    const timing = page.locator('#timing');
+    await expect(timing).toContainText(piece.tempo + ' quarter-note BPM · 3/4 meter');
+    const findings = page.locator('#notation-findings');
+    await expect(timing).toContainText(piece.seconds + ' s · ' + piece.attacks + ' note events');
+    await expect(findings).toContainText('Missing and extra pitches (0)');
+    await expect(findings).toContainText('Rhythm differences (0)');
+    await expect(findings).toContainText('Musical decisions for owner review (0)');
+  });
+}
