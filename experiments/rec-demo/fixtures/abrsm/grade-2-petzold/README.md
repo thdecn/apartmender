@@ -7,3 +7,11 @@
 **Fixture edition.** Both files play the two 16-bar sections once in written order. The MusicXML uses one grand staff, collects equal-duration right-hand voices into chords at the two cadences, and retains the ornament signs. The MIDI was exported from the MusicXML using the written pitches and full nominal durations, with ornaments left unrealized. It uses separate piano tracks for the hands, uniform attack velocity 75, 480 ticks per quarter, and the source’s constant quarter-note tempo of 140 in 3/4. The 199 attacks and releases match an independent LilyPond compilation of the source played once, including pitch and exact quarter-note positions. The MIDI Lab importer accepts the pair at tick zero and reports 41.142816 seconds over 32 bars.
 
 **Listening reference.** The Harp Pianist identifies the same minuet as Grade 2 A2 in the 2027–28 syllabus. The video is linked for listening only. [Watch the piano performance](https://www.youtube.com/watch?v=OpyICfg3G-I)
+
+## MIDI Lab comparison
+
+Across the 32 written bars, MIDI Lab reconstructed all 199 attacks with zero missing or extra pitches, zero rhythm differences and zero decisions for musical review. This run uses the fixture’s written pitches and durations, with the printed ornaments left unrealized. Run `npm run lab:verify` from `experiments/rec-demo` to repeat the browser comparison alongside Reinagle and the starter fixtures.
+
+**Staff placement.** Seven D4s (bars 4, 8, 12, 13, 24, 25 and 28) and six C4s (bars 4, 8, 12, 14, 24 and 26) move from the lower staff in the reference to the upper staff in the reconstruction. At bar 32, beat 1, the reference’s upper-staff B♭3 appears on the lower staff as A♯3.
+
+**Tie spelling.** The bass notes at bar 16, beat 2 (B♭2, generated as A♯2), and bar 32, beat 2 (G2), have different tie spellings. Both preserve the original attack and release.
