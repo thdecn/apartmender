@@ -1,6 +1,7 @@
 import { musicalStructure } from './musical-structure.mjs';
 import { test, expect } from '@playwright/test';
 import { midiBytes, noteOn, noteOff, end, referenceXML } from '../fixtures/midi-import-samples.mjs';
+import { buildStraightScore } from '../src/score.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -234,6 +235,8 @@ const gradedPieces = [
     attacks: 100, tempo: 120, seconds: 24 },
   { title: 'Grade 2 Petzold Minuet in G minor', folder: 'grade-2-petzold', id: 'petzold-minuet-in-g-minor',
     attacks: 199, tempo: 140, seconds: 41.142816 },
+  { title: 'Grade 3 Minuet in G', folder: 'grade-3-minuet', id: 'minuet-in-g-bwv-anh-116',
+    attacks: 310, tempo: 125, seconds: 57.6 },
 ];
 
 for (const piece of gradedPieces) {
@@ -253,3 +256,23 @@ for (const piece of gradedPieces) {
     await expect(findings).toContainText('Musical decisions for owner review (0)');
   });
 }
+
+test('a saved triplet score reopens with its original rhythm policy and bracket marks', async ({ page }) => {
+  await openLab(page);
+  await selectPair(page, 'minuet-in-g-bwv-anh-116', new URL('../fixtures/abrsm/grade-3-minuet/', import.meta.url));
+  await page.getByRole('button', { name: 'Compare scores' }).click();
+  const saved = await saveBundle(page);
+  expect(saved.configuration.rhythmPolicy).toBe('complete-eighth-triplets');
+  expect(saved.result.musicXML.match(/<time-modification>/g)).toHaveLength(6);
+  const reopenXML = musicXML => openBundleFile(page, { ...saved, result: { ...saved.result, musicXML } });
+  await reopenXML(saved.result.musicXML.replace('id="n1t0"', 'id="first-note"'));
+  await expect(page.locator('#lab-status')).toContainText('Loaded the first page');
+  await reopenXML(saved.result.musicXML.replace('<tuplet type="stop"/>', ''));
+  await expect(page.locator('#lab-error')).toContainText('differs from the saved bundle');
+
+  const configuration = { durationPolicy: 'infer-short-release', scoreOriginTick: 0 };
+  const { musicXML, quantization } = buildStraightScore(saved.result.handoff, configuration);
+  await openBundleFile(page, { ...saved, configuration, result: { ...saved.result, musicXML, quantization } });
+  await expect(page.locator('#lab-status')).toContainText('Loaded the first page');
+  await expect(page.locator('#generated-xml')).toHaveText(musicXML);
+});

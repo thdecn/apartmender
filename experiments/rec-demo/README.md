@@ -3,7 +3,7 @@
 This is the frontend for Sludge Bead `sludge-0z8.8` (same-take engine comparison),
 following merged `.1` feasibility, `.2` capture/count-in, `.3` event adapter,
 `.4` straight MusicXML and `.6` full-score viewer under epic `sludge-0z8`. The owner chose the viewer before `.5` triplets;
-triplet interpretation remains mandatory and unimplemented.
+triplet interpretation for acoustic recordings remains pending. The separate MIDI Lab recognizes complete performed eighth-note triplets.
 It is stacked on Apartmender's `codex/rec-demo` branch. Sludge remains the
 backend repository and owns the approved scope and Beads tracking. The
 recording demo's capture/transcription runs entirely in the browser and
@@ -277,14 +277,12 @@ license notice in the immutable release cohort.
 
 ## MIDI reconstruction with known timing
 
-The same `buildStraightScore` builder accepts the importer's reduced
+The MIDI Lab builder accepts the importer's reduced
 `score-start` handoff. Pass only `imported.handoff`, never the source MusicXML
 or its voices, staves, spelling, articulation or written durations:
 
 ```js
-const score = buildStraightScore(imported.handoff, {
-  durationPolicy: 'infer-short-release',
-});
+const score = buildMidiLabScore(imported.handoff);
 ```
 
 The default `nearest-grid` policy preserves recording behavior. The optional
@@ -302,7 +300,7 @@ assumptions, `inferredReleaseNoteIds` and actual maximum onset/offset errors.
 The caller's raw events, timings and velocity/strength provenance stay intact.
 Silence uses source duration, and the final bar receives rests. Existing staff,
 voice, tie and beaming heuristics still apply. Straight constant 2/4, 3/4 or
-4/4 timing is supported. Ambiguous articulation, triplets, pedal, automatic
+4/4 timing is supported. For a complete group of three equal eighth-note triplets in one inferred voice, MIDI Lab checks each performed onset and release against thirds of a quarter beat, allowing for MIDI tick and tempo rounding. It writes these groups with a 3:2 time modification, bracket endpoints and twelve divisions per quarter. Incomplete groups keep the straight-grid reading. Ambiguous articulation, pedal, automatic
 dynamics and tempo inference remain outside this slice.
 
 `node --test test/midi-score.test.mjs` checks all five original corpus pairs and
@@ -371,7 +369,7 @@ Version 1 uses a UTF-8 JSON object with `format: "apartmender-midi-lab"` and
 numeric `version: 1`. Its `sources.midi` and `sources.musicXML` entries each
 contain the file `name`, original bytes in `base64`, and lowercase hexadecimal
 `sha256` over those bytes. The configuration fixes `scoreOriginTick` at zero and
-`durationPolicy` at `infer-short-release`. The `result` stores the complete reduced
+`durationPolicy` at `infer-short-release`. Scores containing detected triplets also store `rhythmPolicy: "complete-eighth-triplets"`. Bundles without this field reproduce their original straight-grid interpretation. The `result` stores the complete reduced
 `handoff` (including timing, alignment and normalized events), generated
 `musicXML`, and `quantization` diagnostics (including rounding errors and
 inferred releases). Reopening checks the version, configuration and source
@@ -380,8 +378,7 @@ recomputed result with the saved evidence. When generated XML differs in seriali
 the declared piano part and compares tempo and indexed musical events, including
 measure durations, written rhythms, pitches, voices, staves, rests and ties.
 Layout coordinates, print directives and generated note IDs do not affect that
-comparison. The generated straight-rhythm format uses one initial quarter-note
-metronome marking with a matching playback tempo and supports ties. Reopening rejects unsupported expressive notation such as pedal or
+comparison. The generated format uses one initial quarter-note metronome marking with a matching playback tempo. It preserves ties and the grouping of supported eighth-note triplets. Reopening rejects unsupported expressive notation such as pedal or
 articulation changes. Original file checksums remain byte-exact.
 An unsupported or inconsistent file
 displays an error and can be replaced. The browser does not keep a history.

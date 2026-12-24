@@ -8,10 +8,10 @@ const VALUES = [[4, 'whole'], [3, 'half', true], [2, 'half'], [1.5, 'quarter', t
     alignment: (dotted ? quarters / 1.5 * 2 : quarters) * DIVISIONS }));
 const SPELLING = [['C', 0], ['C', 1], ['D', 0], ['D', 1], ['E', 0], ['F', 0],
   ['F', 1], ['G', 0], ['G', 1], ['A', 0], ['A', 1], ['B', 0]];
-const fraction = ticks => {
-  let divisor = ticks, remainder = DIVISIONS;
+const fraction = (ticks, divisions = DIVISIONS) => {
+  let divisor = ticks, remainder = divisions;
   while (remainder) [divisor, remainder] = [remainder, divisor % remainder];
-  return { numerator: ticks / divisor, denominator: DIVISIONS / divisor };
+  return { numerator: ticks / divisor, denominator: divisions / divisor };
 };
 
 function quantize(take) {
@@ -90,32 +90,83 @@ function voicesFor(notes) {
   return voices;
 }
 
-function splitSpan(start, end, measureTicks) {
+// Recognize a complete beat in one inferred voice before changing its written
+// subdivision. Inspect every chord member's performed attack AND release.
+function markEighthTriplets(take, voices) {
+  const ticksPerQuarter = take.alignment?.ticksPerQuarter;
+  const tickTolerance = Math.min(1 / 96, 0.5 / (ticksPerQuarter || 480));
+  const onBoundary = (seconds, quarters) => Math.abs(seconds * take.tempoBPM / 60 - quarters)
+    <= tickTolerance + Math.min(1 / 96, quarters * take.tempoBPM / 60_000_000) + 1e-8;
+  let found = false;
+  for (const { groups } of voices) {
+    for (let i = 0; i + 2 < groups.length; i++) {
+      const beat = groups[i].start / DIVISIONS;
+      if (!Number.isInteger(beat)) continue;
+      const run = groups.slice(i, i + 3);
+      if (!run.every((group, index) => group.notes.every(note => {
+        const raw = take.notes[note.id - 1];
+        return onBoundary(raw.onsetSeconds, beat + index / 3)
+          && onBoundary(raw.offsetSeconds, beat + (index + 1) / 3);
+      }))) continue;
+      run.forEach((group, index) => { group.tripletIndex = index; });
+      found = true;
+      i += 2;
+    }
+  }
+  return found;
+}
+
+// Twelve divisions encode both sixteenths and eighth-note triplets exactly.
+// The old four-division representation stays intact for straight scores.
+function useTripletDivisions(voices) {
+  const divisions = DIVISIONS * 3;
+  for (const voice of voices) {
+    for (const group of voice.groups) {
+      group.start *= 3;
+      group.end *= 3;
+      if (group.tripletIndex !== undefined) {
+        const beatStart = group.start - group.start % divisions;
+        group.start = beatStart + group.tripletIndex * divisions / 3;
+        group.end = group.start + divisions / 3;
+      }
+      for (const note of group.notes) {
+        note.start = group.start;
+        note.end = group.end;
+        note.onsetQuarters = fraction(note.start, divisions);
+        note.durationQuarters = fraction(note.end - note.start, divisions);
+      }
+    }
+  }
+  return divisions;
+}
+
+function splitSpan(start, end, measureTicks, scale) {
   const parts = [];
   while (start < end) {
     const inBar = start % measureTicks;
     const remaining = Math.min(end - start, measureTicks - inBar);
     // Longer/dotted values begin on their metric boundary; off-beat spans
     // split and tie instead of obscuring the following beat or half-bar.
-    const value = VALUES.find(value => value.ticks <= remaining && inBar % value.alignment === 0);
-    parts.push({ start, duration: value.ticks, type: value.type, dotted: value.dotted });
-    start += value.ticks;
+    const value = VALUES.find(value => value.ticks * scale <= remaining && inBar % (value.alignment * scale) === 0);
+    parts.push({ start, duration: value.ticks * scale, type: value.type, dotted: value.dotted });
+    start += value.ticks * scale;
   }
   return parts;
 }
 
-function beamVoice(segments) {
-  const short = segment => segment.notes && segment.duration < DIVISIONS;
+function beamVoice(segments, divisions) {
+  const sixteenth = divisions * SIXTEENTH_QUARTERS;
+  const short = segment => segment.notes && segment.duration < divisions;
   for (let i = 0; i < segments.length; i++) {
     const segment = segments[i];
     if (!short(segment)) continue;
     const adjacent = other => other && short(other)
-      && Math.floor(other.start / DIVISIONS) === Math.floor(segment.start / DIVISIONS);
+      && Math.floor(other.start / divisions) === Math.floor(segment.start / divisions);
     const before = adjacent(segments[i - 1]), after = adjacent(segments[i + 1]);
     if (!before && !after) continue;
     segment.beams = [{ number: 1, value: before ? (after ? 'continue' : 'end') : 'begin' }];
-    if (segment.duration === SIXTEENTH_TICKS) {
-      const left = before && segments[i - 1].duration === SIXTEENTH_TICKS, right = after && segments[i + 1].duration === SIXTEENTH_TICKS;
+    if (segment.duration === sixteenth) {
+      const left = before && segments[i - 1].duration === sixteenth, right = after && segments[i + 1].duration === sixteenth;
       segment.beams.push({ number: 2, value: left ? (right ? 'continue' : 'end') : right ? 'begin' : after ? 'forward hook' : 'backward hook' });
     }
   }
@@ -164,23 +215,38 @@ function noteXML(segment, voice, accidentals) {
     const p = pitch(note), stop = segment.start > note.start, start = segment.start + segment.duration < note.end;
     const ties = `${stop ? '<tie type="stop"/>' : ''}${start ? '<tie type="start"/>' : ''}`;
     const marks = `${stop ? '<tied type="stop"/>' : ''}${start ? '<tied type="start"/>' : ''}`;
+    const triplet = segment.tripletIndex !== undefined;
+    const edge = ['start', null, 'stop'][segment.tripletIndex];
+    const tuplet = !index && edge ? `<tuplet type="${edge}"/>` : '';
     const accidental = !stop && accidentals.get(note.id);
     return `<note id="n${note.id}t${segment.start}">${index ? '<chord/>' : ''}<pitch><step>${p.step}</step><alter>${p.alter}</alter><octave>${p.octave}</octave></pitch>`
       + `<duration>${segment.duration}</duration>${ties}<voice>${voice.number}</voice><type>${segment.type}</type>${segment.dotted ? '<dot/>' : ''}`
-      + `${accidental ? `<accidental>${accidental}</accidental>` : ''}${voice.stem ? `<stem>${voice.stem}</stem>` : ''}<staff>${voice.staff}</staff>`
+      + `${accidental ? `<accidental>${accidental}</accidental>` : ''}${triplet ? '<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>' : ''}${voice.stem ? `<stem>${voice.stem}</stem>` : ''}<staff>${voice.staff}</staff>`
       + `${index ? '' : (segment.beams ?? []).map(beam => `<beam number="${beam.number}">${beam.value}</beam>`).join('')}`
-      + `${marks ? `<notations>${marks}</notations>` : ''}</note>`;
+      + `${marks || tuplet ? `<notations>${marks}${tuplet}</notations>` : ''}</note>`;
   }).join('');
 }
 
 export function buildStraightScore(take, { durationPolicy = 'nearest-grid' } = {}) {
+  return buildScore(take, durationPolicy, false);
+}
+
+export function buildMidiLabScore(take) {
+  return buildScore(take, 'infer-short-release', true);
+}
+
+function buildScore(take, durationPolicy, recognizeTriplets) {
   if (!['nearest-grid', 'infer-short-release'].includes(durationPolicy)) throw new Error('Unsupported score duration policy.');
-  const { notes, ticksPerSecond } = quantize(take);
-  const inferredReleaseNoteIds = durationPolicy === 'infer-short-release' ? inferShortReleases(take, notes, ticksPerSecond) : [];
+  const { notes, ticksPerSecond: straightTicksPerSecond } = quantize(take);
+  const inferredReleaseNoteIds = durationPolicy === 'infer-short-release' ? inferShortReleases(take, notes, straightTicksPerSecond) : [];
   const voices = voicesFor(notes);
-  const measureTicks = take.meter.beats * DIVISIONS;
-  const end = notes.reduce((end, note) => Math.max(end, note.end), Math.max(SIXTEENTH_TICKS,
-    Math.round(take.durationSeconds * ticksPerSecond / SIXTEENTH_TICKS) * SIXTEENTH_TICKS));
+  const hasTriplets = recognizeTriplets && markEighthTriplets(take, voices);
+  const divisions = hasTriplets ? useTripletDivisions(voices) : DIVISIONS;
+  const scale = divisions / DIVISIONS;
+  const ticksPerSecond = straightTicksPerSecond * scale;
+  const measureTicks = take.meter.beats * divisions;
+  const end = notes.reduce((end, note) => Math.max(end, note.end), Math.max(scale,
+    Math.round(take.durationSeconds * straightTicksPerSecond) * scale));
   const measureCount = Math.ceil(end / measureTicks);
   if (!Number.isSafeInteger(end) || !Number.isSafeInteger(measureCount)) throw new Error('Score timing exceeds safe integer precision.');
   const measures = [];
@@ -191,29 +257,33 @@ export function buildStraightScore(take, { durationPolicy = 'nearest-grid' } = {
       let cursor = start;
       for (const group of voice.groups) {
         const from = Math.max(start, group.start), to = Math.min(end, group.end);
-        segments.push(...splitSpan(cursor, from, measureTicks));
-        segments.push(...splitSpan(from, to, measureTicks).map(segment => ({ ...segment, notes: group.notes })));
+        segments.push(...splitSpan(cursor, from, measureTicks, scale));
+        if (group.tripletIndex !== undefined) {
+          segments.push({ start: from, duration: to - from, type: 'eighth', notes: group.notes, tripletIndex: group.tripletIndex });
+        } else {
+          segments.push(...splitSpan(from, to, measureTicks, scale).map(segment => ({ ...segment, notes: group.notes })));
+        }
         cursor = to;
       }
-      segments.push(...splitSpan(cursor, end, measureTicks));
+      segments.push(...splitSpan(cursor, end, measureTicks, scale));
       for (const segment of segments) segment.measureRest = !segment.notes && segment.duration === measureTicks;
-      beamVoice(segments);
+      beamVoice(segments, divisions);
       return { ...voice, segments };
     });
     const accidentals = accidentalMap(current);
-    const attributes = m ? '' : `<attributes><divisions>${DIVISIONS}</divisions><key><fifths>0</fifths></key><time><beats>${take.meter.beats}</beats><beat-type>${take.meter.beatType}</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>`;
+    const attributes = m ? '' : `<attributes><divisions>${divisions}</divisions><key><fifths>0</fifths></key><time><beats>${take.meter.beats}</beats><beat-type>${take.meter.beatType}</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>`;
     const tempo = m ? '' : `<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${take.tempoBPM}</per-minute></metronome></direction-type><staff>1</staff><sound tempo="${take.tempoBPM}"/></direction>`;
     measures.push(`<measure number="${m + 1}">${attributes}${tempo}${current.map((voice, index) =>
       `${index ? `<backup><duration>${measureTicks}</duration></backup>` : ''}${voice.segments.map(segment => noteXML(segment, voice, accidentals)).join('')}`).join('')}</measure>`);
   }
   const musicXML = `<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1">${measures.join('')}</part></score-partwise>`;
-  return { schemaVersion: 1, rhythm: 'straight', divisions: DIVISIONS, meter: { ...take.meter }, tempoBPM: take.tempoBPM,
+  return { schemaVersion: 1, rhythm: hasTriplets ? 'straight-and-triplet' : 'straight', divisions, meter: { ...take.meter }, tempoBPM: take.tempoBPM,
     measureCount, voiceCount: voices.length, noteCount: notes.length, notes, musicXML,
     quantization: { gridQuarterNotes: fraction(SIXTEENTH_TICKS), timeOrigin: take.timeOrigin, durationPolicy,
       inferredReleaseNoteIds, assumptions: durationPolicy === 'infer-short-release'
         ? ['Aligned off-grid releases within 6.25% of a written value may extend to its end, bounded by the next same-staff attack and final bar.',
           'Short release may also mean articulation. Ambiguous articulation and arbitrary expressive rhythms remain unsupported.'] : [],
-      policy: `Nearest sixteenth from ${take.timeOrigin === 'score-start' ? 'score' : 'count-in'} zero; minimum one sixteenth; final measure padded with rests.`,
+      policy: (hasTriplets ? 'Complete performed eighth-note triplets retained. ' : '') + `Nearest sixteenth from ${take.timeOrigin === 'score-start' ? 'score' : 'count-in'} zero; minimum one sixteenth; final measure padded with rests.`,
       maxOnsetErrorSeconds: notes.reduce((max, note) => Math.max(max, Math.abs(note.start / ticksPerSecond - take.notes[note.id - 1].onsetSeconds)), 0),
       maxOffsetErrorSeconds: notes.reduce((max, note) => Math.max(max, Math.abs(note.end / ticksPerSecond - take.notes[note.id - 1].offsetSeconds)), 0) } };
 }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { decodeMidiEvents } from '../src/midi-import.mjs';
-import { buildStraightScore } from '../src/score.mjs';
+import { buildMidiLabScore, buildStraightScore } from '../src/score.mjs';
 import { takeFromTicks } from '../fixtures/straight-scores.mjs';
 
 const root = new URL('../fixtures/notation-lab/', import.meta.url);
@@ -58,4 +58,30 @@ test('recording defaults and provenance remain intact and unsupported policies f
   Object.assign(take.notes[0], { estimatedVelocity: 87, velocitySource: 'midi', estimatedStrength: .6, strengthSource: 'basic-pitch' });
   const original = structuredClone(take);
   buildStraightScore(take, interpretation);assert.deepEqual(take, original);
+});
+
+test('a complete beat of three equal attacks uses eighth-note triplets in MIDI Lab', () => {
+  const edges = [0, 4 / 3, 8 / 3, 4];
+  const events = edges.slice(0, 3).map((start, i) => [64, start, edges[i + 1]]);
+  const take = imported([...events, [67, 0, edges[1]], [48, 0, 8]]);
+  const score = buildMidiLabScore(take);
+  assert.equal(score.divisions, 12);
+  assert.deepEqual(score.notes.map(n => [n.start, n.end]), [[0, 4], [4, 8], [8, 12], [0, 4], [0, 24]]);
+  assert.equal((score.musicXML.match(/<time-modification>/g) ?? []).length, 4);
+  assert.equal((score.musicXML.match(/<tuplet type="start"\/>/g) ?? []).length, 1);
+  assert.equal((score.musicXML.match(/<tuplet type="stop"\/>/g) ?? []).length, 1);
+  assert.equal(score.quantization.maxOnsetErrorSeconds, 0);
+  assert.equal(score.quantization.maxOffsetErrorSeconds, 0);
+  assert.equal(buildStraightScore(take, interpretation).divisions, 4);
+});
+
+test('incomplete triplets, shortened releases and straight syncopation keep straight-grid behavior', () => {
+  for (const events of [
+    [[64, 0, 4 / 3], [65, 4 / 3, 8 / 3]],
+    [[64, 0, 4 / 3], [65, 4 / 3, 2], [67, 8 / 3, 4]],
+    [[64, 0, 1], [65, 1, 3], [67, 3, 4]],
+  ]) {
+    const take = imported(events);
+    assert.deepEqual(buildMidiLabScore(take), buildStraightScore(take, interpretation));
+  }
 });

@@ -28,9 +28,9 @@ export async function generatedMeasures(doc) {
   if (doc.documentElement.querySelectorAll(':scope > part-list').length !== 1) {
     throw new Error('Expected one piano part list.');
   }
-  // The straight-rhythm builder emits ties but no expressive markings. The
+  // The builders emit ties and simple tuplet brackets. The
   // general notation index accepts some markings without exposing their values.
-  if (doc.querySelector('note > notations > :not(tied), note[dynamics], note[end-dynamics], note[attack], note[release], note[pizzicato]')) {
+  if (doc.querySelector('note > notations > :not(tied, tuplet), note[dynamics], note[end-dynamics], note[attack], note[release], note[pizzicato]')) {
     throw new Error('Unsupported expression in saved score.');
   }
   const directions = doc.querySelectorAll('part > measure > direction');
@@ -52,6 +52,12 @@ export async function generatedMeasures(doc) {
         chord: note.chord, grace: note.grace,
         playbackTies: Array.from(source.querySelectorAll(':scope > tie'), tie => tie.getAttribute('type')).sort(),
         writtenTies: Array.from(source.querySelectorAll(':scope > notations > tied'), tie => tie.getAttribute('type')).sort(),
+        tupletMarks: Array.from(source.querySelectorAll(':scope > notations > tuplet'), mark => {
+          if (mark.children.length || [...mark.attributes].some(a => !['type', 'id', 'xml:id'].includes(a.name))) {
+            throw new Error('Unsupported tuplet marking in saved score.');
+          }
+          return mark.getAttribute('type');
+        }),
         beams: note.beams, tuplet: note.tuplet, accidental: note.accidental, context: note.context,
         type: source.querySelector(':scope > type')?.textContent.trim() ?? null,
         dots: source.querySelectorAll(':scope > dot').length,
