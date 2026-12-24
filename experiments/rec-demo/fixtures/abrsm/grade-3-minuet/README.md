@@ -7,3 +7,9 @@ Allen Garvin typeset *Menuet*, BWV Anh. 116, from the Bach-Gesellschaft edition 
 The MusicXML preserves both staves, the original pitches, written note lengths, beams and triplet slurs. It uses Garvin's playback tempo of quarter note = 125. Both repeated sections play once in written order, bars 1–16 followed by 17–40. The MIDI was exported directly from the saved MusicXML at 480 ticks per quarter with nominal note lengths, constant velocity 80, no pedal and no count-in. Both files begin at score zero.
 
 LilyPond 2.26.0 independently compiled Garvin's edition. Its 310 note attacks, pitches and releases matched the export within one source MIDI tick (384 ticks per quarter). The rec-demo MIDI Lab imported the fixture pair in Chromium and returned 310 notes in 3/4 at 125 BPM over 57.6 seconds.
+
+## MIDI Lab comparison
+
+Across 40 written bars the reconstructed score preserves all 310 attacks with zero pitch or rhythm differences. The original straight-grid reconstruction reported ten onset and duration differences at beat 1 of bars 15 and 23. In both bars, three equal attacks and releases divide the quarter beat into thirds. MIDI Lab now recognizes each group from the reduced MIDI events and writes three eighth-note triplets.
+
+The comparison found zero staff-placement or tie-spelling differences and zero decisions for musical review. Run `npm run lab:verify` in `experiments/rec-demo` to repeat the comparison alongside the earlier grades and starter fixtures.

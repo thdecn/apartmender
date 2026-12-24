@@ -2,15 +2,21 @@ import { sha256Hex } from './sha256.mjs';
 import { prepareMusicXMLForLocalParsing } from './local-score-xml.mjs';
 import { generatedMeasures } from './generated-measures.mjs';
 import { importMidiPair, readReferenceTiming } from './midi-import.mjs';
-import { buildStraightScore } from './score.mjs';
+import { buildMidiLabScore, buildStraightScore } from './score.mjs';
 
 const format = 'apartmender-midi-lab';
 const version = 1;
-const configuration = Object.freeze({ scoreOriginTick: 0, durationPolicy: 'infer-short-release' });
+const straightConfiguration = Object.freeze({ scoreOriginTick: 0, durationPolicy: 'infer-short-release' });
 
-export async function reconstructExperiment(midiFile, musicXMLFile) {
+const tripletConfiguration = Object.freeze({ ...straightConfiguration, rhythmPolicy: 'complete-eighth-triplets' });
+
+export async function reconstructExperiment(midiFile, musicXMLFile, configuration = tripletConfiguration) {
+  if (![straightConfiguration, tripletConfiguration].some(policy => sameJSON(policy, configuration))) {
+    throw new Error('Unsupported bundle configuration.');
+  }
   const pair = await importMidiPair({ midiFile, musicXMLFile, scoreOriginTick: configuration.scoreOriginTick });
-  const score = buildStraightScore(pair.handoff, { durationPolicy: configuration.durationPolicy });
+  const score = configuration.rhythmPolicy
+    ? buildMidiLabScore(pair.handoff) : buildStraightScore(pair.handoff, configuration);
   return { pair, score };
 }
 
@@ -40,6 +46,7 @@ function evidence({ pair, score }) {
 export async function serializeBundle(experiment) {
   const { sources } = experiment.pair;
   const [midi, musicXML] = await Promise.all([packSource(sources.midi), packSource(sources.musicXML)]);
+  const configuration = experiment.score.rhythm === 'straight' ? straightConfiguration : tripletConfiguration;
   return JSON.stringify({ format, version, sources: { midi, musicXML }, configuration, result: evidence(experiment) });
 }
 
@@ -72,11 +79,10 @@ export async function reopenBundle(file) {
   const bundle = JSON.parse(await file.text());
   if (bundle?.format !== format) throw new Error('Select a MIDI laboratory bundle.');
   if (bundle.version !== version) throw new Error('Unsupported MIDI laboratory bundle version.');
-  if (!sameJSON(configuration, bundle.configuration)) throw new Error('Unsupported bundle configuration.');
   const [midi, musicXML] = await Promise.all([
     unpackSource(bundle.sources?.midi, 'MIDI'), unpackSource(bundle.sources?.musicXML, 'MusicXML'),
   ]);
-  const experiment = await reconstructExperiment(midi, musicXML);
+  const experiment = await reconstructExperiment(midi, musicXML, bundle.configuration ?? null);
   const { musicXML: savedXML, ...savedEvidence } = bundle.result ?? {};
   const { musicXML: generatedXML, ...rebuiltEvidence } = evidence(experiment);
   if (!sameJSON(rebuiltEvidence, savedEvidence) || !await sameGeneratedScore(generatedXML, savedXML)) {
