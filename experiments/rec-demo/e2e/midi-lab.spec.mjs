@@ -265,10 +265,18 @@ test('a saved triplet score reopens with its original rhythm policy and bracket 
   expect(saved.configuration.rhythmPolicy).toBe('complete-eighth-triplets');
   expect(saved.result.musicXML.match(/<time-modification>/g)).toHaveLength(6);
   const reopenXML = musicXML => openBundleFile(page, { ...saved, result: { ...saved.result, musicXML } });
-  await reopenXML(saved.result.musicXML.replace('id="n1t0"', 'id="first-note"'));
+  const repositioned = saved.result.musicXML.replace('<tuplet type="start"/>', '<tuplet type="start" default-x="5" relative-y="2"/>');
+  expect(repositioned).not.toBe(saved.result.musicXML);
+  await reopenXML(repositioned.replace('</time-modification>', '<normal-type>eighth</normal-type></time-modification>'));
   await expect(page.locator('#lab-status')).toContainText('Loaded the first page');
-  await reopenXML(saved.result.musicXML.replace('<tuplet type="stop"/>', ''));
-  await expect(page.locator('#lab-error')).toContainText('differs from the saved bundle');
+  for (const changed of [
+    saved.result.musicXML.replace('<tuplet type="stop"/>', ''),
+    saved.result.musicXML.replace('</time-modification>', '<normal-type>quarter</normal-type></time-modification>'),
+    saved.result.musicXML.replace('</time-modification>', '<normal-type>eighth</normal-type><normal-dot/></time-modification>'),
+  ]) {
+    await reopenXML(changed);
+    await expect(page.locator('#lab-error')).toContainText('differs from the saved bundle');
+  }
 
   const configuration = { durationPolicy: 'infer-short-release', scoreOriginTick: 0 };
   const { musicXML, quantization } = buildStraightScore(saved.result.handoff, configuration);

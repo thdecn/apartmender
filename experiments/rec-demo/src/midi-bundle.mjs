@@ -11,9 +11,12 @@ const straightConfiguration = Object.freeze({ scoreOriginTick: 0, durationPolicy
 const tripletConfiguration = Object.freeze({ ...straightConfiguration, rhythmPolicy: 'complete-eighth-triplets' });
 
 export async function reconstructExperiment(midiFile, musicXMLFile, configuration = tripletConfiguration) {
+  if (![straightConfiguration, tripletConfiguration].some(policy => sameJSON(policy, configuration))) {
+    throw new Error('Unsupported bundle configuration.');
+  }
   const pair = await importMidiPair({ midiFile, musicXMLFile, scoreOriginTick: configuration.scoreOriginTick });
-  const score = configuration === straightConfiguration
-    ? buildStraightScore(pair.handoff, straightConfiguration) : buildMidiLabScore(pair.handoff);
+  const score = configuration.rhythmPolicy
+    ? buildMidiLabScore(pair.handoff) : buildStraightScore(pair.handoff, configuration);
   return { pair, score };
 }
 
@@ -76,12 +79,10 @@ export async function reopenBundle(file) {
   const bundle = JSON.parse(await file.text());
   if (bundle?.format !== format) throw new Error('Select a MIDI laboratory bundle.');
   if (bundle.version !== version) throw new Error('Unsupported MIDI laboratory bundle version.');
-  const configuration = [straightConfiguration, tripletConfiguration].find(policy => sameJSON(policy, bundle.configuration));
-  if (!configuration) throw new Error('Unsupported bundle configuration.');
   const [midi, musicXML] = await Promise.all([
     unpackSource(bundle.sources?.midi, 'MIDI'), unpackSource(bundle.sources?.musicXML, 'MusicXML'),
   ]);
-  const experiment = await reconstructExperiment(midi, musicXML, configuration);
+  const experiment = await reconstructExperiment(midi, musicXML, bundle.configuration ?? null);
   const { musicXML: savedXML, ...savedEvidence } = bundle.result ?? {};
   const { musicXML: generatedXML, ...rebuiltEvidence } = evidence(experiment);
   if (!sameJSON(rebuiltEvidence, savedEvidence) || !await sameGeneratedScore(generatedXML, savedXML)) {

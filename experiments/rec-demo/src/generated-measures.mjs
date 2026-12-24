@@ -47,19 +47,24 @@ export async function generatedMeasures(doc) {
       a.staff - b.staff || a.voice.localeCompare(b.voice) || a.sourceNoteOrdinal - b.sourceNoteOrdinal);
     const events = ordered.map(note => {
       const source = written[note.sourceNoteOrdinal - 1];
+      const writtenType = source.querySelector(':scope > type')?.textContent.trim() ?? null;
+      const normalTypes = source.querySelectorAll(':scope > time-modification > normal-type');
+      if (normalTypes.length > 1) throw new Error('Ambiguous tuplet normal type in saved score.');
       return {
         pitch: note.pitch, onset: note.onset, duration: note.duration, staff: note.staff, voice: note.voice,
         chord: note.chord, grace: note.grace,
         playbackTies: Array.from(source.querySelectorAll(':scope > tie'), tie => tie.getAttribute('type')).sort(),
         writtenTies: Array.from(source.querySelectorAll(':scope > notations > tied'), tie => tie.getAttribute('type')).sort(),
         tupletMarks: Array.from(source.querySelectorAll(':scope > notations > tuplet'), mark => {
-          if (mark.children.length || [...mark.attributes].some(a => !['type', 'id', 'xml:id'].includes(a.name))) {
+          if (mark.children.length || [...mark.attributes].some(a => !['type', 'id', 'xml:id', 'default-x', 'default-y', 'relative-x', 'relative-y'].includes(a.name))) {
             throw new Error('Unsupported tuplet marking in saved score.');
           }
           return mark.getAttribute('type');
         }),
-        beams: note.beams, tuplet: note.tuplet, accidental: note.accidental, context: note.context,
-        type: source.querySelector(':scope > type')?.textContent.trim() ?? null,
+        beams: note.beams,
+        tuplet: note.tuplet && { ...note.tuplet, normalType: normalTypes[0]?.textContent.trim() ?? writtenType,
+          normalDots: source.querySelectorAll(':scope > time-modification > normal-dot').length }, accidental: note.accidental, context: note.context,
+        type: writtenType,
         dots: source.querySelectorAll(':scope > dot').length,
       };
     });
