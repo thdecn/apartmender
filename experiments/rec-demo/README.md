@@ -390,7 +390,10 @@ The raw event table/handoff retain their original seconds and estimated strength
 
 Implementation defaults are deterministic and general:
 
-- One tick is a sixteenth (`divisions=4` per quarter). Onsets and offsets round
+- The initial straight grid uses four ticks per quarter. When a complete triplet
+  is recognized, the entire score and its diagnostic note positions use twelve
+  ticks per quarter: three ticks per sixteenth and four per triplet eighth.
+  On the initial grid, onsets and offsets round
   independently to the nearest tick from count-in zero, with half ticks rounding
   forward and a minimum one-sixteenth duration. No first-attack alignment, tempo
   redetection, note merging or silent deletion. Sub-grid repeated attacks can

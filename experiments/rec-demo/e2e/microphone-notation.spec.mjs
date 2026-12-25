@@ -34,9 +34,29 @@ test('microphone results engrave triplets and short releases from unchanged dete
     expect(score.quantization.timeOrigin).toBe('count-in-end');
     expect(score.quantization.inferredReleaseNoteIds).toEqual([1]);
     expect(score.notes[0].durationQuarters).toEqual({ numerator: 4, denominator: 1 });
-    expect(score.musicXML.match(/<actual-notes>3<\/actual-notes><normal-notes>2<\/normal-notes>/g)).toHaveLength(3);
-    expect(score.musicXML).toContain('<tuplet type="start"/>');
-    expect(score.musicXML).toContain('<tuplet type="stop"/>');
-    expect(score.notes.slice(-2).map(n => [n.pitchMidi, n.start, n.end])).toEqual([[81, 24, 27], [81, 30, 33]]);
+    const upperVoice = await page.evaluate(xml => {
+      const doc = new DOMParser().parseFromString(xml, 'application/xml');
+      return [...doc.querySelectorAll('measure[number="1"] > note')]
+        .filter(note => note.querySelector('voice').textContent === '1')
+        .map(note => ({
+          pitch: note.querySelector('step')?.textContent ?? 'rest',
+          ticks: Number(note.querySelector('duration').textContent),
+          ratio: [...note.querySelectorAll('actual-notes, normal-notes')].map(count => count.textContent).join(':'),
+          bracket: note.querySelector('tuplet')?.getAttribute('type'),
+        }));
+    }, score.musicXML);
+    expect(upperVoice.filter(note => note.ratio)).toEqual([
+      { pitch: 'C', ticks: 4, ratio: '3:2', bracket: 'start' },
+      { pitch: 'D', ticks: 4, ratio: '3:2', bracket: undefined },
+      { pitch: 'E', ticks: 4, ratio: '3:2', bracket: 'stop' },
+    ]);
+    // F and G fall back to the straight grid. G spans two tied sixteenths.
+    // The following repeated A attacks each retain their own intervening rest.
+    expect(upperVoice.slice(3, 10).map(note => [note.pitch, note.ticks])).toEqual([
+      ['F', 3], ['G', 3], ['G', 3], ['rest', 3], ['A', 3], ['rest', 3], ['A', 3],
+    ]);
+    expect(score.notes.slice(4).map(n => [n.pitchMidi, n.start, n.end])).toEqual([
+      [77, 12, 15], [79, 15, 21], [81, 24, 27], [81, 30, 33],
+    ]);
   }
 });
