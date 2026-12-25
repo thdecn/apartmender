@@ -43,7 +43,7 @@ test('two takes use real browser audio, local inference and Verovio; no outbound
     await expect.poll(() => page.evaluate(() => window.testAudioContexts.every(context => context.state === 'closed'))).toBe(true);
   }
   const scoreDownloadEvent = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download straight-rhythm MusicXML' }).click();
+  await page.getByRole('button', { name: 'Download MusicXML' }).click();
   const scoreDownload = await scoreDownloadEvent;
   const scorePath = testInfo.outputPath('captured-straight.musicxml');
   await scoreDownload.saveAs(scorePath);

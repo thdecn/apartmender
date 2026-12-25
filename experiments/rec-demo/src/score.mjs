@@ -37,7 +37,7 @@ function quantize(take) {
   return { notes, ticksPerSecond };
 }
 
-// Only the opt-in lab interpretation treats near-full, off-grid MIDI releases
+// The performed-score interpretation treats near-full, off-grid releases
 // as shortened playback of an aligned written value. Raw events never change.
 function inferShortReleases(take, notes, ticksPerSecond) {
   const measureTicks = take.meter.beats * DIVISIONS;
@@ -231,7 +231,9 @@ export function buildStraightScore(take, { durationPolicy = 'nearest-grid' } = {
   return buildScore(take, durationPolicy, false);
 }
 
-export function buildMidiLabScore(take) {
+export { buildPerformedScore as buildMidiLabScore };
+
+export function buildPerformedScore(take) {
   return buildScore(take, 'infer-short-release', true);
 }
 
