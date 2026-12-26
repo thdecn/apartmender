@@ -5,7 +5,7 @@ import { AudioCapture } from './audio.mjs';
 import { engineIds, engineNames, InferenceWorker, initializeVerovio } from './runtime.mjs';
 import { TapTempo } from './timing.mjs';
 import { createTranscription, engineInput, MODEL_SAMPLE_RATE } from './transcription.mjs';
-import { buildStraightScore } from './score.mjs';
+import { buildPerformedScore } from './score.mjs';
 import { createScoreViewer } from './score-viewer.mjs';
 
 const $ = id => document.getElementById(id);
@@ -204,7 +204,7 @@ async function selectResult(id) {
   $('result-engine').value = id;
   renderNotes(result.transcription.notes);
   $('note-summary').textContent = `${engineNames[id]}: ${$('note-summary').textContent}`;
-  $('score-summary').textContent = `${engineNames[id]} · ${result.score.measureCount} measures of straight-rhythm MusicXML. Triplet interpretation remains pending.`;
+  $('score-summary').textContent = `${engineNames[id]} · ${result.score.measureCount} measures · ${result.score.rhythm === 'straight-and-triplet' ? 'Includes eighth-note triplets' : 'Straight rhythm'}.`;
   $('score-output').hidden = false;
   const display = await scoreViewer.render({ musicXML: result.score.musicXML, noteCount: result.score.noteCount });
   if (current !== generation || request !== selection || owner !== take) return;
@@ -261,7 +261,7 @@ $('stop').addEventListener('click', async () => {
         if (current !== generation) return;
         activeWorker.destroy(); if (worker === activeWorker) worker = undefined;
         entry.transcription = createTranscription(entry.result.notes, audio.metadata);
-        entry.score = buildStraightScore(entry.transcription);
+        entry.score = buildPerformedScore(entry.transcription);
         entry.stopToEventsMs = performance.now() - started;
         entry.eventsWallMs = performance.now() - engineStarted; entry.status = 'complete';
         entry.endedAt = new Date().toISOString();
@@ -304,7 +304,7 @@ window.addEventListener('pagehide', () => {
 
 $('score-download').addEventListener('click', () => {
   const score = take?.engineResults[take.selectedEngine]?.score;
-  if (state === 'complete' && score) downloadFile(`piano-${take.selectedEngine}-straight.musicxml`, score.musicXML, 'application/vnd.recordare.musicxml+xml');
+  if (state === 'complete' && score) downloadFile(`piano-${take.selectedEngine}-${score.rhythm}.musicxml`, score.musicXML, 'application/vnd.recordare.musicxml+xml');
 });
 
 function downloadDiagnostics(filename, capturedTake) {

@@ -81,7 +81,7 @@ test('one captured take compares both real engines with independently selectable
   await expect(page.locator('#note-summary')).toContainText('Magenta Onsets and Frames:');
   await expect(page.locator('#score-viewer img')).toBeVisible();
   const downloadEvent = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download straight-rhythm MusicXML' }).click();
+  await page.getByRole('button', { name: 'Download MusicXML' }).click();
   const scoreDownload = await downloadEvent;
   expect(scoreDownload.suggestedFilename()).toBe('piano-magenta-straight.musicxml');
   const magentaXML = testInfo.outputPath('magenta.musicxml'); await scoreDownload.saveAs(magentaXML);

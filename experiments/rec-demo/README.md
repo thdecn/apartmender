@@ -2,8 +2,7 @@
 
 This is the frontend for Sludge Bead `sludge-0z8.8` (same-take engine comparison),
 following merged `.1` feasibility, `.2` capture/count-in, `.3` event adapter,
-`.4` straight MusicXML and `.6` full-score viewer under epic `sludge-0z8`. The owner chose the viewer before `.5` triplets;
-triplet interpretation for acoustic recordings remains pending. The separate MIDI Lab recognizes complete performed eighth-note triplets.
+`.4` straight MusicXML and `.6` full-score viewer under epic `sludge-0z8`. The recorder and MIDI Lab now share complete eighth-note triplet recognition and short-release interpretation.
 It is stacked on Apartmender's `codex/rec-demo` branch. Sludge remains the
 backend repository and owns the approved scope and Beads tracking. The
 recording demo's capture/transcription runs entirely in the browser and
@@ -33,9 +32,9 @@ resampling/inference. Initial performance silence stays intact.
 
 Results show validated estimated pitch/onset/offset/strength events, with a
 versioned engine-neutral handoff for score construction. Straight rhythms
-through sixteenths become two-staff MusicXML displayed as complete Verovio pages,
+through sixteenths and complete performed eighth-note triplets become two-staff MusicXML displayed as complete Verovio pages,
 with previous/next navigation, Fit width and 150/200/300% zoom. The XML download
-remains available. **Triplet interpretation remains the next slice.** Verovio
+remains available. Verovio
 initialization still uses its rest-measure probe; the viewer subsequently loads
 the actual generated score in a separate toolkit on that same resident module.
 There is no audio upload or server fallback.
@@ -91,7 +90,7 @@ in this worker. CPU inference keeps the page responsive and cancel terminates
 the worker; progress for Magenta is a stage indication, not a measured percent.
 
 Both engines produce the same normalized event handoff and use the exact same
-straight-rhythm MusicXML builder and Verovio viewer. Magenta's predicted MIDI
+performed-score MusicXML builder and Verovio viewer. Magenta's predicted MIDI
 velocity is retained separately as `estimatedVelocity`, with
 `velocitySource: 'magenta-onsets-and-frames'`. It is not comparable with Basic
 Pitch strength, so the existing strength column stays blank for Magenta.
@@ -285,9 +284,8 @@ or its voices, staves, spelling, articulation or written durations:
 const score = buildMidiLabScore(imported.handoff);
 ```
 
-The default `nearest-grid` policy preserves recording behavior. The optional
-lab interpretation addresses MuseScore's deliberately shortened MIDI note
-releases, which otherwise split the isolated whole-note fixtures. An attack
+The recorder and MIDI Lab use the same short-release interpretation. It addresses
+slightly shortened releases such as those in the MuseScore whole-note fixtures. An attack
 must already be on the sixteenth grid. An off-grid release within 6.25% of a
 metric-aligned whole/dotted/shorter written value may extend to that value's
 end, bounded by the next same-staff attack and the existing final bar. Exact
@@ -383,17 +381,19 @@ articulation changes. Original file checksums remain byte-exact.
 An unsupported or inconsistent file
 displays an error and can be replaced. The browser does not keep a history.
 
-## Straight-rhythm MusicXML
+## Recording score construction
 
-`buildStraightScore(take.transcription)` returns `take.score`, containing
+`buildPerformedScore(take.transcription)` returns `take.score`, containing
 `musicXML`, quantized notes, measure/voice counts and maximum onset/offset
-rounding errors. The result button downloads this XML locally. It is an interim
-straight-only score artifact, not a finished transcription demo or score editor.
+rounding errors. The result button downloads this XML locally.
 The raw event table/handoff retain their original seconds and estimated strength.
 
 Implementation defaults are deterministic and general:
 
-- One tick is a sixteenth (`divisions=4` per quarter). Onsets and offsets round
+- The initial straight grid uses four ticks per quarter. When a complete triplet
+  is recognized, the entire score and its diagnostic note positions use twelve
+  ticks per quarter: three ticks per sixteenth and four per triplet eighth.
+  On the initial grid, onsets and offsets round
   independently to the nearest tick from count-in zero, with half ticks rounding
   forward and a minimum one-sixteenth duration. No first-attack alignment, tempo
   redetection, note merging or silent deletion. Sub-grid repeated attacks can
@@ -424,9 +424,8 @@ and beaming derive from one tick resolution. The meter's quarter-note
 denominator and the sixteenth quantization grid are separate concepts; no
 triplet interpretation is introduced by this internal resolution refactor.
 
-No triplet interpretation is claimed by this grid. Required bead `.5` will
-compare coherent straight/triplet groupings; the viewer accepts their MusicXML
-without taking over rhythmic interpretation.
+Complete eighth-note triplets use the shared performed-score policy described above.
+The wider acoustic triplet requirements in sludge-0z8.5 remain open.
 No PDF, pedal marks or reference-score input is added.
 
 The MusicXML contains a standard tempo/metronome direction. The existing bounded
@@ -608,8 +607,7 @@ After publication, verify the root HTML links the expected cohort and its
 manifest (the root manifest intentionally describes the legacy graph). Check its
 model JSON and weight shard, inference worker, capture worklet, viewer module,
 shared Verovio runtime and notice/source links. Check meter/taps/one-bar clicks,
-the resulting score, page navigation and zoom. Straight-only output still does
-not complete the approved demo's triplet requirement.
+the resulting score, page navigation and zoom. The current triplet policy covers complete eighth-note groups.
 
 ## Owner phone check and limits
 
