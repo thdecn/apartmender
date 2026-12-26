@@ -16,11 +16,11 @@ function progressionOrder(cardCount, mode, random) {
  * Create a practice session for cards ordered from the end of a piece to its beginning.
  *
  * @param {string[]} cards
- * @param {{ mode?: "normal" | "hard", now?: () => number, random?: () => number }} [dependencies]
+ * @param {{ mode?: "normal" | "hard", cardDurationMs?: number, now?: () => number, random?: () => number }} [dependencies]
  */
 export function createPracticeFlow(
   cards,
-  { mode = "normal", singleHand = false, now = () => performance.now(), random = Math.random } = {},
+  { mode = "normal", singleHand = false, cardDurationMs = 0, now = () => performance.now(), random = Math.random } = {},
 ) {
   let elapsedPracticeMs = 0;
   let timerStartedAt = now();
@@ -32,9 +32,19 @@ export function createPracticeFlow(
   const streaks = Array(cards.length).fill(0);
   let status = "active";
 
+  function cardDeadline() {
+    return (targetPosition + 1) * cardDurationMs;
+  }
+
+  function elapsed() {
+    const total = elapsedPracticeMs + (timerStartedAt === null ? 0 : now() - timerStartedAt);
+    // A delayed callback must not credit overtime or shorten the next card.
+    return cardDurationMs ? Math.min(total, cardDeadline()) : total;
+  }
+
   function pauseTimer() {
     if (timerStartedAt === null) return;
-    elapsedPracticeMs += now() - timerStartedAt;
+    elapsedPracticeMs = elapsed();
     timerStartedAt = null;
   }
 
@@ -70,18 +80,22 @@ export function createPracticeFlow(
       if (
         event.type === "advance" &&
         currentIndex === targetIndex &&
-        streaks[currentIndex] >= ADVANCE_AT
+        (cardDurationMs ? elapsed() >= cardDeadline() : streaks[currentIndex] >= ADVANCE_AT)
       ) {
         if (targetPosition === targetOrder.length - 1) {
           pauseTimer();
           status = "complete";
           return;
         }
+        if (cardDurationMs) {
+          elapsedPracticeMs = cardDeadline();
+          if (timerStartedAt !== null) timerStartedAt = now();
+        }
         targetPosition += 1;
         targetIndex = targetOrder[targetPosition];
         currentIndex = targetIndex;
       }
-      if (event.type === "browse") {
+      if (!cardDurationMs && event.type === "browse") {
         const browseIndex = currentIndex + event.direction;
         if (browseIndex >= 0 && browseIndex <= lastBrowsableIndex()) {
           currentIndex = browseIndex;
@@ -89,6 +103,7 @@ export function createPracticeFlow(
       }
     },
     snapshot() {
+      const elapsedMs = elapsed();
       const isBrowsing = currentIndex !== targetIndex;
       const streak = streaks[currentIndex];
       return {
@@ -97,11 +112,11 @@ export function createPracticeFlow(
         streak,
         isBrowsing,
         status,
-        canAdvance: status === "active" && (isBrowsing || streak >= ADVANCE_AT),
-        canBrowsePrevious: status === "active" && currentIndex > 0,
-        canBrowseNext: status === "active" && currentIndex < lastBrowsableIndex(),
-        elapsedPracticeMs:
-          elapsedPracticeMs + (timerStartedAt === null ? 0 : now() - timerStartedAt),
+        canAdvance: status === "active" && (!cardDurationMs && (isBrowsing || streak >= ADVANCE_AT)),
+        canBrowsePrevious: !cardDurationMs && status === "active" && currentIndex > 0,
+        canBrowseNext: !cardDurationMs && status === "active" && currentIndex < lastBrowsableIndex(),
+        elapsedPracticeMs: elapsedMs,
+        ...(cardDurationMs ? {remainingMs: cardDeadline() - elapsedMs} : {}),
       };
     },
   };

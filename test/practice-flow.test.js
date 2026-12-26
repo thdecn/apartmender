@@ -305,3 +305,25 @@ test("Hard mode browsing follows card order instead of random progression", () =
     { currentCard: "beginning", isBrowsing: true, canAdvance: true },
   );
 });
+
+test('red cards require two active minutes, independent of streak, idle time and browsing', () => {
+  let now = 0;
+  const flow = createPracticeFlow(['10','11','15'], {cardDurationMs:120000, now:() => now});
+  for (const card of ['10','11','15']) {
+    completeCurrentCard(flow);
+    flow.dispatch({type:'browse', direction:1});
+    assert.equal(flow.snapshot().currentCard, card);
+    assert.equal(flow.snapshot().canAdvance, false);
+    now += 119999;
+    flow.dispatch({type:'timer-paused'});
+    now += 60000;
+    flow.dispatch({type:'timer-resumed'});
+    flow.dispatch({type:'advance'});
+    assert.equal(flow.snapshot().remainingMs, 1);
+    flow.dispatch({type:'mistake'});
+    now += 1500;
+    flow.dispatch({type:'advance'});
+  }
+  assert.equal(flow.snapshot().status, 'complete');
+  assert.equal(flow.snapshot().elapsedPracticeMs, 360000);
+});

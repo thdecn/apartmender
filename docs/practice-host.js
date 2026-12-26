@@ -1,4 +1,4 @@
-import { createPracticeFlow } from "./practice-flow.js?passages=1";
+import { createPracticeFlow } from "./practice-flow.js?passages=1&focus=1";
 import { mountPracticeScreen } from "./practice-screen.js";
 import { attachCardSwipes } from "./card-swipes.js";
 
@@ -17,7 +17,7 @@ const practiceTimerValueEl = document.getElementById("practice-timer-value");
 const previousCardBtn = document.getElementById("previous-card-btn");
 const nextCardBtn = document.getElementById("next-card-btn");
 const cardFrameEl = document.querySelector(".card-frame");
-const cardImageEl = document.getElementById("card-image");
+let cardImageEl = document.getElementById("card-image");
 const counterEl = document.getElementById("counter");
 const mistakeBtn = document.getElementById("mistake-btn");
 const goodBtn = document.getElementById("good-btn");
@@ -39,6 +39,7 @@ let practiceFlow = null;
 let screenTouchStart = null;
 let lastScreenTapAt = 0;
 let timerInterval = null;
+let drillCards;
 /** @type {WakeLockSentinel | null} */
 let wakeLock = null;
 let lifecycle = null;
@@ -72,13 +73,14 @@ function currentElapsedPracticeMs() {
 }
 
 function renderPracticeTimer() {
-  const totalSeconds = Math.floor(currentElapsedPracticeMs() / 1000);
+  const remaining = practiceFlow?.snapshot().remainingMs;
+  const totalSeconds = remaining === undefined ? Math.floor(currentElapsedPracticeMs() / 1000) : Math.ceil(remaining / 1000);
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
   practiceTimerValueEl.textContent = `${minutes}:${String(seconds).padStart(2, "0")}`;
   practiceTimerEl.setAttribute(
     "aria-label",
-    `Practice time: ${minutes} minutes, ${seconds} seconds`,
+    `${remaining === undefined ? "Practice time" : "Time left on card"}: ${minutes} minutes, ${seconds} seconds`,
   );
 }
 
@@ -86,7 +88,22 @@ function startPracticeTimer() {
   if (!practiceFlow || timerInterval !== null) return;
   practiceFlow.dispatch({ type: "timer-resumed" });
   renderPracticeTimer();
-  timerInterval = window.setInterval(renderPracticeTimer, 1000);
+  if (activePiece.drill) scheduleCountdown();
+  else timerInterval = window.setInterval(renderPracticeTimer, 1000);
+}
+
+// Resume at the next displayed second boundary, even after a fractional pause.
+function scheduleCountdown() {
+  const remaining = practiceFlow.snapshot().remainingMs;
+  timerInterval = window.setTimeout(() => {
+    if (!mayTimePractice()) {
+      void updateActiveTiming();
+      return;
+    }
+    if (practiceFlow.snapshot().remainingMs === 0) void onAdvance();
+    else renderPracticeTimer();
+    if (timerInterval !== null) scheduleCountdown();
+  }, remaining === 0 ? 0 : remaining % 1000 || 1000);
 }
 
 function pausePracticeTimer() {
@@ -207,6 +224,7 @@ function updateCardNavigation() {
   nextCardBtn.disabled = !state?.canBrowseNext;
 }
 
+let resetFit;
 let displayed = true, displayGeneration = 0;
 
 function canScore(state) {
@@ -226,6 +244,7 @@ function updateControls() {
   goodBtn.disabled = scoreDisabled;
   advanceBtn.textContent = state.isBrowsing ? "Resume" : "Advance";
   advanceBtn.disabled = !canAdvanceOrResume(state);
+  if (activePiece?.drill) advanceBtn.textContent = `Auto · ${activePiece.drill.cardDurationMs / 60000} min`;
   if (activePiece) {
     const measureLabel = measureLabelForCard(state.currentCard);
     const position = `${state.currentCardIndex + 1} / ${(activePiece.passageCards ?? activePiece.cards).length}`;
@@ -249,10 +268,21 @@ function showCard() {
     displayed = ready;
     updateControls();
   };
+  resetFit?.();
+  resetFit = null;
   const custom = cardPresentation?.supports(activePiece);
   cardImageEl.hidden = Boolean(custom);
   // Cached base CSS can override the native hidden attribute for card images.
   cardImageEl.style.display = custom ? 'none' : '';
+  if (drillCards) {
+    cardPresentation?.clear();
+    const card = drillCards[state.currentCardIndex];
+    cardImageEl.replaceWith(card.image);
+    cardImageEl = card.image;
+    resetFit = card.fit(cardFrameEl);
+    onDisplay(true);
+    return;
+  }
   if (custom) {
     cardImageEl.removeAttribute('src');
     void cardPresentation.show({piece:activePiece,cardIndex:activePiece.cards.indexOf(file),container:cardFrameEl,onDisplay});
@@ -285,7 +315,17 @@ async function startPiece(piece) {
     return;
   }
   opening = true;
+  let preparedDrillCards;
   try {
+    // Fetch all three cards before starting the clock or opening a journal entry.
+    if (piece.drill) {
+      try {
+        preparedDrillCards = await piece.drill.prepare(piece);
+      } catch {
+        lifecycle?.onUnavailable?.(piece.drill.unavailable);
+        return;
+      }
+    }
     if (lifecycle && !(await lifecycle.open(piece))) return;
     if (lifecycle && (lifecycle.canContinue?.() === false || !mayTimePractice())) {
       await lifecycle.cancel?.();
@@ -298,8 +338,13 @@ async function startPiece(piece) {
     opening = false;
   }
   resetPracticeTimer();
+  drillCards = preparedDrillCards;
   activePiece = piece;
-  practiceFlow = createPracticeFlow(piece.passageCards ?? piece.cards, { mode: practiceMode, singleHand: Boolean(piece.instructionId && piece.hands !== "together") });
+  practiceFlow = createPracticeFlow(piece.passageCards ?? piece.cards, {
+    cardDurationMs: piece.drill?.cardDurationMs,
+    mode: piece.drill ? "normal" : practiceMode,
+    singleHand: Boolean(piece.instructionId && piece.hands !== "together"),
+  });
   pieceTitleEl.textContent = piece.slotLabel ?? piece.label;
   homeEl.hidden = true;
   practiceEl.hidden = false;
@@ -320,6 +365,9 @@ async function goHome({ finalized = false } = {}) {
     }
   }
   resetPracticeTimer();
+  resetFit?.();
+  resetFit = null;
+  drillCards = null;
   activePiece = null;
   cardPresentation?.clear();
   cardSwipes.reset();
@@ -358,7 +406,7 @@ function onGood() {
 async function onAdvance() {
   if (!activePiece || !practiceFlow) return;
   const state = practiceFlow.snapshot();
-  if (!canAdvanceOrResume(state)) return;
+  if (state.remainingMs !== 0 && !canAdvanceOrResume(state)) return;
   haptic(state.isBrowsing ? 12 : 24);
   practiceFlow.dispatch({ type: "advance" });
   if (practiceFlow.snapshot().status === "complete") {
@@ -366,6 +414,7 @@ async function onAdvance() {
     return;
   }
   showCard();
+  renderPracticeTimer();
 }
 
 function isRapidTapControl(target) {
@@ -443,7 +492,8 @@ window.addEventListener("pagehide", () => {
 });
 
 export function mountPractice({ pieces: availablePieces, lifecycle: visitLifecycle = null, presentation = null }) {
-  pieces = availablePieces;
+  // Cached public entry modules pass the entire catalogue, before curation.
+  pieces = visitLifecycle ? availablePieces : availablePieces.filter(piece => !piece.assignmentOnly);
   lifecycle = visitLifecycle;
   cardPresentation = presentation;
   renderHome();

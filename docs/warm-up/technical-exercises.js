@@ -1,3 +1,4 @@
+import { cardView, fitInk } from "../card-viewport.js";
 import { attachCardSwipes } from "../card-swipes.js";
 import { getWarmUpActivity, TECHNICAL_CATEGORIES, warmUpLaunch } from "./library.js";
 import { attachWarmUpTimer } from "./timer-lifecycle.js";
@@ -140,14 +141,7 @@ export function createTechnicalExercises({ root, activityId, origin, onHome }) {
             const card = matches[0];
             if (matches.length !== 1 || card.image !== `m${String(number).padStart(2, "0")}.png`
                 || card.landingMeasure !== number + 1) throw new Error("Invalid score card");
-            const views = display.cards.filter((entry) => entry.measure === number);
-            const view = views[0];
-            if (views.length !== 1 || view.sha256 !== card.sha256 || !Array.isArray(view.box)
-                || view.box.length !== 4 || ![view.width, view.height, ...view.box].every(Number.isInteger)
-                || view.box[0] < 0 || view.box[1] < 0 || view.box[2] <= 0 || view.box[3] <= 0
-                || view.box[0] + view.box[2] > view.width || view.box[1] + view.box[3] > view.height) {
-              throw new Error("Invalid score viewport");
-            }
+            const view = cardView(display, card);
             return { ...card, view };
           });
         }).catch((error) => { mapPromise = null; throw error; });
@@ -184,16 +178,7 @@ export function createTechnicalExercises({ root, activityId, origin, onHome }) {
         }
         const viewport = element("div", "warm-up-ink");
         viewport.append(image);
-        const [x, y, width, height] = card.view.box;
-        fitView = () => {
-          const availableWidth = frame.clientWidth - 16, availableHeight = frame.clientHeight - 16;
-          if (availableWidth <= 0 || availableHeight <= 0) return;
-          const scale = Math.min(availableWidth / width, availableHeight / height);
-          Object.assign(viewport.style, { width: `${width * scale}px`, height: `${height * scale}px`,
-            left: `${(frame.clientWidth - width * scale) / 2}px`, top: `${(frame.clientHeight - height * scale) / 2}px` });
-          Object.assign(image.style, { width: `${card.view.width * scale}px`, height: `${card.view.height * scale}px`,
-            left: `${-x * scale}px`, top: `${-y * scale}px` });
-        };
+        fitView = () => fitInk(frame, image, card.view, viewport);
         loadState = "ready";
         frame.dataset.measure = String(card.measure);
         frame.setAttribute("aria-busy", "false");

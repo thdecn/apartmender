@@ -123,3 +123,13 @@ test('adding and clearing a Piece refreshes the report and score entry, preservi
   await expect(score).toHaveCount(0);
   await expect(note).toHaveValue('Keep this unsaved lesson note');
 });
+
+test('red deck is assignable only as a whole with both hands', async ({page}) => {
+  const row = slot(page,1);
+  await row.getByLabel('Piece').selectOption('mozart-k545-1-red');
+  await expect(row.getByLabel('Hands')).toHaveValue('together');
+  for (const label of ['Hands','Start bar','End bar']) await expect(row.getByLabel(label)).toBeDisabled();
+  await save(page).click();
+  await expect(save(page)).toBeDisabled();
+  await expect(row.getByLabel('Piece')).toHaveValue('mozart-k545-1-red');
+});

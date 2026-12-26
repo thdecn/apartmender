@@ -20,6 +20,7 @@ export function decodeSlotPlan(data) {
 // Matches the accepted Sludge practice_piece_capabilities seed. Enable a new
 // hand edition here after its Student renderer and operator registration land.
 const registeredEditions = new Map([
+  ['mozart-k545-1-red', {deck:true, firstBar:10, lastBar:15, imageVersion:'sha256:9bc64e974f412f1d36ea676db0cfa362699b5967bbcd99a9a240b10fc58c5c0c'}],
   ['czerny-op-821-no-2', {firstBar:1, lastBar:8, imageVersion:'sha256:9435d1fec47956939db4ce4e7ad2c430936222e70e5a6d6c9dabd5343df55671'}],
   ['burgmuller-op-100-no-2-arabesque', {firstBar:1, lastBar:33, imageVersion:'sha256:51873b37f607793dd2350bc1b656de8b2c10cc4a9cdbdaf36973f3c1ffa9308e', handsVersion:'sha256:f83aedd453ae089eff7e09b769d0460438962409ac3e0f84893dc61130658526'}],
   ['bach-bwv-846-prelude-1', {firstBar:1, lastBar:35, imageVersion:'sha256:80892c4bea7bd257e70235d1acc998ea57492e348c29a1e8948b1ef349060c71'}],
@@ -38,7 +39,7 @@ export function slotCatalogue(pieces) {
     if (edition.wholePiece.firstBar !== registered.firstBar || edition.wholePiece.lastBar !== registered.lastBar) continue;
     const supportedHands = notationPilot.student && registered.handsVersion && registered.handsVersion === piece.notation?.version
       ? hands : edition.supportedHands;
-    catalogue.set(piece.id, {...edition, label:piece.label, supportedHands});
+    catalogue.set(piece.id, {...edition, deck:registered.deck, label:piece.label, supportedHands});
   }
   return catalogue;
 }
@@ -56,6 +57,7 @@ export function requestedSlot(draft, catalogue) {
   const piece = catalogue.get(slug);
   if (!piece?.supportedHands.includes(hands)) throw Error('Choose a supported piece and hand.');
   if (firstBar === '' && lastBar === '') return {slug, hands, firstBar:null, lastBar:null};
+  if (piece.deck) throw Error("Choose the complete practice deck.");
   if (!/^\d+$/.test(firstBar) || !/^\d+$/.test(lastBar)) throw Error('Enter both written bar numbers, or leave both blank for the whole piece.');
   const range = {firstBar:Number(firstBar), lastBar:Number(lastBar)};
   try { cardsForPassage(piece, range); }

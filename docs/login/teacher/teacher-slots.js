@@ -1,4 +1,4 @@
-import { editSlot, requestedSlot, slotCatalogue } from './slot-plan.js';
+import { editSlot, requestedSlot, slotCatalogue } from './slot-plan.js?focus=1';
 
 const handNames = {together:'Hands together', left:'Left hand', right:'Right hand'};
 
@@ -48,10 +48,10 @@ export function createTeacherSlots({data, studentId, onDenied, onSessionUnavaila
       hand.disabled = !piece || available.size < 2;
       for (const name of ['firstBar','lastBar']) {
         const input = row.querySelector('[name=' + name + ']');
-        input.value = draft[name]; input.disabled = !piece;
+        input.value = draft[name]; input.disabled = !piece || piece.deck === true;
         input.oninput = () => { draft[name] = input.value; changed(); };
       }
-      row.querySelector('small').textContent = piece
+      row.querySelector('small').textContent = piece?.deck ? 'Fixed practice deck · Hands together' : piece
         ? `Written bars ${piece.wholePiece.firstBar}–${piece.wholePiece.lastBar}. Leave both blank for the whole piece.` : '';
       select.onchange = () => {
         drafts[index] = {...editSlot(null), slug:select.value};

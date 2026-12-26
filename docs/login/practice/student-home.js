@@ -1,3 +1,4 @@
+import { redSegments } from "../../red-segments.js";
 import { cardsForPassage, imagePassageEdition } from '../../passage-catalog.js';
 
 const noteSlots = ["teacher_note_1", "teacher_note_2", "teacher_note_3"];
@@ -39,6 +40,10 @@ const handLabel = {left:"Left hand", right:"Right hand", together:"Hands togethe
 function scopedPiece(piece, slot) {
   const {firstBar, lastBar, hands, position, assignmentId, instructionId} = slot;
   const passageCards = cardsForPassage(imagePassageEdition(piece), {firstBar, lastBar});
+  if (piece.id === 'mozart-k545-1-red' && hands === 'together' && firstBar === null && lastBar === null) {
+    return {...piece, assignmentId, instructionId, hands, firstBar, lastBar, position, passageCards,
+      drill:redSegments, slotLabel:redSegments.title};
+  }
   passageCards.reverse(); // The Practice host browses a reverse-chronological card list.
   const bars = firstBar === null ? "Whole piece" : firstBar === lastBar ? "Bar " + firstBar : "Bars " + firstBar + "–" + lastBar;
   return {...piece, assignmentId, instructionId, hands, firstBar, lastBar, position, passageCards,

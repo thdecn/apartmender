@@ -43,7 +43,7 @@ export function generalPracticePieces(catalog, collection) {
   const byId = new Map(catalog.map(piece => [piece.id, piece]));
   return collection.slugs.map(id => {
     const piece = byId.get(id);
-    require(piece && piece.assetsAvailable, `General Piece needs retained assets: ${id}`);
+    require(piece && piece.assetsAvailable && !piece.assignmentOnly, `General Piece needs retained assets: ${id}`);
     // Retirement and public curation are independent; retained retired assets may be public.
     return piece;
   });

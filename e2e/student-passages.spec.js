@@ -334,3 +334,43 @@ test('returning Home during password recovery hands the Student back to Login wi
   await expect(page).toHaveURL(site.origin+'/login/');
   expect(await page.evaluate(key=>localStorage.getItem(key),marker)).toBe(record);
 });
+
+test('red slot runs three timed cards in order and uploads one scoped visit', async ({page}) => {
+  const red = {...makeSlot(3,'together',null,null),slug:'mozart-k545-1-red'};
+  red.assignmentId = red.instructionId;
+  slots = [red, slots[0], slots[2]];
+  await page.clock.install();
+  await page.evaluate(() => localStorage.setItem('apartmender.practice-mode','hard'));
+  await page.reload();
+  const buttons = page.locator('[data-practice-piece]');
+  await expect(buttons).toHaveCount(3);
+  await expect(buttons.first()).toHaveText('Red Segments Coordination');
+  const requests = [];
+  page.on('request', request => {
+    if (request.url().includes('/cards/mozart-k545-1-red/')) requests.push(request.url());
+  });
+  await buttons.first().click();
+  const meta = page.locator('#card-meta');
+  for (const n of [10,11,15]) {
+    await expect(meta).toContainText('m. '+n+' ·');
+    await expect(page.locator('#card-image')).toHaveAttribute('src',new RegExp('-m'+n+'-plus-'));
+    await expect(page.locator('#advance-btn')).toBeDisabled();
+    await expect(page.locator('#practice-timer-value')).toHaveText('2:00');
+    await page.clock.runFor(119000);
+    // Simulate a delayed event loop at the end of each countdown.
+    await page.clock.fastForward(2300);
+  }
+  await expect(page.locator('#home')).toBeVisible();
+  await expect.poll(() => uploads.length).toBe(1);
+  expect(uploads[0]).toMatchObject({instructionId:red.instructionId, durationSeconds:360});
+  expect(requests).toHaveLength(3);
+  await expect(buttons).toHaveCount(3);
+  slots = [red,null,null];
+  await page.reload();
+  await expect(buttons).toHaveCount(1);
+  await page.route('**/cards/mozart-k545-1-red/*', route => route.abort());
+  await buttons.first().click();
+  await expect(page.locator('#piece-status')).toContainText('Red cards unavailable');
+  await expect(page.locator('#home')).toBeVisible();
+  expect(uploads).toHaveLength(1);
+});

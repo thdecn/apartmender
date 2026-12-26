@@ -64,3 +64,18 @@ test("display viewports bind all 23 unchanged PNGs and remain inside their nativ
     assert.ok(x + width <= view.width && y + height <= view.height);
   }
 });
+
+test('red compatibility assets match the original Warm Up cards and viewport hashes', () => {
+  const root = new URL('../docs/', import.meta.url);
+  const base = new URL('warm-up/mozart-k545-1-allegro/', root);
+  const catalog = JSON.parse(readFileSync(new URL('pieces.json', root)));
+  const deck = catalog.find(piece => piece.id === 'mozart-k545-1-red');
+  const views = JSON.parse(readFileSync(new URL('display-bounds.json', base)));
+  assert.equal(deck.cards.length, 3);
+  for (const [index, measure] of [15,11,10].entries()) {
+    const asset = deck.cardAssets[index];
+    assert.match(deck.cards[index], new RegExp('-m'+measure+'-plus-'));
+    assert.equal(asset.sha256, views.cards.find(view => view.measure === measure).sha256);
+    assert.deepEqual(readFileSync(new URL(asset.path, root)), readFileSync(new URL('m'+measure+'.png', base)));
+  }
+});
