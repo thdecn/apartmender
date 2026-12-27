@@ -1,7 +1,7 @@
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1";
 import { teacherRows } from "./teacher-model.js?weekly-hands=1";
 import { isUuid } from "./teacher-practice.js";
-import { createTeacherSlots } from "./teacher-slots.js";
+import { createTeacherSlots } from "./teacher-slots.js?focus=1";
 import { createTeacherDetail } from "./teacher-detail.js";
 import { createTeacherScore } from './teacher-score.js';
 

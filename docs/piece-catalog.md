@@ -3,8 +3,16 @@
 `pieces.json` is the single shared public catalogue for public Practice,
 authenticated Student Practice and current/historical title joins. This is
 the additive #23 contract. The original array and `id`, `label`, `cards` and
-`version` fields remain compatible with existing PNG clients. No Piece source,
-card image, Assignment, private fingering or Practice history is duplicated.
+`version` fields remain compatible with existing PNG clients. There is one catalogue definition per Piece. Assignments,
+private fingerings and Practice history stay outside the catalogue.
+
+Warm Up published Mozart measures 10, 11 and 15 before they became
+assignable. Both the original Warm Up URLs and the V1 PNG client path
+`cards/<id>/<filename>` must keep working. For this deck only, retain
+byte-identical compatibility copies at both paths. The test suite verifies
+the copies against the same display metadata. The red deck uses the Warm Up
+viewports. Its `assignmentOnly: true` flag excludes it from General Practice,
+including cached entry modules that pass the entire catalogue to the host.
 The [notation descriptor extension](notation/edition-descriptor.md), #60 /
 Sludge `.13`, adds one separately versioned renderer representation without
 changing the legacy PNG version or activating its routes.

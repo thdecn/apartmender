@@ -1,6 +1,6 @@
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1";
-import { mountPractice } from "../../practice-host.js?passages=1";
-import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1";
+import { mountPractice } from "../../practice-host.js?passages=1&focus=1";
+import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1&focus=1";
 import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js";
 import { createSessionRecorder, scopedPartition } from "./session-recorder.js?passages=1&visits=1";
 import { createUploadStatus } from "./upload-status.js";

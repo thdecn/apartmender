@@ -1024,5 +1024,33 @@
         "sha256": "51423eb0cab6b568ab6dac50e92c68ab023e81bbfbbcbc735f550dadc67aad8c"
       }
     }
+  },
+  {
+    "id": "mozart-k545-1-red",
+    "assignmentOnly": true,
+    "label": "Mozart K. 545 · I. Allegro · Coordination",
+    "cards": [
+      "59-m15-plus-m16-onsets.png",
+      "63-m11-plus-m12-onsets.png",
+      "64-m10-plus-m11-onsets.png"
+    ],
+    "catalogVersion": 1,
+    "status": "supported",
+    "assetsAvailable": true,
+    "cardAssets": [
+      {
+        "path": "cards/mozart-k545-1-red/59-m15-plus-m16-onsets.png",
+        "sha256": "d8dfc8d396680364dbac52e370061addb87e3262b9078cb502dd6271faada7ac"
+      },
+      {
+        "path": "cards/mozart-k545-1-red/63-m11-plus-m12-onsets.png",
+        "sha256": "5f82683a270baa71bd3d9d0be7fac53d9eb0b17693083ed38b8c4ce9276f571f"
+      },
+      {
+        "path": "cards/mozart-k545-1-red/64-m10-plus-m11-onsets.png",
+        "sha256": "17070ffafa3cce527965ed05c19ec3c428c0ad0631b93028cd7741dbc17f27c7"
+      }
+    ],
+    "version": "sha256:9bc64e974f412f1d36ea676db0cfa362699b5967bbcd99a9a240b10fc58c5c0c"
   }
 ]

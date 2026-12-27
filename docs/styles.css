@@ -658,3 +658,8 @@ button {
   max-width: none;
   object-fit: fill;
 }
+
+.piece-btn[data-practice-piece="mozart-k545-1-red"] {
+  color: #ff8982;
+  border-inline-start: 4px solid currentColor;
+}
