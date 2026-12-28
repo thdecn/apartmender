@@ -93,7 +93,7 @@ export async function openCoordinationSheet(root, {onHome, signal, clickFactory 
     const inGroup = playing || final || state.phase === 'paused';
     const saving = state.saving || state.retry;
     if (clickWanted) {
-      if (!playing || state.retry) silence();
+      if ((!playing && state.phase !== 'opening') || state.retry) silence();
       else click.play(saving ? 0 : limitMs - state.elapsed);
     }
     card.hidden = !inGroup;

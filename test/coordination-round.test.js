@@ -196,7 +196,8 @@ test('orange cards stay aligned with the shared Warm Up assets and viewports',as
   const orange='docs/cards/mozart-k545-1-orange/', warm='docs/warm-up/mozart-k545-1-allegro/';
   const views=JSON.parse(await readFile(orange+'views.json'));
   const {cards}=JSON.parse(await readFile(warm+'display-bounds.json'));
-  const bars=ranges.flatMap(({first,last})=>Array.from({length:last-first+1},(_,index)=>first+index));
+  const bars=[4,13,14,18,19,20,21,23,24,25,26,27,28];
+  assert.deepEqual(ranges.map(({first,last})=>[first,last]),[[4,4],[13,14],[18,21],[23,25],[26,28]]);
   assert.deepEqual(Object.keys(views).map(Number),bars);
   for(const bar of bars){
     const bytes=await readFile(orange+views[bar].file);

@@ -19,6 +19,8 @@ test.beforeEach(async ({page}) => {
     const {openCoordinationSheet} = await import('/login/practice/coordination/sheet.js');
     const {memoryStore} = await import('/e2e/coordination-store.js');
     const store = window.store = memoryStore();
+    const {exerciseVersion}=await import('/login/practice/coordination/progress.js');
+    window.scope={student:'one',exerciseVersion};
     window.time = 0;
     window.enter = async student => {
       window.owner = new AbortController();
@@ -77,12 +79,10 @@ test('a failed save silences audio, preserves active time and keeps Home availab
 
 test('last group graduation is visible immediately',async({page})=>{
   await page.evaluate(async()=>{
-    const {exerciseVersion}=await import('/login/practice/coordination/progress.js');
-    const scope={student:'one',exerciseVersion};
-    const progress=await window.store.load(scope);
+    const progress=await window.store.load(window.scope);
     for(const group of Object.values(progress.groups)) group.graduated=true;
     Object.assign(progress.groups[4],{graduated:false,stage:'retrieve',easyDays:['2026-01-01','2026-01-02','2026-01-03']});
-    window.store.seed(scope,progress);
+    window.store.seed(window.scope,progress);
     await window.enter('one');
   });
   await button(page,'Ready').click();
@@ -120,4 +120,29 @@ test('a pending rating mutes scheduled beats and a pause survives acknowledgment
   await expect(button(page,'Resume')).toBeEnabled();
   await expect(page.getByText('116 s · 50 BPM')).toBeVisible();
   await expect(page.getByText(/1\/5 correct/)).toBeVisible();
+});
+
+test('delayed group opens mute the click without changing the toggle',async({page})=>{
+  await page.evaluate(async()=>{
+    window.audioAvailable=true;
+    const progress=await window.store.load(window.scope);
+    progress.groups[4].streak=4;
+    window.store.seed(window.scope,progress);
+    await window.enter('one');
+  });
+  await button(page,'Ready').click();
+  await button(page,'Metronome').click();
+  await page.evaluate(()=>{
+    const apply=window.store.apply;
+    window.store.apply=async(scope,operation)=>{
+      if(operation.action==='open') await new Promise(resolve=>{window.finishOpen=resolve;});
+      return apply(scope,operation);
+    };
+  });
+  await button(page,'Correct').click();
+  await expect(page.getByText('Opening group…')).toBeVisible();
+  expect(await page.evaluate(()=>window.audioRemaining)).toBe(0);
+  await page.evaluate(()=>window.finishOpen());
+  await expect(button(page,'Metronome')).toHaveAttribute('aria-pressed','true');
+  expect(await page.evaluate(()=>window.audioRemaining)).toBe(120000);
 });
