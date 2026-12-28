@@ -1,9 +1,25 @@
 import { openRound, limitMs } from './round.js';
-import { ratingLabels } from './progress.js';
+import { ranges, ratingLabels } from './progress.js';
 import { createClick } from './click.js';
 import { fitInk } from '../../../card-viewport.js';
 
 const assetRoot = new URL('../../../cards/mozart-k545-1-orange/', import.meta.url);
+
+async function loadCards(signal) {
+  const response = await fetch(new URL('views.json', assetRoot), {signal});
+  if (!response.ok) throw new Error('Score cards unavailable');
+  const views = await response.json();
+  const bars = ranges.flatMap(({first,last}) => Array.from({length:last-first+1}, (_,index) => first+index));
+  return new Map(await Promise.all(bars.map(async bar => {
+    const {file, box} = views[bar];
+    const image = new Image();
+    image.alt = 'Score for bar ' + bar;
+    Object.assign(image.style, {position:'absolute', maxWidth:'none'});
+    image.src = new URL(file, assetRoot).href;
+    await image.decode();
+    return [bar, {image, box, width:image.naturalWidth, height:image.naturalHeight}];
+  })));
+}
 
 // Mounted by an authenticated host, never by a public route. The host supplies
 // an account abort signal and a scoped action store.
@@ -11,7 +27,7 @@ export async function openCoordinationSheet(root, {onHome, signal, clickFactory 
   const life = new AbortController();
   const notice = document.createElement('p');
   let timer, observer, displayed, clickWanted = false, audioGeneration = 0;
-  let round, views, click;
+  let round, cards, click, unavailable = false;
   function silence() { audioGeneration++; clickWanted = false; click?.stop(); }
   function dispose() {
     if (life.signal.aborted) return;
@@ -22,11 +38,7 @@ export async function openCoordinationSheet(root, {onHome, signal, clickFactory 
   signal.throwIfAborted();
   signal.addEventListener('abort', dispose, {once: true});
   try {
-    [round, views] = await Promise.all([openRound({...options, signal: life.signal}),
-      fetch(new URL('views.json', assetRoot), {signal: life.signal}).then(response => {
-        if (!response.ok) throw new Error('Score cards unavailable');
-        return response.json();
-      })]);
+    round = await openRound({...options, signal: life.signal});
   } catch (error) { dispose(); throw error; }
   life.signal.throwIfAborted();
   function interrupt() {
@@ -34,18 +46,13 @@ export async function openCoordinationSheet(root, {onHome, signal, clickFactory 
   }
   click = clickFactory(interrupt);
   const title = document.createElement('h2'), prompt = document.createElement('p');
-  const clock = document.createElement('p'), card = document.createElement('div'), image = new Image();
+  const clock = document.createElement('p'), card = document.createElement('div');
   title.textContent = 'Coordination & Continuity';
   Object.assign(card.style, {position:'relative', overflow:'hidden', height:'clamp(140px, 30vh, 360px)'});
-  Object.assign(image.style, {position:'absolute', maxWidth:'none'});
   function fit() {
-    if (!card.hidden && image.complete && image.naturalWidth && views[displayed]) {
-      fitInk(card, image, {box:views[displayed].box, width:image.naturalWidth, height:image.naturalHeight});
-    }
+    const view = cards?.get(displayed);
+    if (!card.hidden && view) fitInk(card, view.image, view);
   }
-  image.onload = fit;
-  image.onerror = () => { interrupt(); notice.textContent = 'Score unavailable. Return Home and try again.'; };
-  card.append(image);
   observer = new ResizeObserver(fit); observer.observe(card);
   const controls = document.createElement('div');
   notice.setAttribute('role','status');
@@ -85,18 +92,24 @@ export async function openCoordinationSheet(root, {onHome, signal, clickFactory 
     const state = round.snapshot(), playing = state.phase === 'playing', final = state.phase === 'final';
     const inGroup = playing || final || state.phase === 'paused';
     const saving = state.saving || state.retry;
-    if ((!playing || state.retry) && clickWanted) silence();
+    if (clickWanted) {
+      if (!playing || state.retry) silence();
+      else click.play(saving ? 0 : limitMs - state.elapsed);
+    }
     card.hidden = !inGroup;
     const available = new Set(['Home']);
     if (state.phase === 'setup') {
       prompt.textContent = 'Quarter note = ' + state.bpm + ' BPM';
-      for (const name of ['Slower','Faster','Ready']) available.add(name);
+      if (cards) {
+        for (const name of ['Slower','Faster','Ready']) available.add(name);
+      } else prompt.textContent = unavailable ? 'Score unavailable. Return Home and try again.' : 'Loading score cards…';
     } else if (inGroup) {
       const {start, first, last, task, ratings} = state.group;
       prompt.textContent = 'Group ' + (state.index + 1) + '/' + state.count + ' · Play bars ' + start + '–' + last + ' · ' + task;
       if (state.browsing !== displayed) {
-        displayed = state.browsing; image.alt = 'Score for bar ' + displayed;
-        image.src = new URL(views[displayed].file, assetRoot).href;
+        displayed = state.browsing;
+        card.replaceChildren(cards.get(displayed).image);
+        fit();
       }
       if (playing) {
         for (const name of ['Pause','Metronome']) available.add(name);
@@ -123,7 +136,21 @@ export async function openCoordinationSheet(root, {onHome, signal, clickFactory 
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden) interrupt(); }, {signal:life.signal});
   window.addEventListener('pagehide', interrupt, {signal:life.signal});
-  timer = setInterval(render, 150);
   render();
+  if (round.snapshot().phase === 'setup') {
+    try {
+      cards = await loadCards(life.signal);
+    } catch {
+      if (!life.signal.aborted) {
+        unavailable = true;
+        render();
+        notice.textContent = 'Practice has not started.';
+      }
+      return dispose;
+    }
+    if (life.signal.aborted) return dispose;
+    render();
+  }
+  timer = setInterval(render, 150);
   return dispose;
 }

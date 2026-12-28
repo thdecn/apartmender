@@ -1,6 +1,10 @@
 import { test, expect } from '@playwright/test';
 import { serveSite } from './site.js';
 
+function button(page, name) {
+  return page.getByRole('button',{name,exact:true});
+}
+
 let site;
 test.beforeAll(async () => { site = await serveSite(); });
 test.afterAll(async () => { await site.close(); });
@@ -24,57 +28,55 @@ test.beforeEach(async ({page}) => {
         clickFactory:onInterrupt=>{
           window.interruptAudio=onInterrupt;
           return {start:async bpm=>{window.clickedBPM=bpm;return window.audioAvailable;},
-            stop:()=>{window.clickedBPM=null;}};
+            play:ms=>{window.audioRemaining=ms;}, stop:()=>{window.clickedBPM=null;window.audioRemaining=0;}};
         },
       });
     };
-    await window.enter('one');
   });
 });
 
 test('orange sheet resumes deliberately, retries unavailable audio and disposes with its owner', async ({page}) => {
-  const button = name => page.getByRole('button',{name,exact:true});
-  await button('Faster').click();await button('Faster').click();await button('Ready').click();
+  await page.evaluate(()=>window.enter('one'));
+  await button(page,'Faster').click();await button(page,'Faster').click();await button(page,'Ready').click();
   await expect(page.getByAltText('Score for bar 4')).toBeVisible();
   expect(await page.locator('img').evaluate(async img=>{await img.decode();return img.naturalWidth;})).toBeGreaterThan(0);
-  await button('Metronome').click();await expect(page.getByRole('status')).toContainText('Audio unavailable');
+  await button(page,'Metronome').click();await expect(page.getByRole('status')).toContainText('Audio unavailable');
   await page.evaluate(()=>{window.audioAvailable=true;window.time+=1000;});
-  await button('Metronome').click();expect(await page.evaluate(()=>window.clickedBPM)).toBe(60);
+  await button(page,'Metronome').click();expect(await page.evaluate(()=>window.clickedBPM)).toBe(60);
   await page.evaluate(()=>{window.interruptAudio();window.time+=150000;});
-  await expect(button('Resume')).toBeVisible();
-  await expect(button('Correct')).toBeHidden();
-  await button('Resume').click();await expect(page.getByText('119 s · 60 BPM')).toBeVisible();
-  await button('Correct').click();await button('Home').click();
+  await expect(button(page,'Resume')).toBeVisible();
+  await expect(button(page,'Correct')).toBeHidden();
+  await button(page,'Resume').click();await expect(page.getByText('119 s · 60 BPM')).toBeVisible();
+  await button(page,'Correct').click();await button(page,'Home').click();
   expect(await page.evaluate(()=>window.finished.activeMs)).toBe(1000);
   await page.evaluate(()=>window.enter('one'));
-  await expect(page.getByText('Quarter note = 60 BPM')).toBeVisible();await button('Ready').click();
+  await expect(page.getByText('Quarter note = 60 BPM')).toBeVisible();await button(page,'Ready').click();
   await expect(page.getByText(/1\/5 correct/)).toBeVisible();
   await page.evaluate(()=>window.owner.abort());await expect(page.locator('main')).toBeEmpty();
   await page.evaluate(()=>window.enter('two'));await expect(page.getByText('Quarter note = 50 BPM')).toBeVisible();
-  await button('Ready').click();await expect(page.getByText(/0\/5 correct/)).toBeVisible();
+  await button(page,'Ready').click();await expect(page.getByText(/0\/5 correct/)).toBeVisible();
 });
 
 test('a failed save silences audio, preserves active time and keeps Home available',async({page})=>{
-  const button = name => page.getByRole('button',{name,exact:true});
-  await button('Ready').click();
+  await page.evaluate(()=>window.enter('one'));
+  await button(page,'Ready').click();
   await page.evaluate(()=>{
     window.audioAvailable=true;
     window.time=3000;
     window.store.apply=async()=>{throw new Error('offline');};
   });
-  await button('Metronome').click();
-  await button('Correct').click();
-  await expect(button('Retry save')).toBeEnabled();
+  await button(page,'Metronome').click();
+  await button(page,'Correct').click();
+  await expect(button(page,'Retry save')).toBeEnabled();
   expect(await page.evaluate(()=>window.clickedBPM)).toBeNull();
   await page.evaluate(()=>{window.time+=130000;});
-  await button('Retry save').click();
-  await button('Home').click();
+  await button(page,'Retry save').click();
+  await button(page,'Home').click();
   expect(await page.evaluate(()=>window.finished.activeMs)).toBe(3000);
 });
 
 test('last group graduation is visible immediately',async({page})=>{
   await page.evaluate(async()=>{
-    window.owner.abort();
     const {exerciseVersion}=await import('/login/practice/coordination/progress.js');
     const scope={student:'one',exerciseVersion};
     const progress=await window.store.load(scope);
@@ -83,7 +85,39 @@ test('last group graduation is visible immediately',async({page})=>{
     window.store.seed(scope,progress);
     await window.enter('one');
   });
-  await page.getByRole('button',{name:'Ready'}).click();
-  await page.getByRole('button',{name:'Graduate'}).click();
+  await button(page,'Ready').click();
+  await button(page,'Graduate').click();
   await expect(page.getByText('All groups graduated')).toBeVisible();
+});
+
+test('unavailable score blocks timing and ratings but allows Home',async({page})=>{
+  await page.route('**/cards/mozart-k545-1-orange/*m21-*.png',route=>route.abort());
+  await page.evaluate(async()=>{await window.enter('one');window.time+=10000;});
+  await expect(page.getByText(/Score unavailable/)).toBeVisible();
+  for(const name of ['Ready','Correct','Resume']) await expect(button(page,name)).toBeHidden();
+  await button(page,'Home').click();
+  expect(await page.evaluate(()=>[window.finished.activeMs,window.store.writes.length])).toEqual([0,0]);
+});
+
+test('a pending rating mutes scheduled beats and a pause survives acknowledgment',async({page})=>{
+  await page.evaluate(()=>window.enter('one'));
+  await button(page,'Ready').click();
+  await page.evaluate(()=>{
+    window.audioAvailable=true;
+    window.time=4000;
+    const apply=window.store.apply;
+    window.store.apply=async(...args)=>{
+      await new Promise(resolve=>{window.acknowledge=resolve;});
+      return apply(...args);
+    };
+  });
+  await button(page,'Metronome').click();
+  expect(await page.evaluate(()=>window.audioRemaining)).toBe(116000);
+  await button(page,'Correct').click();
+  expect(await page.evaluate(()=>window.audioRemaining)).toBe(0);
+  await button(page,'Pause').click();
+  await page.evaluate(()=>{window.time+=120000;window.acknowledge();});
+  await expect(button(page,'Resume')).toBeEnabled();
+  await expect(page.getByText('116 s · 50 BPM')).toBeVisible();
+  await expect(page.getByText(/1\/5 correct/)).toBeVisible();
 });
