@@ -1,0 +1,133 @@
+import { describeGroup, exerciseVersion, ranges, shuffled } from './progress.js';
+
+export const limitMs = 120_000;
+// A second tap can land on the newly displayed prompt after a fast save.
+const doubleTapMs = 350;
+
+// load(scope) and apply(scope, operation) return authoritative snapshots.
+// apply handles one action, including 'open', and deduplicates operation_id.
+export async function openRound({student, store, signal, now = () => performance.now(),
+  timestamp = () => new Date().toISOString(), random = Math.random, id = () => crypto.randomUUID()}) {
+  if (!student) throw new Error('Student context required');
+  const scope = {student, exerciseVersion};
+  signal.throwIfAborted();
+  let progress = await store.load(scope);
+  signal.throwIfAborted();
+  const remaining = () => ranges.filter(range => !progress.groups[range.first].graduated);
+  let bpm = progress.bpm, order = [], index = 0, phase = remaining().length ? 'setup' : 'complete';
+  let elapsed = 0, prior = 0, since = null, browsing, pending, saving = false;
+  let interrupted = false, acceptAfter = -Infinity;
+  const current = () => order[index] && describeGroup(progress, order[index]);
+  const used = () => Math.min(limitMs, elapsed + (since === null ? 0 : Math.max(0, now() - since)));
+  function stop() { elapsed = used(); since = null; }
+  function tick() {
+    if (phase === 'playing' && used() >= limitMs) { stop(); browsing = current().start; phase = 'final'; }
+  }
+  function showPrompt() {
+    browsing = current().start;
+    phase = interrupted ? 'paused' : 'playing';
+    if (!interrupted) since = now();
+  }
+  function pause() {
+    interrupted = true;
+    tick();
+    if (phase === 'playing') { stop(); showPrompt(); }
+  }
+  signal.addEventListener('abort', () => { stop(); phase = 'closed'; }, {once: true});
+
+  // Keep the entire request, including the original attempt instant, until
+  // acknowledged. A failed next-group open must never resubmit a rating.
+  async function flush() {
+    if (!pending || saving || signal.aborted) return;
+    saving = true;
+    try {
+      while (pending && !signal.aborted) {
+        const {operation, onApplied} = pending;
+        const result = await store.apply(scope, operation);
+        if (signal.aborted) return;
+        progress = result;
+        pending = null;
+        if (result.outcome === 'stale' || result.appliedRevision !== result.revision) {
+          // A different device advanced. Require a fresh entry before rating.
+          phase = 'changed';
+          return;
+        }
+        onApplied();
+      }
+    } catch (error) {
+      if (!signal.aborted) pause();
+      throw error;
+    } finally { saving = false; }
+  }
+  function enqueue(action, onApplied) {
+    const setup = action === 'ready';
+    pending = {onApplied, operation: {
+      expected_revision: progress.revision, operation_id: id(), performed_at: timestamp(),
+      action, group_first: setup ? null : order[index].first, tempo: setup ? bpm : null,
+    }};
+  }
+  function enter() {
+    elapsed = 0;
+    if (!order[index]) { phase = 'complete'; return; }
+    phase = 'opening';
+    enqueue('open', showPrompt);
+  }
+  function advance() {
+    prior += elapsed;
+    index++;
+    enter();
+  }
+  function canRate() {
+    return !pending && (phase === 'playing' || phase === 'final') && now() >= acceptAfter;
+  }
+  return {
+    snapshot() {
+      tick();
+      const active = used();
+      return {phase, bpm, group: current(), index, count: order.length, browsing,
+        elapsed: active, totalMs: prior + active, saving, retry: !!pending && !saving,
+        canRate: canRate(), allGraduated: !remaining().length};
+    },
+    adjust(delta) {
+      if (phase === 'setup' && !pending && [5, -5].includes(delta)) bpm = Math.max(5, bpm + delta);
+    },
+    ready() {
+      if (phase !== 'setup' || pending) return;
+      order = shuffled(remaining(), random);
+      interrupted = false;
+      enqueue('ready', enter);
+      return flush();
+    },
+    browse(delta) {
+      tick();
+      if (phase !== 'playing' || pending) return;
+      const {first, last} = current();
+      browsing = Math.max(first, Math.min(last, browsing + delta));
+    },
+    pause,
+    resume() {
+      if (phase === 'paused' && !pending) { interrupted = false; showPrompt(); }
+    },
+    rate(action) {
+      tick();
+      if (!canRate() || !current().ratings.includes(action)) return;
+      acceptAfter = now() + doubleTapMs;
+      const final = phase === 'final';
+      stop();
+      enqueue(action, () => {
+        // Only a chaining or repair attempt can continue this visit.
+        if (final || progress.groups[order[index].first].stage === 'retrieve') advance();
+        else showPrompt();
+      });
+      return flush();
+    },
+    skipFinal() {
+      tick();
+      if (phase !== 'final' || pending) return;
+      acceptAfter = now() + doubleTapMs;
+      advance();
+      return flush();
+    },
+    retry: flush,
+  };
+}
