@@ -1,106 +1,209 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {groups, initialGroup, preparePrompt, rate, readyForGreen} from '../docs/login/practice/coordination/progress.js';
-import {openRound} from '../docs/login/practice/coordination/round.js';
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { exerciseVersion, ranges } from '../docs/login/practice/coordination/progress.js';
+import { openRound, limitMs } from '../docs/login/practice/coordination/round.js';
+import { memoryStore } from '../e2e/coordination-store.js';
 
-for (const bounds of groups) test('backward chain and retrieve ' + bounds.join('–'), () => {
-  const [first,end] = bounds, g = initialGroup(bounds);
-  for (let bar = end; bar >= first; bar--) {
-    rate(g,bounds,'Correct'); rate(g,bounds,'Mistake');
-    assert.equal(g.streak,0);
-    for (let i=0;i<5;i++) {
-      assert.equal(g.start,bar); assert.equal(g.streak,i);
-      assert.equal(rate(g,bounds,'Correct'),bar===first && i===4);
-    }
+const scope = {student:'one', exerciseVersion};
+async function fixture(only, overrides = {}) {
+  const store = memoryStore();
+  const initial = await store.load(scope);
+  if (only) {
+    for (const range of ranges) initial.groups[range.first].graduated = range.first !== only;
+    Object.assign(initial.groups[only],overrides);
+    store.seed(scope,initial);
   }
-  assert.equal(g.stage,'retrieve');
-  const visited = [];
-  for (const day of ['Sat','Sat','Sun','Mon']) {
-    preparePrompt(g,bounds,()=>0); assert.equal(g.pending,first);
-    assert.equal(rate(g,bounds,'Easy',day),true);
-    if(first!==end) {
-      preparePrompt(g,bounds,()=>0); visited.push(g.pending);
-      assert.equal(rate(g,bounds,'Effort',day),true);
-    }
-    assert.equal(readyForGreen(g,bounds),day==='Mon');
-  }
-  assert.equal(new Set(visited.slice(0,end-first)).size,end-first);
-  assert.equal(g.graduated,false);
-  preparePrompt(g,bounds,()=>0);
-  rate(g,bounds,'Effort','Tue'); assert.equal(readyForGreen(g,bounds),false);
-  if(first!==end){preparePrompt(g,bounds,()=>0);rate(g,bounds,'Easy','Tue');}
-  for(const day of ['Wed','Thu','Fri']){
-    preparePrompt(g,bounds,()=>0);rate(g,bounds,'Easy',day);
-    if(first!==end){preparePrompt(g,bounds,()=>0);rate(g,bounds,'Easy',day);}
-  }
-  rate(g,bounds,'Graduate','Fri'); assert.equal(g.graduationDay,'Fri');
-});
-
-test('retrieval mistake at 20 repairs from 20 and clears only this group evidence',()=>{
-  const b=[18,21], g={...initialGroup(b), stage:'retrieve',pending:20,covered:[19,20,21],easyDays:['Mon','Tue','Wed']};
-  rate(g,b,'Mistake'); assert.deepEqual(g,{...initialGroup(b),start:20});
-  for(const from of [20,19,18]){
-    assert.equal(g.start,from); for(let i=0;i<5;i++)rate(g,b,'Correct');
-  }
-  preparePrompt(g,b,()=>0);assert.equal(g.pending,18);
-});
-
-function fixture() {
-  const rows = new Map(), writes = [];
-  let time=0;
-  const store = {
-    async load({student}) {return structuredClone(rows.get(student) ?? {revision:0,progress:null});},
-    async save({student},progress,revision,id) {
-      const row=rows.get(student); if(row?.id===id) return row.revision;
-      assert.equal(row?.revision ?? 0,revision);
-      rows.set(student,{revision:revision+1,progress:structuredClone(progress),id});
-      writes.push(id);return revision+1;
-    },
-  };
-  return {rows,store,writes,wait(ms){time+=ms;},open(student='A',signal=new AbortController().signal){
-    return openRound({student,store,signal,practiceDay:()=> '2026-12-28',random:()=>0.999,now:()=>time});
-  }};
+  let time = 0;
+  const wait = ms => { time += ms; };
+  const open = (student = scope.student, signal = new AbortController().signal) =>
+    openRound({student, store, signal, now:() => time, random:() => 0.999,
+      timestamp:() => new Date(Date.UTC(2026,0,1)+time).toISOString()});
+  return {store, wait, open, saved:() => store.load(scope),
+    async visit() { const round = await open(); await round.ready(); return round; },
+    async play(round, action) { wait(1000); await round.rate(action); }};
 }
 
-test('round timing, pending final rating, one visit per group and explicit resume',async()=>{
-  const f=fixture(),r=await f.open();f.wait(5000);r.adjust(5);r.adjust(5);await r.ready();
-  for(const [index,bounds] of groups.entries()){
-    assert.deepEqual(r.snapshot().bounds,bounds); assert.equal(r.snapshot().bpm,60);
-    f.wait(3000);r.pause();f.wait(5000);assert.equal(r.snapshot().elapsed,3000);r.resume();
-    f.wait(120000);assert.equal(r.snapshot().phase,'final');assert.equal(r.snapshot().elapsed,120000);
-    if(index===1) await r.skipFinal(); else await Promise.all([r.rate('Correct'),r.rate('Correct')]);
+for (const {first,last} of ranges) test('chain and retrieve from bar '+first,async()=>{
+  const practice = await fixture(first);
+  const round = await practice.visit();
+  for (let bar=last;bar>=first;bar--) {
+    await practice.play(round,'correct');
+    await practice.play(round,'mistake');
+    for(let streak=0;streak<5;streak++) {
+      const {group,browsing} = round.snapshot();
+      assert.equal(browsing,bar);
+      assert.equal(group.task,streak+'/5 correct');
+      assert.deepEqual(group.ratings,['correct','mistake']);
+      await practice.play(round,'correct');
+    }
   }
-  assert.equal(r.snapshot().phase,'complete');assert.equal(r.snapshot().totalMs,600000);
-  assert.equal(f.rows.get('A').progress.groups[4].streak,1);
-  assert.equal(f.rows.get('A').progress.groups[13].streak,0);
+  assert.equal(round.snapshot().phase,'complete');
+  const starts = [];
+  for(let day=0;day<4;day++){
+    if(day>=2) practice.wait(86400000);
+    const full = await practice.visit();
+    assert.equal(full.snapshot().group.start,first);
+    assert.ok(!full.snapshot().group.ratings.includes('graduate'));
+    await practice.play(full,'easy');
+    if(first!==last){
+      const internal = await practice.visit();
+      starts.push(internal.snapshot().group.start);
+      await practice.play(internal,'effort');
+    }
+  }
+  assert.equal(new Set(starts.slice(0,last-first)).size,last-first);
+  const ready = await practice.visit();
+  assert.ok(ready.snapshot().group.ratings.includes('graduate'));
+  await practice.play(ready,'effort');
+  assert.deepEqual((await practice.saved()).groups[first].easyDays,[]);
 });
 
-test('restore stage independently of tempo, browsing, interruption and account',async()=>{
-  const f=fixture();
-  const g=Object.fromEntries(groups.map(b=>[b[0],initialGroup(b)]));
-  for (const b of [4,13]) g[b].graduated=true;
-  f.rows.set('A',{revision:1,progress:{bpm:50,groups:g}});
-  const abort=new AbortController(), r=await f.open('A',abort.signal);
-  await r.ready();for(let i=0;i<7;i++)await r.rate('Correct');
-  r.browse(1); assert.equal(r.snapshot().browsing,21);
-  r.pause();r.resume();assert.equal(r.snapshot().browsing,20);abort.abort();await r.rate('Correct');
-  const next=await f.open();next.adjust(5);next.adjust(5);await next.ready();
-  assert.equal(next.snapshot().browsing,20);assert.equal(next.snapshot().group.streak,2);
-  await next.rate('Correct');assert.equal(next.snapshot().group.streak,3);
-  const reopened=await f.open();assert.equal(reopened.snapshot().bpm,60);reopened.adjust(-5);assert.equal(reopened.snapshot().bpm,55);
-  const other=await f.open('B');await other.ready();assert.equal(other.snapshot().bpm,50);assert.equal(other.snapshot().group.streak,0);
+test('server prompt survives reentry and repair keeps the remaining internal order',async()=>{
+  const practice = await fixture(18,{stage:'retrieve',start:18,mode:'internal',pool:[20,21,19],
+    covered:[19,20,21],easyDays:['2025-12-29','2025-12-30','2025-12-31']});
+  const first = await practice.visit();
+  assert.equal(first.snapshot().group.start,20);
+  practice.wait(limitMs);
+  await first.skipFinal();
+  const repair = await practice.visit();
+  assert.equal(repair.snapshot().group.start,20);
+  await practice.play(repair,'mistake');
+  const saved = (await practice.saved()).groups[18];
+  assert.deepEqual(saved.pool,[21,19]);
+  assert.deepEqual(saved.covered,[]);
+  assert.deepEqual(saved.easyDays,[]);
+  for(const start of [20,19,18]){
+    assert.equal(repair.snapshot().group.start,start);
+    for(let count=0;count<5;count++) await practice.play(repair,'correct');
+  }
+  for(const start of [18,21,18,19]){
+    const visit = await practice.visit();
+    assert.equal(visit.snapshot().group.start,start);
+    await practice.play(visit,'easy');
+  }
 });
 
-test('unacknowledged writes retry the same operation once and account abort ends the round',async()=>{
-  const f=fixture(), abort=new AbortController(), r=await f.open('A',abort.signal);
-  await r.ready();const save=f.store.save;let fail=true;
-  f.store.save=async(...args)=>{const rev=await save(...args);if(fail){fail=false;throw Error('lost response');}return rev;};
-  await assert.rejects(r.rate('Correct'));assert.equal(r.snapshot().retry,true);
-  await r.retry();assert.equal(r.snapshot().group.streak,1);assert.equal(f.writes.length,2);
-  abort.abort();assert.equal(r.snapshot().phase,'closed');
+test('final double taps cannot rate the next group, skip adds no rating, total capped',async()=>{
+  const practice=await fixture(), round=await practice.open();
+  practice.wait(5000);
+  round.adjust(5); round.adjust(5);
+  await round.ready();
+  for(const [index,range] of ranges.entries()){
+    assert.equal(round.snapshot().group.first,range.first);
+    assert.equal(round.snapshot().bpm,60);
+    practice.wait(3000-round.snapshot().elapsed); round.pause(); practice.wait(5000);
+    assert.equal(round.snapshot().elapsed,3000);
+    round.resume(); practice.wait(limitMs);
+    assert.equal(round.snapshot().phase,'final');
+    if(index===1) await round.skipFinal();
+    else await Promise.all([round.rate('correct'),round.rate('correct')]);
+    practice.wait(10); await round.rate('correct');
+  }
+  assert.equal(round.snapshot().phase,'complete');
+  assert.equal(round.snapshot().totalMs,600000);
+  assert.deepEqual(Object.values((await practice.saved()).groups).map(group=>group.streak),[1,0,1,1,1]);
 });
 
-test('graduated groups produce the completed state without changing the saved tempo',async()=>{
-  const f=fixture();f.rows.set('A',{revision:8,progress:{bpm:65,groups:Object.fromEntries(groups.map(b=>[b[0],{...initialGroup(b),graduated:true}]))}});
-  const r=await f.open();await r.ready();assert.equal(r.snapshot().phase,'complete');assert.equal(r.snapshot().totalMs,0);
+test('restore stage across tempo, browsing, pause, midnight and account switch',async()=>{
+  const practice=await fixture(18), owner=new AbortController();
+  const round=await practice.open('one',owner.signal);
+  await round.ready();
+  for(let count=0;count<7;count++) await practice.play(round,'correct');
+  round.browse(1);
+  assert.equal(round.snapshot().browsing,21);
+  assert.equal(round.snapshot().group.start,20);
+  round.pause(); round.resume();
+  assert.equal(round.snapshot().browsing,20);
+  owner.abort(); await round.rate('correct');
+  practice.wait(86400000);
+  const next=await practice.open();
+  next.adjust(5);next.adjust(5);await next.ready();
+  assert.equal(next.snapshot().browsing,20);
+  assert.equal(next.snapshot().group.task,'2/5 correct');
+  await practice.play(next,'correct');
+  assert.equal(next.snapshot().group.task,'3/5 correct');
+  const reopened=await practice.open();
+  assert.equal(reopened.snapshot().bpm,60);
+  reopened.adjust(-5);assert.equal(reopened.snapshot().bpm,55);
+  const other=await practice.open('two');await other.ready();
+  assert.equal(other.snapshot().bpm,50);
+  assert.equal(other.snapshot().group.task,'0/5 correct');
+});
+
+test('graduating the last group immediately shows completion and reopening makes no writes',async()=>{
+  const practice=await fixture(4,{stage:'retrieve',easyDays:['2025-12-29','2025-12-30','2025-12-31']});
+  const round=await practice.visit();
+  await practice.play(round,'graduate');
+  assert.equal(round.snapshot().phase,'complete');
+  assert.equal(round.snapshot().allGraduated,true);
+  assert.equal((await practice.saved()).groups[4].graduationDay,'2026-01-01');
+  const reopened=await practice.visit();
+  assert.equal(reopened.snapshot().allGraduated,true);
+  assert.equal(reopened.snapshot().totalMs,0);
+  assert.equal(practice.store.writes.length,3);
+});
+
+function loseResponse(store, action) {
+  const apply = store.apply;
+  store.apply = async (account, operation) => {
+    const result = await apply(account,operation);
+    if (operation.action === action) {
+      store.apply = apply;
+      throw new Error('lost response');
+    }
+    return result;
+  };
+}
+
+test('retries use identical timestamps and IDs, require resume, never repeat a rating',async()=>{
+  const practice=await fixture(), round=await practice.visit();
+  loseResponse(practice.store,'correct');
+  await assert.rejects(practice.play(round,'correct'));
+  practice.wait(9000);
+  await round.retry();
+  assert.equal(round.snapshot().phase,'paused');
+  assert.equal(round.snapshot().group.task,'1/5 correct');
+  round.resume();practice.wait(limitMs);
+  loseResponse(practice.store,'open');
+  await assert.rejects(round.rate('correct'));
+  await round.retry();
+  assert.equal(round.snapshot().group.first,13);
+  assert.equal(round.snapshot().phase,'paused');
+  assert.equal((await practice.saved()).groups[4].streak,2);
+  assert.deepEqual(practice.store.writes.map(write=>write.action),['ready','open','correct','correct','open']);
+});
+
+for(const replay of [false,true]) test('newer device progress wins on '+(replay?'replay':'stale'),async()=>{
+  const practice=await fixture(), old=await practice.visit();
+  if(replay) {
+    loseResponse(practice.store,'correct');
+    await assert.rejects(practice.play(old,'correct'));
+  }
+  const newer=await practice.visit();
+  await practice.play(newer,'correct');
+  if(replay) await old.retry();
+  else await practice.play(old,'correct');
+  assert.equal(old.snapshot().phase,'changed');
+  assert.equal(old.snapshot().group.task,newer.snapshot().group.task);
+  const count=practice.store.writes.length;
+  await practice.play(old,'correct');
+  assert.equal(practice.store.writes.length,count);
+});
+
+test('orange cards stay aligned with the shared Warm Up assets and viewports',async()=>{
+  const orange='docs/cards/mozart-k545-1-orange/', warm='docs/warm-up/mozart-k545-1-allegro/';
+  const views=JSON.parse(await readFile(orange+'views.json'));
+  const {cards}=JSON.parse(await readFile(warm+'display-bounds.json'));
+  const bars=ranges.flatMap(({first,last})=>Array.from({length:last-first+1},(_,index)=>first+index));
+  assert.deepEqual(Object.keys(views).map(Number),bars);
+  for(const bar of bars){
+    const bytes=await readFile(orange+views[bar].file);
+    const shared=cards.find(card=>card.measure===bar);
+    if(!shared) continue;
+    assert.deepEqual(views[bar].box,shared.box);
+    assert.equal(createHash('sha256').update(bytes).digest('hex'),shared.sha256);
+    assert.deepEqual(bytes,await readFile(warm+'m'+String(bar).padStart(2,'0')+'.png'));
+  }
 });

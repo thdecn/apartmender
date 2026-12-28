@@ -22,9 +22,9 @@ test('click follows the chosen tempo and an interrupted or stopped context canno
   let interruptions=0;
   const click=createClick(()=>{interruptions++;click.stop();});
   assert.equal(await click.start(50),true);
-  const c=contexts[0];c.currentTime=1.15;tick();assert.deepEqual(tones,[0,1.2]);
-  c.state='interrupted';c.onstatechange();
-  assert.equal(c.state,'closed');assert.equal(tick,null);assert.equal(interruptions,1);
+  const context=contexts[0];context.currentTime=1.15;tick();assert.deepEqual(tones,[0,1.2]);
+  context.state='interrupted';context.onstatechange();
+  assert.equal(context.state,'closed');assert.equal(tick,null);assert.equal(interruptions,1);
   assert.equal(await click.start(60),true);
   contexts[1].currentTime=0.95;tick();assert.deepEqual(tones,[0,1.2,0,1]);
   click.stop();assert.equal(contexts[1].state,'closed');assert.equal(tick,null);

@@ -1,12 +1,12 @@
 import { openRound, limitMs } from './round.js';
-import { readyForGreen } from './progress.js';
+import { ratingLabels } from './progress.js';
 import { createClick } from './click.js';
 import { fitInk } from '../../../card-viewport.js';
 
 const assetRoot = new URL('../../../cards/mozart-k545-1-orange/', import.meta.url);
 
 // Mounted by an authenticated host, never by a public route. The host supplies
-// Student-local practiceDay, an account abort signal, and the scoped store.
+// an account abort signal and a scoped action store.
 export async function openCoordinationSheet(root, {onHome, signal, clickFactory = createClick, ...options}) {
   const life = new AbortController();
   const notice = document.createElement('p');
@@ -52,22 +52,22 @@ export async function openCoordinationSheet(root, {onHome, signal, clickFactory 
   root.replaceChildren(title, prompt, card, clock, controls, notice);
   const buttons = new Map();
   function button(label, action) {
-    const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
-    b.onclick = async () => {
+    const control = document.createElement('button'); control.type = 'button'; control.textContent = label;
+    control.onclick = async () => {
       notice.textContent = '';
       try {
         const result = action(); if (life.signal.aborted) return; render(); await result;
       } catch {
-        if (!life.signal.aborted) notice.textContent = 'Progress could not be saved. Retry to keep this attempt.';
+        if (!life.signal.aborted) notice.textContent = 'Save unconfirmed. Retry or return Home. Unsaved progress may be lost.';
       }
       if (!life.signal.aborted) render();
     };
-    buttons.set(label, b); controls.append(b);
+    buttons.set(label, control); controls.append(control);
   }
   button('Slower', () => round.adjust(-5)); button('Faster', () => round.adjust(5));
   button('Ready', () => round.ready());
   button('Previous bar', () => round.browse(-1)); button('Next bar', () => round.browse(1));
-  for (const label of ['Correct','Mistake','Effort','Easy','Graduate']) button(label, () => round.rate(label));
+  for (const [action,label] of Object.entries(ratingLabels)) button(label, () => round.rate(action));
   button('Pause', interrupt); button('Resume', () => round.resume());
   button('Metronome', async () => {
     if (clickWanted) { silence(); return; }
@@ -82,39 +82,42 @@ export async function openCoordinationSheet(root, {onHome, signal, clickFactory 
   button('Retry save', () => round.retry());
   button('Home', () => { const {totalMs} = round.snapshot(); dispose(); onHome({activeMs:totalMs}); });
   function render() {
-    const s = round.snapshot(), playing = s.phase === 'playing', final = s.phase === 'final';
-    const inGroup = playing || final || s.phase === 'paused';
-    const saving = s.saving || s.retry;
-    if (!playing && clickWanted) silence();
+    const state = round.snapshot(), playing = state.phase === 'playing', final = state.phase === 'final';
+    const inGroup = playing || final || state.phase === 'paused';
+    const saving = state.saving || state.retry;
+    if ((!playing || state.retry) && clickWanted) silence();
     card.hidden = !inGroup;
     const available = new Set(['Home']);
-    if (s.phase === 'setup') {
-      prompt.textContent = 'Quarter note = ' + s.bpm + ' BPM';
+    if (state.phase === 'setup') {
+      prompt.textContent = 'Quarter note = ' + state.bpm + ' BPM';
       for (const name of ['Slower','Faster','Ready']) available.add(name);
     } else if (inGroup) {
-      const g = s.group, start = g.pending ?? g.start;
-      const task = g.stage === 'chain' ? g.streak + '/5 correct' : 'Retrieve from memory';
-      prompt.textContent = 'Group ' + (s.index + 1) + '/' + s.count + ' · Play bars ' + start + '–' + s.bounds[1] + ' · ' + task;
-      if (s.browsing !== displayed) {
-        displayed = s.browsing; image.alt = 'Score for bar ' + displayed;
+      const {start, first, last, task, ratings} = state.group;
+      prompt.textContent = 'Group ' + (state.index + 1) + '/' + state.count + ' · Play bars ' + start + '–' + last + ' · ' + task;
+      if (state.browsing !== displayed) {
+        displayed = state.browsing; image.alt = 'Score for bar ' + displayed;
         image.src = new URL(views[displayed].file, assetRoot).href;
       }
       if (playing) {
         for (const name of ['Pause','Metronome']) available.add(name);
-        if (displayed > s.bounds[0]) available.add('Previous bar');
-        if (displayed < s.bounds[1]) available.add('Next bar');
+        if (displayed > first) available.add('Previous bar');
+        if (displayed < last) available.add('Next bar');
       }
       if (playing || final) {
-        for (const name of g.stage === 'chain' ? ['Correct','Mistake'] : ['Mistake','Effort','Easy']) available.add(name);
-        if (readyForGreen(g,s.bounds)) available.add('Graduate');
+        for (const action of ratings) available.add(ratingLabels[action]);
       }
       if (final) available.add('Finish group without rating');
-      if (s.phase === 'paused') available.add('Resume');
-    } else prompt.textContent = s.count ? 'Round complete' : 'All groups graduated';
-    clock.textContent = inGroup ? Math.ceil((limitMs-s.elapsed)/1000) + ' s · ' + s.bpm + ' BPM' + (final ? ' · Final rating' : '') : '';
-    if (s.retry) available.add('Retry save');
-    for (const [label,b] of buttons) {
-      b.hidden = !available.has(label); b.disabled = saving && label !== 'Retry save';
+      if (state.phase === 'paused') available.add('Resume');
+    } else if (state.phase === 'changed') {
+      prompt.textContent = 'Progress changed on another device. Return Home and reopen to continue.';
+    } else if (state.phase === 'opening') prompt.textContent = 'Opening group…';
+    else prompt.textContent = state.allGraduated ? 'All groups graduated' : 'Round complete';
+    clock.textContent = inGroup ? Math.ceil((limitMs-state.elapsed)/1000) + ' s · ' + state.bpm + ' BPM' + (final ? ' · Final rating' : '') : '';
+    if (state.retry) available.add('Retry save');
+    for (const [label,control] of buttons) {
+      control.hidden = !available.has(label);
+      const rating = Object.values(ratingLabels).includes(label);
+      control.disabled = (saving && !['Home','Pause','Retry save'].includes(label)) || (rating && !state.canRate);
     }
     buttons.get('Metronome').setAttribute('aria-pressed',String(clickWanted));
   }
