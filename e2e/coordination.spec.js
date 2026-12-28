@@ -21,6 +21,16 @@ test.beforeEach(async ({page}) => {
     const store = window.store = memoryStore();
     const {exerciseVersion}=await import('/login/practice/coordination/progress.js');
     window.scope={student:'one',exerciseVersion};
+    window.delayAction = action => {
+      const apply = store.apply;
+      store.apply = async (account, operation) => {
+        if (operation.action === action) {
+          store.apply = apply;
+          await new Promise(resolve => { window.acknowledge = resolve; });
+        }
+        return apply(account, operation);
+      };
+    };
     window.time = 0;
     window.enter = async student => {
       window.owner = new AbortController();
@@ -105,11 +115,7 @@ test('a pending rating mutes scheduled beats and a pause survives acknowledgment
   await page.evaluate(()=>{
     window.audioAvailable=true;
     window.time=4000;
-    const apply=window.store.apply;
-    window.store.apply=async(...args)=>{
-      await new Promise(resolve=>{window.acknowledge=resolve;});
-      return apply(...args);
-    };
+    window.delayAction('correct');
   });
   await button(page,'Metronome').click();
   expect(await page.evaluate(()=>window.audioRemaining)).toBe(116000);
@@ -132,17 +138,11 @@ test('delayed group opens mute the click without changing the toggle',async({pag
   });
   await button(page,'Ready').click();
   await button(page,'Metronome').click();
-  await page.evaluate(()=>{
-    const apply=window.store.apply;
-    window.store.apply=async(scope,operation)=>{
-      if(operation.action==='open') await new Promise(resolve=>{window.finishOpen=resolve;});
-      return apply(scope,operation);
-    };
-  });
+  await page.evaluate(()=>window.delayAction('open'));
   await button(page,'Correct').click();
   await expect(page.getByText('Opening group…')).toBeVisible();
   expect(await page.evaluate(()=>window.audioRemaining)).toBe(0);
-  await page.evaluate(()=>window.finishOpen());
+  await page.evaluate(()=>window.acknowledge());
   await expect(button(page,'Metronome')).toHaveAttribute('aria-pressed','true');
   expect(await page.evaluate(()=>window.audioRemaining)).toBe(120000);
 });
