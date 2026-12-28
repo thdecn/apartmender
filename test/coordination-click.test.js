@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createClick} from '../docs/login/practice/coordination/click.js';
+
+test('click follows the chosen tempo and an interrupted or stopped context cannot keep sounding', async t => {
+  const tones=[], contexts=[];
+  let tick;
+  class Context {
+    currentTime=0;
+    state='suspended';
+    constructor(){contexts.push(this);}
+    async resume(){this.state='running';}
+    async close(){this.state='closed';}
+    createGain(){return {gain:{setValueAtTime(){},exponentialRampToValueAtTime(){}},connect(){}};}
+    createOscillator(){return {frequency:{},connect(gain){return gain;},start(at){tones.push(at);},stop(){}};}
+  }
+  const previous = Object.getOwnPropertyDescriptor(globalThis,'AudioContext');
+  Object.defineProperty(globalThis,'AudioContext',{value:Context,configurable:true});
+  t.after(()=>previous ? Object.defineProperty(globalThis,'AudioContext',previous) : delete globalThis.AudioContext);
+  t.mock.method(globalThis,'setInterval',fn=>{tick=fn;return 7;});
+  t.mock.method(globalThis,'clearInterval',()=>{tick=null;});
+  let interruptions=0;
+  const click=createClick(()=>{interruptions++;click.stop();});
+  assert.equal(await click.start(50),true);
+  const c=contexts[0];c.currentTime=1.15;tick();assert.deepEqual(tones,[0,1.2]);
+  c.state='interrupted';c.onstatechange();
+  assert.equal(c.state,'closed');assert.equal(tick,null);assert.equal(interruptions,1);
+  assert.equal(await click.start(60),true);
+  contexts[1].currentTime=0.95;tick();assert.deepEqual(tones,[0,1.2,0,1]);
+  click.stop();assert.equal(contexts[1].state,'closed');assert.equal(tick,null);
+});
