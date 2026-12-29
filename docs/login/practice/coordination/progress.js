@@ -5,6 +5,9 @@ export const ranges = [
   {first: 23, last: 25}, {first: 26, last: 28},
 ];
 
+export const writtenBars = ranges.flatMap(({first,last}) =>
+  Array.from({length:last-first+1}, (_,index) => first+index));
+
 export function shuffled(values, random) {
   const copy = [...values];
   for (let index = copy.length - 1; index > 0; index--) {

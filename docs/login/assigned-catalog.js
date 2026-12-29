@@ -1,5 +1,6 @@
 import { validateCatalog } from '../piece-catalog.js';
-import { coordinationDeck } from './practice/coordination/progress.js';
+import { imagePassageEdition } from '../passage-catalog.js';
+import { coordinationDeck, writtenBars } from './practice/coordination/progress.js';
 
 export const coordinationVersion = 'sha256:65e90ba4a6ad777d9848e1175bc8a055f3e3369de71f8f3ffbca71eeb1c14936';
 export const coordinationFile = 'coordination-v1.json';
@@ -9,6 +10,12 @@ export function validateCoordination(records) {
   if (records.length !== 1 || piece.id !== coordinationDeck.slug ||
       piece.assignmentOnly !== true || piece.version !== coordinationVersion) {
     throw Error('Unexpected Coordination edition');
+  }
+  // Check written bars here so a broken supplement cannot make the
+  // Teacher editor reject the rest of the catalog during slot setup.
+  const {bars} = imagePassageEdition(piece);
+  if (bars.length !== writtenBars.length || bars.some((bar,i) => bar.number !== writtenBars[i])) {
+    throw Error('Unexpected Coordination bars');
   }
   return piece;
 }
