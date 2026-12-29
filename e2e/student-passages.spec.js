@@ -1208,3 +1208,44 @@ test('coordination revocation clears the pending rating despite a stalled slot r
     await expect(page.getByText('Stop checking')).toBeHidden();
   } finally { release(); }
 });
+
+test('cached Student entry cannot open Coordination as an ordinary deck', async ({page}) => {
+  slots[0] = redSlot();
+  await assignCoordination(page,false);
+  // The previous entry resolves every matching PNG deck from pieces.json.
+  // Simulate that reader with the real assignment response and catalog.
+  const resolved = await page.evaluate(async () => {
+    const {slots} = await (await fetch('/rpc/student_practice_slots_v1',{method:'POST',body:'{}'})).json();
+    const pieces = await (await fetch('/pieces.json')).json();
+    return slots.map(slot => pieces.find(piece => piece.id === slot.slug && piece.cards.length)?.id ?? null);
+  });
+  expect(resolved).toEqual(['mozart-k545-1-red',null,slug]);
+  await expect(page.getByRole('button',{name:'Coordination & Continuity'})).toBeVisible();
+});
+
+for (const fault of ['missing','wrong edition','wrong slug']) {
+  test('Coordination supplement '+fault+' leaves Red and slot three available', async ({page}) => {
+    slots[0] = redSlot();
+    await page.route('**/coordination-v1.json',async route => {
+      if (fault === 'missing') return route.abort();
+      const [piece] = await (await route.fetch()).json();
+      if (fault === 'wrong edition') piece.version = 'sha256:' + '0'.repeat(64);
+      else piece.id = slug;
+      await route.fulfill({json:[piece]});
+    });
+    await assignCoordination(page,false);
+    await expect(page.locator('[data-practice-piece]')).toHaveText(['Red Segments Coordination',/Slot 3/]);
+    await page.getByRole('button',{name:'Red Segments Coordination'}).click();
+    await expect(page.locator('#card-meta')).toContainText('m. 10');
+  });
+}
+
+test('Weekly Summary resolves historical Coordination titles from the supplement', async ({page}) => {
+  await page.route('**/rpc/student_weekly_summary_v1',route => route.fulfill({json:{
+    contractVersion:1,outcome:'summary',asOf:'2026-12-29T12:00:00Z',
+    week:{studentTimeZone:'UTC',isoWeekNumber:53,isoWeekYear:2026},
+    pieces:[{slug:'mozart-k545-1-orange',currentPosition:null,totalSeconds:60}],days:[],totalSeconds:60,
+  }}));
+  await page.goto(site.origin+'/login/practice/weekly-summary/');
+  await expect(page.locator('#historical-table')).toContainText('Coordination & Continuity');
+});

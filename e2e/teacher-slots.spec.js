@@ -174,12 +174,28 @@ test('a stale catalogue cannot move an existing fixed deck out of slot two', asy
   await expect(message(page)).toHaveText('Practice slots saved.');
   const saved = await page.evaluate(() => teacherTest.slotPlan);
   await seedSlotPlan(page, saved);
-  await page.route('**/pieces.json*', async route => {
-    const response = await route.fetch();
-    await route.fulfill({json:(await response.json()).filter(piece => piece.id !== deck)});
-  });
+  await page.route('**/coordination-v1.json', route => route.abort());
   await page.reload();
   await expect(slot(page,2).getByLabel('Piece')).toHaveValue(deck);
   await expect(slot(page,1).getByRole('button',{name:'Move down'})).toBeDisabled();
   await expect(slot(page,2).getByRole('button',{name:'Move up'})).toBeDisabled();
+});
+
+test('malformed Coordination bars leave Red and slot three editable', async ({page}) => {
+  await page.route('**/coordination-v1.json', async route => {
+    const [piece] = await (await route.fetch()).json();
+    piece.cards[0] = 'invalid.png';
+    piece.cardAssets[0].path = 'cards/' + piece.id + '/invalid.png';
+    await route.fulfill({json:[piece]});
+  });
+  await page.reload();
+  await expect(slot(page,1)).toBeVisible();
+  await expect(slot(page,2).getByLabel('Piece').locator('option[value="mozart-k545-1-orange"]')).toHaveCount(0);
+  await slot(page,1).getByLabel('Piece').selectOption('mozart-k545-1-red');
+  await slot(page,3).getByLabel('Piece').selectOption(bach);
+  await save(page).click();
+  await expect(message(page)).toHaveText('Practice slots saved.');
+  const saved = await page.evaluate(() => teacherTest.slotPlan.slots);
+  expect(saved[0].slug).toBe('mozart-k545-1-red');
+  expect(saved[2].slug).toBe(bach);
 });

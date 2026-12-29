@@ -1,3 +1,4 @@
+import { loadAssignedCatalog } from "../assigned-catalog.js";
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1";
 import { teacherRows } from "./teacher-model.js?weekly-hands=1";
 import { isUuid } from "./teacher-practice.js";
@@ -84,11 +85,7 @@ async function load() {
   const plan = slotView ? await browserData.readTeacherSlots(studentId) : null;
   if (request !== requestNumber || leaving) return;
   if (plan && ["account_denied","unauthenticated"].includes(plan.outcome)) { detailContext.onDenied(); return; }
-  let catalog = [];
-  try {
-    const response = await fetch(new URL("../../pieces.json", import.meta.url));
-    if (response.ok) { const loaded = await response.json(); if (Array.isArray(loaded)) catalog = loaded; }
-  } catch { /* Unknown catalog entries retain a readable slug. */ }
+  const catalog = await loadAssignedCatalog() ?? [];
   if (request !== requestNumber || leaving) return;
   const latestIdentity = await browserData.sessionIdentity();
   if (request !== requestNumber || leaving) return;

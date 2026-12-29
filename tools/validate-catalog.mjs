@@ -1,3 +1,5 @@
+import { coordinationFile, validateCoordination } from '../docs/login/assigned-catalog.js';
+import { coordinationDeck } from '../docs/login/practice/coordination/progress.js';
 import { readFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,12 +16,19 @@ const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 export async function validateCatalogFiles(root = resolve(projectRoot, 'docs'), { previousCatalog = [] } = {}) {
   const json = async name => JSON.parse(await readFile(resolve(root, name), 'utf8'));
-  const [catalog, collection, ledger] = await Promise.all([
+  const [base, collection, ledger] = await Promise.all([
     json('pieces.json'), json('general-practice-collection.json'), json('piece-slugs.json'),
   ]);
   if (ledger.ledgerVersion !== 1) throw Error('Unsupported permanent-slug ledger');
+  validateCatalog(base);
+  if (base.some(piece => piece.id === coordinationDeck.slug))
+    throw Error('Legacy clients must not receive Coordination in pieces.json');
+  const catalog = [...base];
+  if (ledger.slugs.includes(coordinationDeck.slug)) {
+    catalog.push(validateCoordination(await json(coordinationFile)));
+  }
   validateCatalog(catalog, { knownSlugs: ledger.slugs });
-  const general = generalPracticePieces(catalog, collection);
+  const general = generalPracticePieces(base, collection);
   const ids = new Set(catalog.map(piece => piece.id));
   if (!Array.isArray(previousCatalog) || previousCatalog.some(piece => !ids.has(piece.id)))
     throw Error('Do not delete a permanent Piece slug; retain retired metadata');
@@ -48,12 +57,21 @@ export async function validateCatalogFiles(root = resolve(projectRoot, 'docs'), 
   return { pieces: catalog.length, general: general.length, assets, metadataOnly };
 }
 
+function baselineCatalog(ref) {
+  const git = (...args) => execFileSync('git', args, {cwd:projectRoot, encoding:'utf8'});
+  const read = file => JSON.parse(git('show', ref + ':docs/' + file));
+  const previous = read('pieces.json');
+  if (git('ls-tree', '--name-only', ref, '--', 'docs/' + coordinationFile).trim()) {
+    previous.push(...read(coordinationFile));
+  }
+  return previous;
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const args = process.argv.slice(2);
     if (args.length !== 0 && (args.length !== 2 || args[0] !== '--baseline')) throw Error('Usage: validate-catalog.mjs [--baseline <git-ref>]');
-    const previousCatalog = args.length ? JSON.parse(execFileSync('git', ['show', `${args[1]}:docs/pieces.json`],
-      { cwd: projectRoot, encoding: 'utf8' })) : [];
+    const previousCatalog = args.length ? baselineCatalog(args[1]) : [];
     console.log(JSON.stringify(await validateCatalogFiles(undefined, { previousCatalog })));
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

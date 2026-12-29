@@ -1,5 +1,5 @@
 import { openRound, limitMs } from './round.js';
-import { ranges, ratingLabels } from './progress.js';
+import { writtenBars, ratingLabels } from './progress.js';
 import { createClick } from './click.js';
 import { fitInk } from '../../../card-viewport.js';
 
@@ -9,8 +9,7 @@ async function loadCards(signal) {
   const response = await fetch(new URL('views.json', assetRoot), {signal});
   if (!response.ok) throw new Error('Score cards unavailable');
   const views = await response.json();
-  const bars = ranges.flatMap(({first,last}) => Array.from({length:last-first+1}, (_,index) => first+index));
-  return new Map(await Promise.all(bars.map(async bar => {
+  return new Map(await Promise.all(writtenBars.map(async bar => {
     const {file, box} = views[bar];
     const image = new Image();
     image.alt = 'Score for bar ' + bar;
