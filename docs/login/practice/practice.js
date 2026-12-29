@@ -5,7 +5,7 @@ import { coordinationVisit } from './coordination/visit.js';
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
 import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=1";
 import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1&focus=1&coordination=1";
-import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js";
+import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js?coordination=1";
 import { createSessionRecorder, scopedPartition } from "./session-recorder.js?coordination=1&passages=1&visits=1";
 import { createUploadStatus } from "./upload-status.js";
 import { createSessionOwnership } from "./session-ownership.js";
@@ -58,8 +58,9 @@ async function initialize() {
     if (visitToken) fingeringCard.clear();
     closeVisit();
   });
-  const unsavedTime = new Set();
-  const hasVolatileWork = () => unsavedTime.size > 0 || hasMemoryAttempts(currentUserId);
+  let journal;
+  const timeUnsaved = () => journal?.hasPending?.() ?? false;
+  const hasVolatileWork = () => timeUnsaved() || hasMemoryAttempts(currentUserId);
   function confirmDeparture() {
     return !hasVolatileWork() || window.confirm('Leave this page and discard unsaved practice?');
   }
@@ -170,7 +171,7 @@ async function initialize() {
   }
 
   let memoryOnly = false;
-  let journal = createSessionJournal(window.indexedDB);
+  journal = createSessionJournal(window.indexedDB);
   try {
     await journal.read(current.userId);
   } catch {
@@ -208,7 +209,7 @@ async function initialize() {
       document.querySelector('#practice').hidden = true;
       uploadMessage.textContent = "Practice access has changed. Sign in again.";
       void Promise.resolve(practiceHost?.finish()).finally(() => {
-        if (!fromPeer) return clearRevokedPractice(current.userId, generation, recorders, browserData);
+        if (!fromPeer) return clearRevokedPractice(current.userId, generation, recorders, browserData, hasVolatileWork).finally(pendingProgress);
       });
       return;
     }
@@ -235,15 +236,18 @@ async function initialize() {
       retrySync.hidden = true;
       return;
     }
+    if (timeUnsaved()) {
+      uploadMessage.textContent = "Practice time is unsaved on this device. Keep this page open until it syncs.";
+      retrySync.hidden = status !== "retry";
+      return;
+    }
     if (status === "practice_not_ready") {
       uploadMessage.textContent = "Practice upload is not ready yet. Your session remains saved.";
       retrySync.hidden = true;
       return;
     }
     uploadMessage.textContent = {
-      retry: memoryOnly
-        ? "Practice is unsaved on this device. Retry before closing this page."
-        : "Practice is waiting to sync. Retry when connected.",
+      retry: "Practice is waiting to sync. Retry when connected.",
       rejected: "A Practice Session was rejected and will not retry. Contact your teacher.",
       synced: "",
     }[status] ?? "";
@@ -257,10 +261,7 @@ async function initialize() {
   try {
     const uploads = createUploadStatus();
     const queueStatus = (key, state, generation) => {
-      if (memoryOnly && !key.startsWith('backlog:')) {
-        if (state === 'retry' || state === 'practice_not_ready') unsavedTime.add(key);
-        if (state === 'idle' || state === 'synced') unsavedTime.delete(key);
-      }
+      if (accessBlocked) pendingProgress();
       onRecorderStatus(uploads.update(key, state), false, generation);
     };
     function createRecorder(partitionKey) {
@@ -348,8 +349,13 @@ async function initialize() {
   attempts = attemptJournal(current.userId, generationRead.credentialGeneration);
   function pendingProgress() {
     const notice = document.querySelector('#pending-progress');
-    if (!notice || !attempts) return;
-    notice.hidden = leaving || !attempts.pending();
+    if (!notice) return;
+    if (!leaving && accessBlocked && timeUnsaved()) {
+      notice.hidden = false;
+      notice.textContent = 'Practice time is unsaved. Leaving this page could lose it.';
+      return;
+    }
+    notice.hidden = leaving || !attempts?.pending();
     if (notice.hidden) { notice.textContent = ''; return; }
     notice.textContent = accessBlocked
       ? 'Some changes may be unsaved. Leaving this page could lose them.'
@@ -394,7 +400,7 @@ async function initialize() {
   }
   practiceHost = mountPractice({ pieces: initialPieces, presentation: fingeringCard, lifecycle: {
     onHome: refreshHome,
-    timeUnsaved: () => unsavedTime.size > 0,
+    timeUnsaved,
     onCoordinationHome() {
       if (!pieceStatus.textContent) void refreshHome();
     },

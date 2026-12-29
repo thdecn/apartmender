@@ -13,7 +13,7 @@ async function erase(recorders, student, through) {
 
 // Called only for a definitive ingestion response. A permission error
 // cannot establish whether a later generation was also revoked.
-export async function clearRevokedPractice(student, generation, recorders, browserData) {
+export async function clearRevokedPractice(student, generation, recorders, browserData, hasVolatileWork = () => hasMemoryAttempts(student)) {
   if (Number.isSafeInteger(generation) && generation > 0) {
     if (!await erase(recorders, student, generation)) await erase(recorders, student, generation);
   }
@@ -24,7 +24,7 @@ export async function clearRevokedPractice(student, generation, recorders, brows
   let access = await browserData.readPracticeGeneration(student);
   if (access.outcome === 'practice_unavailable') access = await browserData.readPracticeGeneration(student);
   if (!['account_denied','unauthenticated'].includes(access.outcome) || !await sameStudent()) return;
-  if (hasMemoryAttempts(student)) return;
+  if (hasVolatileWork()) return;
   await browserData.signOut();
   window.location.replace(new URL('../', import.meta.url).href);
 }

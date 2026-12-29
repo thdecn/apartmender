@@ -68,9 +68,9 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
     try {
       if (denied) await checkDeniedSlot(piece);
     } finally {
+      await finished;
       unwatch();
       home.hidden = false;
-      await finished;
     }
   }
 }

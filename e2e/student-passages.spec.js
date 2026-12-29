@@ -896,3 +896,31 @@ test('coordination retains an unsent rating when Weekly Summary navigation is ca
   await open();
   await sheet.getByText('Ready',{exact:true}).click(); await expect(sheet).toContainText('3/5 correct');
 });
+
+for (const expired of [false,true]) test('coordination protects pending timing on Home with expired='+expired, async ({page}) => {
+  await page.addInitScript(() => Object.defineProperty(navigator,'locks',{value:undefined}));
+  const {open,sheet} = await assignCoordination(page,false);
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/rpc/student_ingest_practice_session_v2', async route => {
+    if (expired) return route.fulfill({status:401,json:{}});
+    await held;
+    await route.fallback();
+  });
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('2/5 correct');
+  await page.clock.fastForward(2500);
+  await sheet.getByText('Home',{exact:true}).click();
+  try {
+    const status = page.locator(expired ? '#pending-progress' : '#sync-status');
+    await expect(status).toBeVisible();
+    await expect(status).toContainText('Practice time is unsaved');
+    let asked = false;
+    page.once('dialog',async dialog => { asked = dialog.type() === 'confirm'; await dialog.dismiss(); });
+    await page.locator(expired ? '#logout' : '#weekly-summary-link').click();
+    expect(asked).toBe(true);
+    await expect(page).toHaveURL(site.origin+'/login/practice/');
+  } finally { release(); }
+  if (!expired) await expect(page.locator('#sync-status')).not.toContainText('unsaved');
+});

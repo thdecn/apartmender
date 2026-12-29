@@ -63,6 +63,12 @@ export function createSessionJournal(indexedDB) {
 export function createMemorySessionJournal() {
   const partitions = new Map();
   return Object.freeze({
+    hasPending() {
+      for (const {queue} of partitions.values()) {
+        if (Object.values(queue).some(item => item.state === 'pending')) return true;
+      }
+      return false;
+    },
     async read(userId) {
       return structuredClone(partitions.get(userId) ?? { open: {}, queue: {} });
     },
