@@ -9,7 +9,7 @@ import { createSessionJournal, createMemorySessionJournal } from "./session-jour
 import { createSessionRecorder, scopedPartition } from "./session-recorder.js?coordination=1&passages=1&visits=1";
 import { createUploadStatus } from "./upload-status.js";
 import { createSessionOwnership } from "./session-ownership.js";
-import { createPracticeStart, practiceAccessLost } from "./practice-start.js?passages=1&coordination=1";
+import { createPracticeStart, practiceAccessLost, stillAssigned } from "./practice-start.js?passages=1&coordination=1";
 import { safeLocalStorage, summarySnapshot } from "./weekly-summary-cache.js";
 import { createFingeringCard } from './fingering-card.js?passages=1&visits=1';
 import { notationPilot, legacyFingeringNotice } from '../notation-pilot.js';
@@ -97,7 +97,10 @@ async function initialize() {
   const finishActiveVisit = () => activeCoordination ?? practiceHost?.finish();
   function blockPracticeAccess() {
     accessBlocked = true;
+    // A failed timing write must never keep the score on screen.
+    document.querySelector('#practice').hidden = true;
     clearStudentView();
+    document.querySelector('#home').hidden = false;
     // Keep recovery guidance visible outside the hidden assignment list.
     piecesSection.before(syncStatus);
   }
@@ -202,7 +205,6 @@ async function initialize() {
       blockPracticeAccess();
       // Finish the active visit first. It may belong to a newer generation
       // than the rejected upload, or the peer may not know a cutoff at all.
-      document.querySelector('#practice').hidden = true;
       uploadMessage.textContent = "Practice access has changed. Sign in again.";
       void Promise.resolve(finishActiveVisit()).finally(() => {
         if (!fromPeer) return clearRevokedPractice(current.userId, generation, recorders, browserData, hasVolatileWork).finally(pendingProgress);
@@ -415,7 +417,7 @@ async function initialize() {
     const plan = await Promise.race([readPlan(),cancelled]).finally(dismiss);
     if (leaving || accessBlocked || pageDeparted) return;
     if (plan.outcome === 'assignments_loaded' &&
-        !plan.assignments.some(slot => slot.instructionId === piece.instructionId && slot.position === piece.position)) {
+        !stillAssigned(plan.assignments, piece)) {
       practiceHost.updatePieces(assignmentHome(plan.assignments));
       pieceStatus.textContent = 'The assignments changed. Choose a current slot.';
     } else {

@@ -44,6 +44,16 @@ export function clearAttempts(student, through = Infinity) {
 export function attemptJournal(student, generation) {
   const prefix = studentPrefix(student) + generation + ':';
   clearAttempts(student,generation - 1);
+  // A device without storage can practice in memory. Once storage has
+  // worked, a failed read must not let Ready supersede an earlier rating.
+  let storageAvailable = !!safeLocalStorage();
+  function pendingKeys() {
+    let unreadable = false;
+    const pending = keys(prefix, () => { unreadable = true; });
+    if (unreadable && storageAvailable) return null;
+    storageAvailable ||= !!safeLocalStorage();
+    return pending;
+  }
   return {
     generation,
     discardIfObsolete(current) {
@@ -51,18 +61,21 @@ export function attemptJournal(student, generation) {
       return current !== generation;
     },
     entries(exercise) {
-      return keys(prefix + exercise + ':').map(key => {
-        const saved = memory.get(key) ?? safeLocalStorage()?.getItem(key);
+      const pending = pendingKeys();
+      if (!pending) throw Error('Cannot read pending attempts');
+      return pending.filter(key => key.startsWith(prefix + exercise + ':')).map(key => {
+        const saved = memory.get(key) ?? window.localStorage.getItem(key);
         return saved && {key, ...JSON.parse(saved)};
       }).filter(Boolean);
     },
     forget,
     quarantine(key, operation, reason) { write(key, JSON.stringify({operation, reason})); },
     memoryOnly() { return hasMemoryAttempts(student, generation); },
-    pending() { return keys(prefix).length > 0; },
+    pending() { return pendingKeys()?.length !== 0; },
     save(exercise, operation) {
       const key = prefix + exercise + ':' + operation.operation_id;
       write(key, JSON.stringify({operation}));
+      storageAvailable ||= !memory.has(key);
       return key;
     },
   };

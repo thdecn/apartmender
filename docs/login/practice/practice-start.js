@@ -2,6 +2,11 @@
 // generation last verified for this signed-in Student on this page.
 export const practiceAccessLost = outcome => ["account_denied", "unauthenticated", "identity_changed", "password_completion_required"].includes(outcome);
 
+export function stillAssigned(assignments, slot) {
+  return assignments.some(item => item.assignmentId === slot.assignmentId
+    && item.instructionId === slot.instructionId && (!item.instructionId || item.position === slot.position));
+}
+
 export function createPracticeStart({ readAssignments, readGeneration,
   initialGeneration, durable }) {
   let currentGeneration = initialGeneration;
@@ -24,8 +29,7 @@ export function createPracticeStart({ readAssignments, readGeneration,
     if (signal?.aborted) return {outcome:'cancelled'};
     if (practiceAccessLost(assignments.outcome)) return { outcome: assignments.outcome };
     if (assignments.outcome === "assignments_loaded"
-      && !assignments.assignments.some((item) => item.assignmentId === slot.assignmentId
-        && item.instructionId === slot.instructionId && (!item.instructionId || item.position === slot.position))) {
+      && !stillAssigned(assignments.assignments, slot)) {
       return { outcome: "archived", ...(typeof selected === "string" ? {} : {assignments:assignments.assignments}) };
     }
 

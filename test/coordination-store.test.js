@@ -132,3 +132,28 @@ test('a stalled recovery lookup cannot navigate away from a newer memory-only ra
   assert.equal(recovered.memoryOnly(),true);
   clearAttempts('offline');
 });
+
+test('unreadable storage blocks a new Ready until earlier attempts can be reconciled', () => {
+  const storage = {
+    setItem(key,value) { this[key] = value; },
+    getItem(key) { return this[key]; },
+    removeItem(key) { delete this[key]; },
+  };
+  let blocked = false;
+  globalThis.window = {get localStorage() {
+    if (blocked) throw Error('unavailable');
+    return storage;
+  }};
+  try {
+    const journal = attemptJournal('offline-return',1);
+    const operation = {operation_id:'pending',action:'correct'};
+    const key = journal.save(exerciseVersion,operation);
+    blocked = true;
+    assert.equal(journal.pending(),true);
+    assert.throws(()=>journal.entries(exerciseVersion),/Cannot read/);
+    blocked = false;
+    assert.deepEqual(journal.entries(exerciseVersion),[{key,operation}]);
+    journal.forget(key);
+    assert.equal(journal.pending(),false);
+  } finally { delete globalThis.window; }
+});

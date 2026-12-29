@@ -354,9 +354,14 @@ test('returning Home during password recovery hands the Student back to Login wi
   expect(await page.evaluate(key=>localStorage.getItem(key),marker)).toBe(record);
 });
 
-test('red slot runs three timed cards in order and uploads one scoped visit', async ({page}) => {
+function redSlot() {
   const red = {...makeSlot(3,'together',null,null),slug:'mozart-k545-1-red'};
   red.assignmentId = red.instructionId;
+  return red;
+}
+
+test('red slot runs three timed cards in order and uploads one scoped visit', async ({page}) => {
+  const red = redSlot();
   slots = [red, slots[0], slots[2]];
   await page.clock.install();
   await page.evaluate(() => localStorage.setItem('apartmender.practice-mode','hard'));
@@ -755,11 +760,11 @@ test('coordination releases a failed claim and Ready can retry in the same visit
   await expect(sheet).toContainText('2/5 correct');
 });
 
-async function legacyRevocation(page) {
-  await page.evaluate(id => {
+async function peerDenial(page,status='hard_revoked') {
+  await page.evaluate(({id,status}) => {
     window.peer = new BroadcastChannel('apartmender-practice-access:'+id);
-    window.peer.postMessage({status:'hard_revoked'});
-  },student);
+    window.peer.postMessage({status});
+  },{id:student,status});
 }
 
 test('legacy coordination access notices hide both Practice tabs without deleting unverified newer attempts', async ({page,context}) => {
@@ -767,7 +772,7 @@ test('legacy coordination access notices hide both Practice tabs without deletin
   await openStudent(peerTab);
   const key = 'apartmender:attempt:'+student+':1:pending:1';
   await page.evaluate(key => localStorage.setItem(key,'{}'),key);
-  await legacyRevocation(peerTab);
+  await peerDenial(peerTab);
   await expect(page.locator('#pieces-section')).toBeHidden();
   await expect(peerTab.locator('#pieces-section')).toBeHidden();
   expect(await page.evaluate(key => localStorage.getItem(key),key)).toBe('{}');
@@ -781,7 +786,7 @@ test('coordination access notices hide Practice and Weekly Summary without delet
   await expect(summary.locator('#summary-status')).not.toHaveText('Loading summary…');
   const key = 'apartmender:attempt:'+student+':1:pending:1';
   await page.evaluate(key => localStorage.setItem(key,'{}'),key);
-  await legacyRevocation(summary);
+  await peerDenial(summary);
   await expect(page.locator('#pieces-section')).toBeHidden();
   await expect(summary.locator('#summary-status')).toContainText('cannot view');
   expect(await page.evaluate(key => localStorage.getItem(key),key)).toBe('{}');
@@ -810,18 +815,33 @@ for (const outcome of ['hard_revoked','missing_identity','account_denied','disab
   });
 }
 
+test('coordination peer denial immediately hides Red even if its timing write fails', async ({page}) => {
+  const red = redSlot();
+  slots = [red,null,null];
+  await page.reload();
+  await page.getByRole('button',{name:'Red Segments Coordination'}).click();
+  await expect(page.locator('#card-meta')).toContainText('m. 10');
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.put = () => { window.writeFailed = true; throw Error('unavailable'); };
+  });
+  await peerDenial(page,'account_denied');
+  await expect.poll(()=>page.evaluate(()=>window.writeFailed)).toBe(true);
+  await expect(page.locator('#practice')).toBeHidden();
+  await expect(page.locator('#name-display')).toBeEmpty();
+  await expect(page.locator('#sync-status')).toBeVisible();
+});
+
 test('a legacy peer revocation saves the live Red timer and releases ownership', async ({page}) => {
   const peer = await page.context().newPage();
   await openStudent(peer);
-  const red = {...makeSlot(3,'together',null,null),slug:'mozart-k545-1-red'};
-  red.assignmentId = red.instructionId;
+  const red = redSlot();
   slots = [red,null,null];
   await page.clock.install();
   await page.reload();
   await page.getByRole('button',{name:'Red Segments Coordination'}).click();
   await expect(page.locator('#card-meta')).toContainText('m. 10');
   await page.clock.fastForward(5000);
-  await legacyRevocation(page);
+  await peerDenial(page);
   await expect(page.locator('#practice')).toBeHidden();
   await peer.reload();
   await expect.poll(() => uploads.length).toBe(1);
@@ -972,8 +992,7 @@ test('coordination shows a rejected timing event on the completed sheet', async 
 
 test('coordination can cancel the first generation read and immediately start Red', async ({page}) => {
   const {open,sheet} = await assignCoordination(page,false);
-  const red = {...makeSlot(3,'together',null,null),slug:'mozart-k545-1-red'};
-  red.assignmentId = red.instructionId;
+  const red = redSlot();
   slots[0] = red;
   await page.reload();
   await expect(page.getByRole('button',{name:'Red Segments Coordination'})).toBeVisible();
