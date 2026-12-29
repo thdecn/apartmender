@@ -644,6 +644,11 @@ export function createBrowserData({
     }
   }
 
+  async function practiceSession() {
+    try { return await client.auth.getSession(); }
+    catch (error) { return {error}; }
+  }
+
   async function practiceRpc(expectedUserId, name, args, signal, replacementRetries, onRevalidate) {
     if (!validatedUserId) return { outcome: "unauthenticated" };
     if (pendingRecoveryProgress(validatedUserId))
@@ -654,10 +659,7 @@ export function createBrowserData({
         // A replacement session must be confirmed before a masked sheet
         // can recover. A later progress transport failure can still retry.
         const unavailable = replacementRetries === 0 ? "auth_unavailable" : "retry";
-        let current;
-        try { current = await client.auth.getSession(); }
-        catch (error) { current = {error}; }
-        const { data, error } = current;
+        const { data, error } = await practiceSession();
         if (error) return { outcome: transientSessionError(error) ? unavailable : "unauthenticated" };
         if (!data?.session) return { outcome: "unauthenticated" };
         if (data.session.user?.id !== expectedUserId || validatedUserId !== expectedUserId)
@@ -676,9 +678,7 @@ export function createBrowserData({
       // A 401 closes the private view even if Auth cannot confirm a
       // replacement. Never delete a possible replacement during an outage.
       if (!signal?.aborted) onRevalidate?.();
-      let latest;
-      try { latest = await client.auth.getSession(); }
-      catch (error) { latest = {error}; }
+      const latest = await practiceSession();
       if (latest.error && transientSessionError(latest.error)) {
         return {outcome:'unauthenticated'};
       }

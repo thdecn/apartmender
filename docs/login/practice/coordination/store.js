@@ -50,6 +50,13 @@ export async function verifiedGeneration(browserData, student, signal, onAccessL
 
 export function coordinationStore({browserData, journal, signal, onAccessLost, onUnavailable, maskForAuth}) {
   const conflicts = new Map();
+  const cleanup = new Set();
+  function removeAttempt(key) {
+    if (journal.forget(key)) {
+      cleanup.delete(key);
+      conflicts.delete(key);
+    } else cleanup.add(key);
+  }
   async function request(scope, operation) {
     signal.throwIfAborted();
     if (operation) {
@@ -96,7 +103,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
     if (['stale','rejected'].includes(result.outcome)) {
       journal.quarantine(key, operation, result.outcome);
       conflicts.set(key, operation);
-    } else journal.forget(key);
+    } else removeAttempt(key);
     return result;
   }
 
@@ -108,14 +115,15 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
     return request(scope);
   }
   function conflictNotice() {
-    return [...conflicts.values()].map(({action, group_first, tempo}) => {
+    const notices = [...conflicts.values()].map(({action, group_first, tempo}) => {
       const target = group_first ? 'group starting at bar ' + group_first : tempo + ' BPM';
       return 'Not counted: ' + action + ' (' + target + ').';
-    }).join(' ');
+    });
+    if (cleanup.size) notices.push('Local cleanup failed. Select Dismiss notice to retry.');
+    return notices.join(' ');
   }
   return {load, apply, conflictNotice, memoryOnly:journal.memoryOnly,
     acknowledge() {
-      for (const key of conflicts.keys()) journal.forget(key);
-      conflicts.clear();
+      for (const key of new Set([...conflicts.keys(), ...cleanup])) removeAttempt(key);
     }};
 }

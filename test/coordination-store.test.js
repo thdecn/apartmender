@@ -39,7 +39,14 @@ test('a stale attempt survives failed refresh and reopening until the conflict i
   assert.match(reopened.conflictNotice(),/Not counted/);
   assert.equal(journal.entries(exerciseVersion)[0].reason,'stale');
   assert.equal(journal.pending(),true);
+  const remove = journal.forget;
+  journal.forget = () => false;
   reopened.acknowledge();
+  assert.match(reopened.conflictNotice(),/Not counted.*cleanup failed/);
+  assert.equal(journal.pending(),true);
+  journal.forget = remove;
+  reopened.acknowledge();
+  assert.equal(reopened.conflictNotice(),'');
   assert.equal(journal.pending(),false);
 });
 
@@ -156,4 +163,22 @@ test('unreadable storage blocks a new Ready until earlier attempts can be reconc
     journal.forget(key);
     assert.equal(journal.pending(),false);
   } finally { delete globalThis.window; }
+});
+
+test('cleanup retry removes a confirmed attempt without replaying it or reporting lost credit',async () => {
+  const scope = {student:'cleanup',exerciseVersion}, journal = attemptJournal(scope.student,1);
+  const backend = memoryStore();
+  const store = coordinationStore({journal,signal:new AbortController().signal,browserData:{
+    async readPracticeGeneration() { return {outcome:'generation_loaded',credentialGeneration:1}; },
+    async coordinationProgress(student, exercise, operation) { return {data:await backend.apply(scope,operation)}; },
+  }});
+  const remove = journal.forget;
+  journal.forget = () => false;
+  await store.apply(scope,{operation_id:'confirmed',expected_revision:0,action:'ready',tempo:50});
+  assert.match(store.conflictNotice(),/^Local cleanup failed/);
+  journal.forget = remove;
+  store.acknowledge();
+  assert.equal(store.conflictNotice(),'');
+  assert.equal(journal.pending(),false);
+  assert.equal(backend.writes.length,1);
 });
