@@ -350,7 +350,7 @@ async function startPiece(piece) {
     mode: piece.drill ? "normal" : practiceMode,
     singleHand: Boolean(piece.instructionId && piece.hands !== "together"),
   });
-  pieceTitleEl.textContent = piece.slotLabel ?? piece.label;
+  pieceTitleEl.textContent = piece.drill?.title ?? piece.slotLabel ?? piece.label;
   homeEl.hidden = true;
   practiceEl.hidden = false;
   showCard();
