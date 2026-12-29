@@ -11,11 +11,20 @@ function keys(prefix) {
   return [...all].filter(key => key.startsWith(prefix));
 }
 
+function write(key, saved) {
+  try {
+    safeLocalStorage().setItem(key, saved);
+    memory.delete(key);
+  } catch { memory.set(key, saved); }
+}
+
 function forget(key) {
   memory.delete(key);
   try { safeLocalStorage()?.removeItem(key); }
   catch { /* A surviving receipt will be retried with its original UUID. */ }
 }
+
+export const revokesPractice = status => status === 'hard_revoked' || status === 'missing_identity';
 
 export function clearAttempts(student) {
   keys(studentPrefix(student)).forEach(forget);
@@ -29,16 +38,16 @@ export function attemptJournal(student, generation) {
     entries(exercise) {
       return keys(prefix + exercise + ':').map(key => {
         const saved = memory.get(key) ?? safeLocalStorage()?.getItem(key);
-        return saved && JSON.parse(saved);
+        return saved && {key, operation:JSON.parse(saved)};
       }).filter(Boolean);
     },
+    forget,
+    quarantine(key) { write(key, 'null'); },
     pending() { return keys(prefix).length > 0; },
     save(exercise, operation) {
       const key = prefix + exercise + ':' + operation.operation_id;
-      const saved = JSON.stringify(operation);
-      try { safeLocalStorage().setItem(key, saved); }
-      catch { memory.set(key, saved); }
-      return () => forget(key);
+      write(key, JSON.stringify(operation));
+      return key;
     },
   };
 }

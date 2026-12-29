@@ -34,6 +34,7 @@ export async function openRound({student, store, signal, checkpoint, now = () =>
     if (!interrupted) since = now();
   }
   function pause() {
+    if (!interrupted && pending && since === null && prior + elapsed === 0) checkpoint?.(0);
     interrupted = true;
     tick();
     if (phase === 'playing') { stop(); showPrompt(); }
@@ -50,8 +51,12 @@ export async function openRound({student, store, signal, checkpoint, now = () =>
         const {operation, onApplied} = pending;
         const result = await store.apply(scope, operation);
         if (signal.aborted) return;
-        progress = result;
         pending = null;
+        if (result.outcome === 'rejected') {
+          phase = 'rejected';
+          return;
+        }
+        progress = result;
         if (result.outcome === 'stale' || result.appliedRevision !== result.revision) {
           // A different device advanced. Require a fresh entry before rating.
           phase = 'changed';

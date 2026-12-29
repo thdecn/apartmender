@@ -109,6 +109,7 @@ export function createBrowserData({
         return {outcome:'unauthenticated'};
       }
       if (result.error?.code === '42501') return {outcome:'assignment_unavailable'};
+      if (operation && result.error?.code === '22023') return {outcome:'rejected'};
       if (result.error) return {outcome:'retry'};
       return {outcome:'progress', data:result.data};
     },

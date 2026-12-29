@@ -1,4 +1,4 @@
-import { attemptJournal, clearAttempts } from './coordination/attempts.js';
+import { attemptJournal, clearAttempts, revokesPractice } from './coordination/attempts.js';
 import { coordinationVisit } from './coordination/visit.js';
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
 import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=1";
@@ -43,7 +43,7 @@ async function initialize() {
   let accessBlocked = false;
   let practiceHost;
   let currentUserId = null;
-  let warmUp, earTraining, coordination;
+  let warmUp, earTraining, coordination, attempts;
   let visitToken;
   let pageDeparted = false;
   let visitOpening = false;
@@ -73,6 +73,7 @@ async function initialize() {
   }
   function blockPracticeAccess() {
     accessBlocked = true;
+    pendingProgress();
     display.textContent = "";
     commentsSection.hidden = true;
     commentsList.replaceChildren();
@@ -176,9 +177,10 @@ async function initialize() {
     if (!fromPeer && SHARED_ACCESS_BLOCKS.has(status)) {
       try { accessChannel?.postMessage({ status }); } catch { /* Retry remains local. */ }
     }
-    if (status === "hard_revoked" || status === "missing_identity") {
+    if (revokesPractice(status)) {
       blockPracticeAccess();
       clearAttempts(current.userId);
+      pendingProgress();
       void practiceHost?.stop();
       commentsSection.hidden = true;
       void (async () => {
@@ -311,11 +313,17 @@ async function initialize() {
     } else {
       pieceStatus.textContent = "";
     }
-    return home.pieces;
+    // Older cached shells lack the dedicated sheet. Other slots remain usable.
+    return document.querySelector('#coordination') ? home.pieces : home.pieces.filter(piece => !piece.coordination);
   }
-  const attempts = attemptJournal(current.userId, generationRead.credentialGeneration);
+  attempts = attemptJournal(current.userId, generationRead.credentialGeneration);
   function pendingProgress() {
-    document.querySelector('#pending-progress').hidden = !attempts.pending();
+    const notice = document.querySelector('#pending-progress');
+    if (!notice || !attempts) return;
+    notice.hidden = !attempts.pending();
+    notice.textContent = accessBlocked
+      ? 'Some changes may be unsaved. Leaving this page could lose them.'
+      : 'Unconfirmed progress. Reopen Coordination & Continuity before closing this page.';
   }
   pendingProgress();
   const initialPieces = assignmentHome(assignmentRead.assignments);

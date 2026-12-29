@@ -41,7 +41,9 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
     round = await openRound({...options, signal: life.signal});
   } catch (error) { dispose(); throw error; }
   life.signal.throwIfAborted();
+  let interruptions = 0;
   function interrupt() {
+    interruptions++;
     silence(); round.pause(); render();
   }
   click = clickFactory(interrupt);
@@ -74,6 +76,8 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   button('Slower', () => round.adjust(-5)); button('Faster', () => round.adjust(5));
   let starting = false;
   button('Ready', async () => {
+    if (!eligible()) return;
+    const before = interruptions;
     starting = true;
     try {
       if (start && !await start()) {
@@ -82,7 +86,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
       }
       if (!life.signal.aborted) {
         const saved = round.ready();
-        if (document.hidden || inPortrait()) round.pause();
+        if (!eligible() || before !== interruptions) round.pause();
         await saved;
       }
     } finally { starting = false; }
@@ -90,8 +94,12 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   button('Previous bar', () => round.browse(-1)); button('Next bar', () => round.browse(1));
   for (const [action,label] of Object.entries(ratingLabels)) button(label, () => round.rate(action));
   button('Pause', interrupt); button('Resume', async () => {
+    if (!eligible()) return;
+    const before = interruptions;
     if (resume && !await resume()) return;
-    if (!life.signal.aborted && !document.hidden && !inPortrait()) round.resume();
+    if (life.signal.aborted) return;
+    if (eligible() && before === interruptions) round.resume();
+    else options.checkpoint?.(round.snapshot().totalMs);
   });
   button('Metronome', async () => {
     if (clickWanted) { silence(); return; }
@@ -139,14 +147,16 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
       }
       if (final) available.add('Finish group without rating');
       if (state.phase === 'paused') available.add('Resume');
+    } else if (state.phase === 'rejected') {
+      prompt.textContent = 'Attempt rejected. Check your clock and reopen from Home.';
     } else if (state.phase === 'changed') {
       prompt.textContent = 'Progress changed on another device. Return Home and reopen to continue.';
     } else if (state.phase === 'opening') prompt.textContent = 'Opening group…';
     else prompt.textContent = state.allGraduated ? 'All groups graduated' : 'Round complete';
     clock.textContent = inGroup ? Math.ceil((limitMs-state.elapsed)/1000) + ' s · ' + state.bpm + ' BPM' + (final ? ' · Final rating' : '') : '';
     if (state.phase === 'complete') onComplete?.();
-    if (options.store.hasConflict?.()) {
-      notice.textContent = 'An attempt conflicted with newer progress and was not counted.';
+    if (!state.retry && options.store.hasConflict?.()) {
+      notice.textContent = 'An attempt was not accepted and was not counted.';
       available.add('Dismiss notice');
     }
     if (state.retry) available.add('Retry save');
@@ -158,7 +168,10 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
     buttons.get('Metronome').setAttribute('aria-pressed',String(clickWanted));
   }
   const portrait = window.matchMedia('(orientation: portrait)');
-  const inPortrait = () => start && portrait.matches;
+  // WebKit can deliver the previous MediaQueryList state until the change
+  // event runs. Read the current viewport again before touching the recorder.
+  const inPortrait = () => start && window.matchMedia('(orientation: portrait)').matches;
+  const eligible = () => !document.hidden && !inPortrait();
   portrait.addEventListener('change', () => { if (inPortrait()) interrupt(); }, {signal:life.signal});
   document.addEventListener('visibilitychange', () => { if (document.hidden) interrupt(); }, {signal:life.signal});
   window.addEventListener('pagehide', interrupt, {signal:life.signal});

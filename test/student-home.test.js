@@ -69,3 +69,11 @@ test("Assignment Home follows server position and carries durable IDs, not legac
   assert.equal(buildAssignmentHome([{ assignmentId: "id-unknown", slug: "unknown", position: 1 }],
     versioned).pieces.length, 0);
 });
+
+test('additive coordination slot fields cannot override catalog identity or cards', () => {
+  const piece = {id:'mozart-k545-1-orange',label:'Coordination & Continuity',version:'published',cards:['score']};
+  const slot = {slug:piece.id,assignmentId:'assignment',instructionId:'instruction',position:2,
+    hands:'together',firstBar:null,lastBar:null,id:'other',label:'other',version:'other',cards:[]};
+  const [selected] = buildAssignmentHome([slot],[piece]).pieces;
+  for (const key of Object.keys(piece)) assert.deepEqual(selected[key],piece[key]);
+});

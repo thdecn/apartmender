@@ -208,3 +208,16 @@ test('orange cards stay aligned with the shared Warm Up assets and viewports',as
     assert.deepEqual(bytes,await readFile(warm+'m'+String(bar).padStart(2,'0')+'.png'));
   }
 });
+
+test('an interruption before the first prompt checkpoints setup only once', async () => {
+  const {store} = await fixture(18);
+  const checkpoints = [];
+  const round = await openRound({student:scope.student,store,signal:new AbortController().signal,
+    checkpoint:ms => checkpoints.push(ms)});
+  const starting = round.ready();
+  round.pause();
+  round.pause();
+  await starting;
+  assert.equal(round.snapshot().phase,'paused');
+  assert.deepEqual(checkpoints,[0]);
+});

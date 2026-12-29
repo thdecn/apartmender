@@ -387,11 +387,18 @@ async function assignCoordination(page) {
   for (const [key, group] of Object.entries(snapshot.groups)) group.graduated = key !== '18';
   Object.assign(snapshot.groups[18], {start:20,streak:2});
   store.seed(scope, snapshot);
-  await page.route('**/rpc/*orange_progress_v1', async route => {
-    const {expected_student,exercise,...operation} = route.request().postDataJSON();
-    expect(expected_student).toBe(student);
-    expect(exercise).toBe(exerciseVersion);
-    const json = operation.action ? await store.apply(scope, operation) : await store.load(scope);
+  const account = {expected_student:student,exercise:exerciseVersion};
+  await page.route('**/rpc/student_orange_progress_v1', async route => {
+    expect(route.request().postDataJSON()).toEqual(account);
+    await route.fulfill({json:await store.load(scope)});
+  });
+  await page.route('**/rpc/apply_orange_progress_v1', async route => {
+    const args = route.request().postDataJSON();
+    expect(args).toEqual({...account, expected_revision:expect.any(Number), operation_id:expect.any(String),
+      action:expect.any(String), performed_at:expect.any(String),
+      group_first:args.action === 'ready' ? null : 18, tempo:args.action === 'ready' ? expect.any(Number) : null});
+    const {expected_student,exercise,...operation} = args;
+    const json = await store.apply(scope, operation);
     if (operation.action === 'correct' && json.outcome === 'applied') return route.abort();
     await route.fulfill({json});
   });
@@ -488,6 +495,8 @@ test('coordination clears private Home content on a definitive expired session',
   await page.route('**/rpc/apply_orange_progress_v1', route => route.fulfill({status:401,json:{}}));
   await sheet.getByText('Ready',{exact:true}).click();
   await expect(sheet).toBeHidden();
+  await expect(page.locator('#pending-progress')).toBeVisible();
+  await expect(page.locator('#pending-progress')).toContainText('Some changes may be unsaved');
   for (const id of ['name-display','comments-list','piece-list']) await expect(page.locator('#'+id)).toBeEmpty();
 });
 
@@ -529,4 +538,55 @@ test('coordination retries online in memory when the attempt journal is full', a
   await open();
   await sheet.getByText('Ready',{exact:true}).click();
   await expect(sheet).toContainText('3/5 correct');
+});
+
+test('coordination rejection remains visible without blocking subsequent visits', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page);
+  await open();
+  let submissions = 0;
+  await page.route('**/rpc/apply_orange_progress_v1', route => {
+    submissions++;
+    return route.fulfill({status:400,json:{code:'22023'}});
+  });
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('Attempt rejected');
+  await sheet.getByText('Home',{exact:true}).click();
+  await open();
+  await expect(sheet).toContainText('50 BPM');
+  expect(submissions).toBe(1);
+  await sheet.getByText('Dismiss notice').click();
+  await sheet.getByText('Home',{exact:true}).click();
+  await expect(page.locator('#pending-progress')).toBeHidden();
+});
+
+test('older practice HTML keeps existing slots without coordination controls', async ({page}) => {
+  await assignCoordination(page);
+  await page.route('**/login/practice/', async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace(/.*id="(?:pending-progress|coordination)".*/g,'');
+    await route.fulfill({response,body});
+  });
+  await page.reload();
+  await expect(page.locator('[data-practice-piece]')).toHaveCount(2);
+  await expect(page.getByRole('button',{name:/Slot 1 .*Left hand/})).toBeVisible();
+});
+
+test('portrait Resume cannot reset the coordination session cutoff', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page);
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('2/5 correct');
+  await page.clock.fastForward(2500);
+  await sheet.getByText('Pause',{exact:true}).click();
+  await page.setViewportSize({width:450,height:850});
+  await expect.poll(() => page.evaluate(() => matchMedia('(orientation: portrait)').matches)).toBe(true);
+  await page.clock.fastForward(3600000);
+  await sheet.getByText('Resume',{exact:true}).evaluate(button => button.click());
+  await page.clock.fastForward(23*3600000 + 5000);
+  await page.setViewportSize({width:1024,height:768});
+  await expect.poll(() => page.evaluate(() => matchMedia('(orientation: landscape)').matches)).toBe(true);
+  await sheet.getByText('Resume',{exact:true}).click();
+  await expect(sheet).toBeHidden();
+  await expect.poll(() => uploads.length).toBe(1);
+  expect(uploads[0].durationSeconds).toBe(2);
 });

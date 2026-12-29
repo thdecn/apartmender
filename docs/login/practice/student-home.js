@@ -60,12 +60,13 @@ export function buildAssignmentHome(assignments, catalog) {
     if (piece?.assetsAvailable !== false && piece?.version && Array.isArray(piece.cards) && piece.cards.length > 0) {
       try {
         if (piece.id === coordinationDeck.slug) {
-          const {position, instructionId, hands, firstBar, lastBar} = assignment;
+          const {position, assignmentId, instructionId, hands, firstBar, lastBar} = assignment;
           if (position !== coordinationDeck.position || !instructionId || hands !== 'together' || firstBar !== null || lastBar !== null) {
             unavailable++;
             continue;
           }
-          pieces.push({...piece, ...assignment, coordination:true, slotLabel:piece.label});
+          pieces.push({...piece, position, assignmentId, instructionId, hands, firstBar, lastBar,
+            coordination:true, slotLabel:piece.label});
           continue;
         }
         pieces.push(assignment.instructionId ? scopedPiece(piece, assignment) : {...piece, assignmentId:assignment.assignmentId});

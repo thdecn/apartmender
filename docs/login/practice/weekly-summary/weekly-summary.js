@@ -1,4 +1,4 @@
-import { clearAttempts } from '../coordination/attempts.js';
+import { clearAttempts, revokesPractice } from '../coordination/attempts.js';
 import { browserData } from "../../supabase.js?auth=operator-onboarding-v1&passages=1";
 import { createSessionJournal } from "../session-journal.js";
 import { createSessionRecorder, scopedPartition } from "../session-recorder.js?passages=1";
@@ -63,7 +63,7 @@ async function initialize() {
     submit: (event) => authorizedOnline && navigator.onLine
       ? browserData.ingestPractice(event, userId) : Promise.resolve({ outcome: "retry" }),
     onStatus: (state) => {
-      if (state === "hard_revoked" || state === "missing_identity") clearAttempts(userId);
+      if (revokesPractice(state)) clearAttempts(userId);
       if (accessBlocked) return;
       if (state === "password_completion_required") {
         denyAccess();
