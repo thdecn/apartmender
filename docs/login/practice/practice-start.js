@@ -6,9 +6,22 @@ export function createPracticeStart({ readAssignments, readGeneration,
   initialGeneration, durable }) {
   let currentGeneration = initialGeneration;
 
-  return async selected => {
+  return async (selected, signal) => {
+    const cancelled = {outcome:'cancelled'};
+    if (!signal) return authorize(selected);
+    if (signal.aborted) return cancelled;
+    let cancel;
+    const departure = new Promise(resolve => { cancel = () => resolve(cancelled); });
+    signal.addEventListener('abort',cancel,{once:true});
+    try {
+      return await Promise.race([authorize(selected,signal),departure]);
+    } finally { signal.removeEventListener('abort',cancel); }
+  };
+
+  async function authorize(selected, signal) {
     const slot = typeof selected === "string" ? {assignmentId:selected} : selected;
     const assignments = await readAssignments();
+    if (signal?.aborted) return {outcome:'cancelled'};
     if (practiceAccessLost(assignments.outcome)) return { outcome: assignments.outcome };
     if (assignments.outcome === "assignments_loaded"
       && !assignments.assignments.some((item) => item.assignmentId === slot.assignmentId
@@ -17,6 +30,7 @@ export function createPracticeStart({ readAssignments, readGeneration,
     }
 
     const generation = await readGeneration();
+    if (signal?.aborted) return {outcome:'cancelled'};
     if (practiceAccessLost(generation.outcome)) return { outcome: generation.outcome };
     if (generation.outcome === "generation_loaded") {
       currentGeneration = generation.credentialGeneration;
@@ -29,5 +43,5 @@ export function createPracticeStart({ readAssignments, readGeneration,
       return { outcome: "ready", credentialGeneration: currentGeneration };
     }
     return { outcome: "unavailable" };
-  };
+  }
 }

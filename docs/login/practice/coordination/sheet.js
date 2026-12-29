@@ -132,11 +132,13 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
     }
     card.hidden = !inGroup;
     const available = new Set(['Home']);
+    const conflict = options.store.conflictNotice?.();
     if (state.phase === 'setup') {
       prompt.textContent = 'Quarter note = ' + state.bpm + ' BPM';
-      if (cards) {
+      // Loading the cards must not move Dismiss under a Student's finger.
+      if (cards && !conflict) {
         for (const name of ['Slower','Faster','Ready']) available.add(name);
-      } else prompt.textContent = unavailable ? 'Score unavailable. Return Home and try again.' : 'Loading score cards…';
+      } else if (!conflict) prompt.textContent = unavailable ? 'Score unavailable. Return Home and try again.' : 'Loading score cards…';
     } else if (inGroup) {
       const {start, first, last, task, ratings} = state.group;
       prompt.textContent = 'Group ' + (state.index + 1) + '/' + state.count + ' · Play bars ' + start + '–' + last + ' · ' + task;
@@ -163,10 +165,8 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
     else prompt.textContent = state.allGraduated ? 'All groups graduated' : 'Round complete';
     clock.textContent = inGroup ? Math.ceil((limitMs-state.elapsed)/1000) + ' s · ' + state.bpm + ' BPM' + (final ? ' · Final rating' : '') : '';
     if (state.phase === 'complete') onComplete?.();
-    const conflict = options.store.conflictNotice?.();
     if (conflict) {
       notice.textContent = conflict;
-      available.delete('Ready');
       available.add('Dismiss notice');
     }
     if (state.retry) available.add('Retry save');

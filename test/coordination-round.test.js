@@ -243,7 +243,7 @@ test('pausing during a rating save starts a new pause without adding active time
   let time = 0;
   const checkpoints = [];
   const round = await openRound({student:scope.student,store,signal:new AbortController().signal,
-    now:() => time,wallTime:() => time,checkpoint:(ms,pausedAt) => checkpoints.push([ms,pausedAt])});
+    now:() => time,wallTime:() => time,checkpoint:(ms,{pausedAt}) => checkpoints.push([ms,pausedAt])});
   await round.ready();
   time = 3000;
   const saving = round.rate('correct');
@@ -256,4 +256,17 @@ test('pausing during a rating save starts a new pause without adding active time
   time += 86398000;
   round.resume();
   assert.equal(round.snapshot().phase,'playing');
+});
+
+test('a late callback after midnight retains the prior day at the actual cutoff', async () => {
+  const {store} = await fixture(18);
+  let time = 0, checkpoint;
+  const start = Date.parse('2026-12-29T23:57:59.950Z');
+  const round = await openRound({student:scope.student,store,signal:new AbortController().signal,
+    now:() => time,wallTime:() => start + time,checkpoint:(ms,detail) => { checkpoint = {ms,...detail}; }});
+  await round.ready();
+  time = limitMs + 100;
+  assert.equal(round.snapshot().phase,'final');
+  assert.equal(checkpoint.ms,limitMs);
+  assert.equal(new Date(checkpoint.lastActiveAt).toISOString(),'2026-12-29T23:59:59.950Z');
 });

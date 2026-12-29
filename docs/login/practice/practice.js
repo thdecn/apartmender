@@ -9,7 +9,7 @@ import { createSessionJournal, createMemorySessionJournal } from "./session-jour
 import { createSessionRecorder, scopedPartition } from "./session-recorder.js?coordination=1&passages=1&visits=1";
 import { createUploadStatus } from "./upload-status.js";
 import { createSessionOwnership } from "./session-ownership.js";
-import { createPracticeStart, practiceAccessLost } from "./practice-start.js?passages=1";
+import { createPracticeStart, practiceAccessLost } from "./practice-start.js?passages=1&coordination=1";
 import { safeLocalStorage, summarySnapshot } from "./weekly-summary-cache.js";
 import { createFingeringCard } from './fingering-card.js?passages=1&visits=1';
 import { notationPilot, legacyFingeringNotice } from '../notation-pilot.js';
@@ -428,11 +428,11 @@ async function initialize() {
         pendingProgress();
       }
     },
-    open: async (piece) => {
+    open: async (piece, signal) => {
       if (accessBlocked) return false;
       homeRead++;
-      const authority = await authorizeStart(piece);
-      if (leaving || accessBlocked) return false;
+      const authority = await authorizeStart(piece, signal);
+      if (signal?.aborted || leaving || accessBlocked) return false;
       if (authority.outcome === "archived") {
         practiceHost.updatePieces(assignmentHome(authority.assignments));
         pieceStatus.textContent = piece.instructionId ? "The assignments changed. Choose a current slot." : "This Piece is no longer assigned.";
@@ -498,7 +498,7 @@ async function initialize() {
         pieceStatus.textContent = entryFailure ? "Personalized notation is unavailable. Reconnect and reopen the passage."
           : "Practice is already open in another tab or unavailable here.";
       }
-      if (accessBlocked || leaving || pageDeparted) {
+      if (signal?.aborted || accessBlocked || leaving || pageDeparted) {
         closeVisit();
         await recorder.cancelOpen();
         return false;

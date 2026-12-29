@@ -15,15 +15,14 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
       leave();
     }});
   function start() {
-    opening = lifecycle.open(piece);
+    opening = lifecycle.open(piece, signal);
     return opening;
   }
   let checkpoints = Promise.resolve();
-  function checkpoint(activeMs, pausedAt) {
-    if (activeMs > total || lastActive === undefined) lastActive = Date.now();
+  function checkpoint(activeMs, {lastActiveAt, pausedAt}) {
+    lastActive = lastActiveAt;
     total = activeMs;
-    const at = lastActive;
-    checkpoints = checkpoints.then(() => lifecycle.pause(activeMs,{lastActiveAt:at,pausedAt:pausedAt ?? at})).catch(() => {
+    checkpoints = checkpoints.then(() => lifecycle.pause(activeMs,{lastActiveAt,pausedAt:pausedAt ?? lastActiveAt})).catch(() => {
       lifecycle.onUnavailable('Timing checkpoint failed. Return Home and check your connection.');
       leave();
     });

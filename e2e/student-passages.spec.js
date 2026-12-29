@@ -497,6 +497,7 @@ test('a stale device cannot apply a rating to a newer prompt', async ({page}) =>
   await open();
   await expect(sheet).toContainText('Not counted: correct');
   await sheet.getByText('Dismiss notice').click();
+  await expect(sheet.getByText('Dismiss notice')).toBeHidden();
   await sheet.getByText('Ready',{exact:true}).click();
   await expect(sheet).toContainText('4/5 correct');
 });
@@ -590,6 +591,7 @@ test('coordination rejection remains visible without blocking subsequent visits'
   await expect(sheet).toContainText('50 BPM');
   expect(submissions).toBe(1);
   await sheet.getByText('Dismiss notice').click();
+  await expect(sheet.getByText('Dismiss notice')).toBeHidden();
   await sheet.getByText('Home',{exact:true}).click();
   await expect(page.locator('#pending-progress')).toBeHidden();
 });
@@ -738,15 +740,19 @@ test('coordination releases a failed claim and Ready can retry in the same visit
   await expect(sheet).toContainText('2/5 correct');
 });
 
+async function legacyRevocation(page) {
+  await page.evaluate(id => {
+    window.peer = new BroadcastChannel('apartmender-practice-access:'+id);
+    window.peer.postMessage({status:'hard_revoked'});
+  },student);
+}
+
 test('legacy coordination access notices hide both Practice tabs without deleting unverified newer attempts', async ({page,context}) => {
   const peerTab = await context.newPage();
   await openStudent(peerTab);
   const key = 'apartmender:attempt:'+student+':1:pending:1';
   await page.evaluate(key => localStorage.setItem(key,'{}'),key);
-  await peerTab.evaluate(id => {
-    window.peer = new BroadcastChannel('apartmender-practice-access:'+id);
-    window.peer.postMessage({status:'hard_revoked'});
-  },student);
+  await legacyRevocation(peerTab);
   await expect(page.locator('#pieces-section')).toBeHidden();
   await expect(peerTab.locator('#pieces-section')).toBeHidden();
   expect(await page.evaluate(key => localStorage.getItem(key),key)).toBe('{}');
@@ -760,10 +766,7 @@ test('coordination access notices hide Practice and Weekly Summary without delet
   await expect(summary.locator('#summary-status')).not.toHaveText('Loading summary…');
   const key = 'apartmender:attempt:'+student+':1:pending:1';
   await page.evaluate(key => localStorage.setItem(key,'{}'),key);
-  await summary.evaluate(id => {
-    window.peer = new BroadcastChannel('apartmender-practice-access:'+id);
-    window.peer.postMessage({status:'hard_revoked'});
-  },student);
+  await legacyRevocation(summary);
   await expect(page.locator('#pieces-section')).toBeHidden();
   await expect(summary.locator('#summary-status')).toContainText('cannot view');
   expect(await page.evaluate(key => localStorage.getItem(key),key)).toBe('{}');
@@ -803,10 +806,7 @@ test('a legacy peer revocation saves the live Red timer and releases ownership',
   await page.getByRole('button',{name:'Red Segments Coordination'}).click();
   await expect(page.locator('#card-meta')).toContainText('m. 10');
   await page.clock.fastForward(5000);
-  await page.evaluate(id => {
-    window.peer = new BroadcastChannel('apartmender-practice-access:'+id);
-    window.peer.postMessage({status:'hard_revoked'});
-  },student);
+  await legacyRevocation(page);
   await expect(page.locator('#practice')).toBeHidden();
   await peer.reload();
   await expect.poll(() => uploads.length).toBe(1);
@@ -933,5 +933,27 @@ test('coordination waits for memory-only timing before recovery when ratings are
   await expect(page.locator('#pending-progress')).toContainText('Practice time is unsaved',{timeout:2000});
   await expect(page.getByRole('link',{name:'Discard unsaved progress and continue'})).toBeVisible();
   await expect(page).toHaveURL(site.origin+'/login/practice/');
+  expect(uploads).toHaveLength(0);
+});
+
+test('coordination Home cancels a stalled Ready check without opening a late recorder', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page,false);
+  await open();
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/rpc/student_practice_slots_v1',async route => {
+    await held;
+    await route.fallback();
+  },{times:1});
+  const checking = page.waitForRequest('**/rpc/student_practice_slots_v1');
+  await sheet.getByText('Ready',{exact:true}).click();
+  await checking;
+  try {
+    await sheet.getByText('Home',{exact:true}).click();
+    await expect(page.locator('#home')).toBeVisible();
+  } finally { release(); }
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('2/5 correct');
   expect(uploads).toHaveLength(0);
 });

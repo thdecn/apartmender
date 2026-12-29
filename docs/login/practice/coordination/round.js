@@ -19,12 +19,20 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
   let elapsed = 0, prior = 0, since = null, browsing, pending, saving = false;
   let pausedAt = null, interrupted = false, acceptAfter = -Infinity;
   const current = () => order[index] && describeGroup(progress, order[index]);
-  const used = () => Math.min(limitMs, elapsed + (since === null ? 0 : Math.max(0, now() - since)));
+  const measuredElapsed = () => elapsed + (since === null ? 0 : Math.max(0, now() - since));
+  const used = () => Math.min(limitMs, measuredElapsed());
+  let lastActiveAt;
+  function saveCheckpoint() {
+    checkpoint?.(prior + elapsed, {lastActiveAt:lastActiveAt ?? pausedAt, pausedAt});
+  }
   function stop() {
     if (since === null) return;
-    elapsed = used();
+    const measured = measuredElapsed();
+    elapsed = Math.min(limitMs, measured);
+    // A throttled callback may run on the next Practice Day.
+    lastActiveAt = wallTime() - Math.floor(measured - elapsed);
     since = null;
-    checkpoint?.(prior + elapsed, pausedAt);
+    saveCheckpoint();
   }
   function expired() {
     if (pauseExpired(pausedAt, wallTime())) {
@@ -45,7 +53,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
   }
   function pause() {
     if (order.length && !['complete','closed'].includes(phase)) pausedAt ??= wallTime();
-    if (!interrupted && pausedAt !== null && since === null) checkpoint?.(prior + elapsed, pausedAt);
+    if (!interrupted && pausedAt !== null && since === null) saveCheckpoint();
     interrupted = true;
     tick();
     if (phase === 'playing') { stop(); showPrompt(); }
@@ -126,7 +134,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
       browsing = Math.max(first, Math.min(last, browsing + delta));
     },
     pause,
-    restorePause() { if (pausedAt !== null) checkpoint?.(prior + elapsed, pausedAt); },
+    restorePause() { if (pausedAt !== null) saveCheckpoint(); },
     resume() {
       if (!expired() && phase === 'paused' && !pending) {
         pausedAt = null;
