@@ -1,4 +1,4 @@
-import { editSlot, requestedSlot, slotCatalogue } from './slot-plan.js?focus=1&coordination=1';
+import { allowedInSlot, editSlot, requestedSlot, slotCatalogue } from './slot-plan.js?focus=1&coordination=1';
 
 const handNames = {together:'Hands together', left:'Left hand', right:'Right hand'};
 
@@ -39,9 +39,9 @@ export function createTeacherSlots({data, studentId, onDenied, onSessionUnavaila
       const piece = catalogue.get(draft.slug);
       select.add(new Option('Empty slot', ''));
       for (const [slug, entry] of catalogue) {
-        if (!entry.position || entry.position === index + 1) select.add(new Option(entry.label, slug));
+        if (allowedInSlot(slug, index + 1)) select.add(new Option(entry.label, slug));
       }
-      if (draft.slug && !piece) select.add(new Option(draft.slug + ' (existing assignment)', draft.slug));
+      if (draft.slug && (!piece || !allowedInSlot(draft.slug, index + 1))) select.add(new Option(draft.slug + ' (existing assignment)', draft.slug));
       select.value = draft.slug;
       const available = new Set(piece?.supportedHands ?? []);
       if (draft.slug) available.add(draft.hands);
@@ -64,7 +64,7 @@ export function createTeacherSlots({data, studentId, onDenied, onSessionUnavaila
         const button = row.querySelector('[data-move=' + action + ']');
         const other = index + step;
         button.disabled = other < 0 || other >= drafts.length ||
-          Boolean(piece?.position || catalogue.get(drafts[other]?.slug)?.position);
+          !allowedInSlot(draft.slug, other + 1) || !allowedInSlot(drafts[other].slug, index + 1);
         button.onclick = () => {
           [drafts[other], drafts[index]] = [drafts[index], drafts[other]];
           changed(); render(); rows.children[other].querySelector('[name=piece]').focus();
@@ -136,7 +136,7 @@ export function createTeacherSlots({data, studentId, onDenied, onSessionUnavaila
     if (fields.disabled || !dirty || conflict) return;
     const slots = [];
     for (const [index, draft] of drafts.entries()) {
-      try { slots.push(requestedSlot(draft, catalogue)); }
+      try { slots.push(requestedSlot(draft, catalogue, index + 1)); }
       catch (error) { status.textContent = 'Slot ' + (index + 1) + ': ' + error.message; return; }
     }
     const request = ++epoch; fields.disabled = true; status.textContent = 'Saving practice slots…';

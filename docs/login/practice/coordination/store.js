@@ -2,7 +2,7 @@ import { ranges } from './progress.js';
 import { practiceAccessLost } from '../practice-start.js?passages=1';
 
 export function coordinationStore({browserData, journal, signal, onAccessLost, onUnavailable}) {
-  const conflicts = new Set();
+  const conflicts = new Map();
   async function request(scope, operation) {
     signal.throwIfAborted();
     const result = await browserData.coordinationProgress(scope.student, scope.exerciseVersion, operation, signal);
@@ -26,19 +26,29 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
     // Keep stale attempts through interrupted loads until the Student
     // acknowledges the conflict. Never rebase a rating onto another prompt.
     if (['stale','rejected'].includes(result.outcome)) {
-      journal.quarantine(key);
-      conflicts.add(key);
+      journal.quarantine(key, operation, result.outcome);
+      conflicts.set(key, operation);
     } else journal.forget(key);
     return result;
   }
 
   async function load(scope) {
-    for (const {key, operation} of journal.entries(scope.exerciseVersion)) {
-      if (operation === null) conflicts.add(key);
+    for (const {key, operation, reason} of journal.entries(scope.exerciseVersion)) {
+      if (reason) conflicts.set(key, operation);
       else await apply(scope, operation, key);
     }
     return request(scope);
   }
-  return {load, apply, hasConflict:() => conflicts.size > 0,
-    acknowledge() { conflicts.forEach(journal.forget); conflicts.clear(); }};
+  function conflictNotice() {
+    return [...conflicts.values()].map(({action, group_first, tempo}) => {
+      const target = group_first ? 'group starting at bar ' + group_first : tempo + ' BPM';
+      return 'Not counted: ' + action + ' (' + target + ').';
+    }).join(' ');
+  }
+  return {load, apply, conflictNotice,
+    acknowledge() {
+      for (const key of conflicts.keys()) journal.forget(key);
+      conflicts.clear();
+    }};
+
 }

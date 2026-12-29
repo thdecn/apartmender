@@ -152,3 +152,20 @@ test('fixed coordination deck preserves the other instructions and stays in slot
   await page.reload();
   for (const [index, slug] of slugs.entries()) await expect(slot(page,index+1).getByLabel('Piece')).toHaveValue(slug);
 });
+
+test('a stale catalogue cannot move an existing fixed deck out of slot two', async ({page}) => {
+  const deck = 'mozart-k545-1-orange';
+  await slot(page,2).getByLabel('Piece').selectOption(deck);
+  await save(page).click();
+  await expect(message(page)).toHaveText('Practice slots saved.');
+  const saved = await page.evaluate(() => teacherTest.slotPlan);
+  await page.addInitScript(plan => { window.addEventListener('DOMContentLoaded', () => { teacherTest.slotPlan = plan; }); }, saved);
+  await page.route('**/pieces.json*', async route => {
+    const response = await route.fetch();
+    await route.fulfill({json:(await response.json()).filter(piece => piece.id !== deck)});
+  });
+  await page.reload();
+  await expect(slot(page,2).getByLabel('Piece')).toHaveValue(deck);
+  await expect(slot(page,1).getByRole('button',{name:'Move down'})).toBeDisabled();
+  await expect(slot(page,2).getByRole('button',{name:'Move up'})).toBeDisabled();
+});

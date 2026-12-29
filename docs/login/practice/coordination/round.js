@@ -1,3 +1,4 @@
+import { PAUSE_LIMIT_MS } from '../session-recorder.js?coordination=1';
 import { describeGroup, exerciseVersion, ranges, shuffled } from './progress.js';
 
 export const limitMs = 120_000;
@@ -6,7 +7,7 @@ const doubleTapMs = 350;
 
 // load(scope) and apply(scope, operation) return authoritative snapshots.
 // apply handles one action, including 'open', and deduplicates operation_id.
-export async function openRound({student, store, signal, checkpoint, now = () => performance.now(),
+export async function openRound({student, store, signal, checkpoint, onExpire, wallTime = Date.now, now = () => performance.now(),
   timestamp = () => new Date().toISOString(), random = Math.random, id = () => crypto.randomUUID()}) {
   if (!student) throw new Error('Student context required');
   const scope = {student, exerciseVersion};
@@ -16,7 +17,7 @@ export async function openRound({student, store, signal, checkpoint, now = () =>
   const remaining = () => ranges.filter(range => !progress.groups[range.first].graduated);
   let bpm = progress.bpm, order = [], index = 0, phase = remaining().length ? 'setup' : 'complete';
   let elapsed = 0, prior = 0, since = null, browsing, pending, saving = false;
-  let interrupted = false, acceptAfter = -Infinity;
+  let pausedAt = null, interrupted = false, acceptAfter = -Infinity;
   const current = () => order[index] && describeGroup(progress, order[index]);
   const used = () => Math.min(limitMs, elapsed + (since === null ? 0 : Math.max(0, now() - since)));
   function stop() {
@@ -25,7 +26,16 @@ export async function openRound({student, store, signal, checkpoint, now = () =>
     since = null;
     checkpoint?.(prior + elapsed);
   }
+  function expired() {
+    if (pausedAt !== null && wallTime() - pausedAt >= PAUSE_LIMIT_MS) {
+      phase = 'closed';
+      pausedAt = null;
+      onExpire?.();
+    }
+    return phase === 'closed';
+  }
   function tick() {
+    if (expired()) return;
     if (phase === 'playing' && used() >= limitMs) { stop(); browsing = current().start; phase = 'final'; }
   }
   function showPrompt() {
@@ -34,6 +44,7 @@ export async function openRound({student, store, signal, checkpoint, now = () =>
     if (!interrupted) since = now();
   }
   function pause() {
+    if (order.length && !['complete','closed'].includes(phase)) pausedAt ??= wallTime();
     if (!interrupted && pending && since === null && prior + elapsed === 0) checkpoint?.(0);
     interrupted = true;
     tick();
@@ -44,13 +55,13 @@ export async function openRound({student, store, signal, checkpoint, now = () =>
   // Keep the entire request, including the original attempt instant, until
   // acknowledged. A failed next-group open must never resubmit a rating.
   async function flush() {
-    if (!pending || saving || signal.aborted) return;
+    if (expired() || !pending || saving || signal.aborted) return;
     saving = true;
     try {
       while (pending && !signal.aborted) {
         const {operation, onApplied} = pending;
         const result = await store.apply(scope, operation);
-        if (signal.aborted) return;
+        if (signal.aborted || expired()) return;
         pending = null;
         if (result.outcome === 'rejected') {
           phase = 'rejected';
@@ -116,7 +127,11 @@ export async function openRound({student, store, signal, checkpoint, now = () =>
     },
     pause,
     resume() {
-      if (phase === 'paused' && !pending) { interrupted = false; showPrompt(); }
+      if (!expired() && phase === 'paused' && !pending) {
+        pausedAt = null;
+        interrupted = false;
+        showPrompt();
+      }
     },
     rate(action) {
       tick();

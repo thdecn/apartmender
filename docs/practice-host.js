@@ -340,7 +340,7 @@ async function startPiece(piece) {
     return;
   } finally {
     opening = false;
-    if (piece.coordination) void lifecycle?.onHome?.();
+    if (piece.coordination) lifecycle?.onCoordinationHome?.();
   }
   resetPracticeTimer();
   drillCards = preparedDrillCards;

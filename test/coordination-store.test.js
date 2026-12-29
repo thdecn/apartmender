@@ -34,7 +34,8 @@ test('a stale attempt survives failed refresh and reopening until the conflict i
   await assert.rejects(open().load(scope), /Progress unavailable/);
   const reopened = open();
   await reopened.load(scope);
-  assert.equal(reopened.hasConflict(),true);
+  assert.match(reopened.conflictNotice(),/Not counted/);
+  assert.equal(journal.entries(exerciseVersion)[0].reason,'stale');
   assert.equal(journal.pending(),true);
   reopened.acknowledge();
   assert.equal(journal.pending(),false);

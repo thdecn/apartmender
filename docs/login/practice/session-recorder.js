@@ -1,6 +1,6 @@
 export const scopedPartition = userId => userId + ":slots-v2";
 
-const PAUSE_LIMIT_MS = 24 * 60 * 60 * 1000;
+export const PAUSE_LIMIT_MS = 24 * 60 * 60 * 1000;
 const ACKNOWLEDGED = new Set(["accepted", "duplicate"]);
 const PERMANENT = new Set([
   "invalid_event", "unsupported_version", "assignment_not_found", "instruction_not_found",

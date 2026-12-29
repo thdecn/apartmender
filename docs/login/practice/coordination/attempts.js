@@ -38,15 +38,15 @@ export function attemptJournal(student, generation) {
     entries(exercise) {
       return keys(prefix + exercise + ':').map(key => {
         const saved = memory.get(key) ?? safeLocalStorage()?.getItem(key);
-        return saved && {key, operation:JSON.parse(saved)};
+        return saved && {key, ...JSON.parse(saved)};
       }).filter(Boolean);
     },
     forget,
-    quarantine(key) { write(key, 'null'); },
+    quarantine(key, operation, reason) { write(key, JSON.stringify({operation, reason})); },
     pending() { return keys(prefix).length > 0; },
     save(exercise, operation) {
       const key = prefix + exercise + ':' + operation.operation_id;
-      write(key, JSON.stringify(operation));
+      write(key, JSON.stringify({operation}));
       return key;
     },
   };

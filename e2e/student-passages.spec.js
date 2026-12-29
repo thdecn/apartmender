@@ -14,8 +14,12 @@ let site, slots, uploads, holdUploads;
 test.use({viewport:{width:1024,height:768}});
 test.beforeEach(async ({page}) => {
   slots = [makeSlot(1,'left',4,6),null,makeSlot(2,'together',4,6)];
-  let visit;
   uploads = []; holdUploads = false; site = await serveSite();
+  await openStudent(page);
+});
+
+async function openStudent(page) {
+  let visit;
   await page.route(/https:\/\/fonts\./, route => route.abort());
   await page.route('**/login/supabase.js?*', route => route.fulfill({contentType:'text/javascript',body:`
     import {createBrowserData} from '/login/browser-data.js?auth=operator-onboarding-v1&passages=1';
@@ -64,7 +68,7 @@ test.beforeEach(async ({page}) => {
   });
   await page.goto(site.origin+'/login/practice/');
   await expect(page.getByRole('button',{name:/Slot 1 .*Left hand .*Bars 4–6/})).toBeVisible();
-});
+}
 test.afterEach(async()=>{ await site.close(); });
 
 async function measure(page,n) {
@@ -387,6 +391,10 @@ async function assignCoordination(page) {
   for (const [key, group] of Object.entries(snapshot.groups)) group.graduated = key !== '18';
   Object.assign(snapshot.groups[18], {start:20,streak:2});
   store.seed(scope, snapshot);
+  return coordinationDevice(page,store,scope,true);
+}
+
+async function coordinationDevice(page, store, scope, loseResponse = false) {
   const account = {expected_student:student,exercise:exerciseVersion};
   await page.route('**/rpc/student_orange_progress_v1', async route => {
     expect(route.request().postDataJSON()).toEqual(account);
@@ -399,12 +407,12 @@ async function assignCoordination(page) {
       group_first:args.action === 'ready' ? null : 18, tempo:args.action === 'ready' ? expect.any(Number) : null});
     const {expected_student,exercise,...operation} = args;
     const json = await store.apply(scope, operation);
-    if (operation.action === 'correct' && json.outcome === 'applied') return route.abort();
+    if (loseResponse && operation.action === 'correct' && json.outcome === 'applied') return route.abort();
     await route.fulfill({json});
   });
   await page.clock.install();
   await page.reload();
-  return {store, scope, slot, open:() => page.getByRole('button',{name:'Coordination & Continuity'}).click(),
+  return {store, scope, slot:slots[1], open:() => page.getByRole('button',{name:'Coordination & Continuity'}).click(),
     sheet:page.locator('#coordination')};
 }
 
@@ -484,6 +492,8 @@ test('a stale device cannot apply a rating to a newer prompt', async ({page}) =>
   await expect(sheet).toContainText('Progress changed');
   await sheet.getByText('Home',{exact:true}).click();
   await open();
+  await expect(sheet).toContainText('Not counted: correct');
+  await sheet.getByText('Dismiss notice').click();
   await sheet.getByText('Ready',{exact:true}).click();
   await expect(sheet).toContainText('4/5 correct');
 });
@@ -585,8 +595,61 @@ test('portrait Resume cannot reset the coordination session cutoff', async ({pag
   await page.clock.fastForward(23*3600000 + 5000);
   await page.setViewportSize({width:1024,height:768});
   await expect.poll(() => page.evaluate(() => matchMedia('(orientation: landscape)').matches)).toBe(true);
-  await sheet.getByText('Resume',{exact:true}).click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => uploads.length).toBe(1);
   expect(uploads[0].durationSeconds).toBe(2);
+});
+
+test('coordination load failure remains visible on Home', async ({page}) => {
+  const {open} = await assignCoordination(page);
+  await page.route('**/rpc/student_orange_progress_v1', route => route.abort());
+  await open();
+  await expect(page.locator('#piece-status')).toContainText('Progress unavailable');
+});
+
+test('two isolated coordination installations share the saved chain and tempo', async ({page,browser}) => {
+  const first = await assignCoordination(page);
+  const snapshot = await first.store.load(first.scope);
+  snapshot.groups[18].streak = 1;
+  first.store.seed(first.scope,snapshot);
+  await first.open();
+  await first.sheet.getByText('Ready',{exact:true}).click();
+  await first.sheet.getByText('Correct',{exact:true}).click();
+  await first.sheet.getByText('Retry save',{exact:true}).click();
+  await expect(first.sheet).toContainText('2/5 correct');
+  await first.sheet.getByText('Home',{exact:true}).click();
+  const context = await browser.newContext({viewport:{width:1024,height:768}});
+  try {
+    const other = await context.newPage();
+    await openStudent(other);
+    const second = await coordinationDevice(other,first.store,first.scope);
+    await second.open();
+    await second.sheet.getByText('Faster').click();
+    await second.sheet.getByText('Faster').click();
+    await second.sheet.getByText('Ready',{exact:true}).click();
+    await expect(second.sheet).toContainText('Play bars 20–21 · 2/5');
+    await second.sheet.getByText('Correct',{exact:true}).click();
+    await expect(second.sheet).toContainText('3/5 correct');
+    await second.sheet.getByText('Home',{exact:true}).click();
+    await first.open();
+    await expect(first.sheet).toContainText('60 BPM');
+    await first.sheet.getByText('Ready',{exact:true}).click();
+    await expect(first.sheet).toContainText('Play bars 20–21 · 3/5');
+  } finally { await context.close(); }
+});
+
+test('logout removes the coordination retry notice before navigation', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page);
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await sheet.getByText('Correct',{exact:true}).click();
+  await expect(sheet).toContainText('Save unconfirmed');
+  await sheet.getByText('Home',{exact:true}).click();
+  await expect(page.locator('#pending-progress')).toBeVisible();
+  await page.route('**/login/', route => route.abort());
+  expect(await page.evaluate(() => {
+    document.querySelector('#logout').click();
+    const notice = document.querySelector('#pending-progress');
+    return [notice.hidden,notice.textContent];
+  })).toEqual([true,'']);
 });

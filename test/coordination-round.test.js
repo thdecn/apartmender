@@ -221,3 +221,19 @@ test('an interruption before the first prompt checkpoints setup only once', asyn
   assert.equal(round.snapshot().phase,'paused');
   assert.deepEqual(checkpoints,[0]);
 });
+
+test('a final prompt cannot take a rating after a day away', async () => {
+  const {store} = await fixture(18);
+  let time = 0, expired = false;
+  const round = await openRound({student:scope.student,store,signal:new AbortController().signal,
+    now:() => time,wallTime:() => time,onExpire:() => { expired = true; }});
+  await round.ready();
+  time = limitMs;
+  assert.equal(round.snapshot().phase,'final');
+  round.pause();
+  time += 86400001;
+  await round.rate('correct');
+  assert.equal(expired,true);
+  assert.equal(round.snapshot().canRate,false);
+  assert.equal((await store.load(scope)).groups[18].streak,0);
+});

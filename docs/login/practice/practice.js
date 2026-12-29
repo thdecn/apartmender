@@ -103,6 +103,7 @@ async function initialize() {
     event.preventDefault();
     if (leaving) return;
     leaving = true;
+    pendingProgress();
     coordination?.abort();
     closeVisit();
     warmUp?.dispose();
@@ -320,7 +321,8 @@ async function initialize() {
   function pendingProgress() {
     const notice = document.querySelector('#pending-progress');
     if (!notice || !attempts) return;
-    notice.hidden = !attempts.pending();
+    notice.hidden = leaving || !attempts.pending();
+    if (notice.hidden) { notice.textContent = ''; return; }
     notice.textContent = accessBlocked
       ? 'Some changes may be unsaved. Leaving this page could lose them.'
       : 'Unconfirmed progress. Reopen Coordination & Continuity before closing this page.';
@@ -353,7 +355,11 @@ async function initialize() {
   });
   practiceHost = mountPractice({ pieces: initialPieces, presentation: fingeringCard, lifecycle: {
     onHome: refreshHome,
+    onCoordinationHome() {
+      if (!pieceStatus.textContent) void refreshHome();
+    },
     async coordination(piece) {
+      pieceStatus.textContent = '';
       if (leaving || accessBlocked || pageDeparted) return;
       coordination = new AbortController();
       try {

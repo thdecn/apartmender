@@ -38,7 +38,10 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   signal.throwIfAborted();
   signal.addEventListener('abort', dispose, {once: true});
   try {
-    round = await openRound({...options, signal: life.signal});
+    round = await openRound({...options, signal: life.signal, onExpire() {
+      dispose();
+      onHome();
+    }});
   } catch (error) { dispose(); throw error; }
   life.signal.throwIfAborted();
   let interruptions = 0;
@@ -75,32 +78,29 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   }
   button('Slower', () => round.adjust(-5)); button('Faster', () => round.adjust(5));
   let starting = false;
-  button('Ready', async () => {
-    if (!eligible()) return;
+  async function begin(authorize, activate, interrupted) {
+    if (starting || !eligible()) return;
     const before = interruptions;
     starting = true;
     try {
-      if (start && !await start()) {
+      if (authorize && !await authorize()) {
         notice.textContent = 'Practice could not start. Return Home and check your assignment or other tabs.';
         return;
       }
-      if (!life.signal.aborted) {
-        const saved = round.ready();
-        if (!eligible() || before !== interruptions) round.pause();
-        await saved;
-      }
+      if (life.signal.aborted) return;
+      if (eligible() && before === interruptions) await activate();
+      else await interrupted();
     } finally { starting = false; }
-  });
+  }
+  button('Ready', () => begin(start, round.ready, () => {
+    const saved = round.ready();
+    round.pause();
+    return saved;
+  }));
   button('Previous bar', () => round.browse(-1)); button('Next bar', () => round.browse(1));
   for (const [action,label] of Object.entries(ratingLabels)) button(label, () => round.rate(action));
-  button('Pause', interrupt); button('Resume', async () => {
-    if (!eligible()) return;
-    const before = interruptions;
-    if (resume && !await resume()) return;
-    if (life.signal.aborted) return;
-    if (eligible() && before === interruptions) round.resume();
-    else options.checkpoint?.(round.snapshot().totalMs);
-  });
+  button('Pause', interrupt);
+  button('Resume', () => begin(resume, round.resume, () => options.checkpoint?.(round.snapshot().totalMs)));
   button('Metronome', async () => {
     if (clickWanted) { silence(); return; }
     clickWanted = true;
@@ -155,8 +155,10 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
     else prompt.textContent = state.allGraduated ? 'All groups graduated' : 'Round complete';
     clock.textContent = inGroup ? Math.ceil((limitMs-state.elapsed)/1000) + ' s · ' + state.bpm + ' BPM' + (final ? ' · Final rating' : '') : '';
     if (state.phase === 'complete') onComplete?.();
-    if (!state.retry && options.store.hasConflict?.()) {
-      notice.textContent = 'An attempt was not accepted and was not counted.';
+    const conflict = options.store.conflictNotice?.();
+    if (conflict) {
+      notice.textContent = conflict;
+      available.delete('Ready');
       available.add('Dismiss notice');
     }
     if (state.retry) available.add('Retry save');
@@ -172,8 +174,12 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   // event runs. Read the current viewport again before touching the recorder.
   const inPortrait = () => start && window.matchMedia('(orientation: portrait)').matches;
   const eligible = () => !document.hidden && !inPortrait();
-  portrait.addEventListener('change', () => { if (inPortrait()) interrupt(); }, {signal:life.signal});
-  document.addEventListener('visibilitychange', () => { if (document.hidden) interrupt(); }, {signal:life.signal});
+  function visibilityChanged() {
+    if (eligible()) render();
+    else interrupt();
+  }
+  portrait.addEventListener('change', visibilityChanged, {signal:life.signal});
+  document.addEventListener('visibilitychange', visibilityChanged, {signal:life.signal});
   window.addEventListener('pagehide', interrupt, {signal:life.signal});
   render();
   if (round.snapshot().phase === 'setup') {
