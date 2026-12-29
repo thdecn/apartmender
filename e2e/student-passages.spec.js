@@ -553,7 +553,15 @@ test('coordination retries online in memory when the attempt journal is full', a
   });
   await open();
   await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('2/5 correct');
+  await page.evaluate(() => {
+    window.generationCheck = new Promise(resolve => { window.completeCheck = resolve; });
+  });
   await sheet.getByText('Correct',{exact:true}).click();
+  await expect(sheet.getByRole('alert')).toContainText('only in this tab');
+  await page.evaluate(() => {
+    window.completeCheck({outcome:'generation_loaded',credentialGeneration:1});
+  });
   await expect(sheet).toContainText('Save unconfirmed');
   await sheet.getByText('Home',{exact:true}).click();
   await expect(page.locator('#pending-progress')).toBeVisible();
@@ -778,3 +786,25 @@ for (const outcome of ['hard_revoked','missing_identity','account_denied','disab
     await page.evaluate(() => window.completeCheck({outcome:'generation_loaded',credentialGeneration:2}));
   });
 }
+
+test('a legacy peer revocation saves the live Red timer and releases ownership', async ({page}) => {
+  const red = {...makeSlot(3,'together',null,null),slug:'mozart-k545-1-red'};
+  red.assignmentId = red.instructionId;
+  slots = [red,null,null];
+  await page.clock.install();
+  await page.reload();
+  await page.getByRole('button',{name:'Red Segments Coordination'}).click();
+  await expect(page.locator('#card-meta')).toContainText('m. 10');
+  await page.clock.fastForward(5000);
+  await page.evaluate(id => {
+    window.peer = new BroadcastChannel('apartmender-practice-access:'+id);
+    window.peer.postMessage({status:'hard_revoked'});
+  },student);
+  await expect(page.locator('#practice')).toBeHidden();
+  await expect.poll(() => page.evaluate(async id => {
+    const {createSessionJournal} = await import('/login/practice/session-journal.js');
+    const saved = await createSessionJournal(indexedDB).read(id+':slots-v2');
+    const released = await navigator.locks.request('apartmender-practice:'+id,{ifAvailable:true},lock => !!lock);
+    return [released,Object.keys(saved.open).length,Object.values(saved.queue)[0]?.event.durationSeconds];
+  },student)).toEqual([true,0,5]);
+});

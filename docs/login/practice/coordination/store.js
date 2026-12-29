@@ -97,7 +97,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
       return 'Not counted: ' + action + ' (' + target + ').';
     }).join(' ');
   }
-  return {load, apply, conflictNotice,
+  return {load, apply, conflictNotice, memoryOnly:journal.memoryOnly,
     acknowledge() {
       for (const key of conflicts.keys()) journal.forget(key);
       conflicts.clear();

@@ -26,6 +26,9 @@ async function loadCards(signal) {
 export async function openCoordinationSheet(root, {onHome, signal, start, resume, onComplete, clickFactory = createClick, ...options}) {
   const life = new AbortController();
   const notice = document.createElement('p');
+  const storageWarning = document.createElement('p');
+  storageWarning.setAttribute('role','alert');
+  storageWarning.textContent = 'Progress is only in this tab. Keep it open until saving finishes.';
   let timer, observer, displayed, clickWanted = false, audioGeneration = 0;
   let round, cards, click, unavailable = false;
   function silence() { audioGeneration++; clickWanted = false; click?.stop(); }
@@ -61,7 +64,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   observer = new ResizeObserver(fit); observer.observe(card);
   const controls = document.createElement('div');
   notice.setAttribute('role','status');
-  root.replaceChildren(title, prompt, card, clock, controls, notice);
+  root.replaceChildren(title, prompt, card, clock, controls, notice, storageWarning);
   const buttons = new Map();
   function button(label, action) {
     const control = document.createElement('button'); control.type = 'button'; control.textContent = label;
@@ -100,7 +103,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   button('Previous bar', () => round.browse(-1)); button('Next bar', () => round.browse(1));
   for (const [action,label] of Object.entries(ratingLabels)) button(label, () => round.rate(action));
   button('Pause', interrupt);
-  button('Resume', () => begin(resume, round.resume, () => options.checkpoint?.(round.snapshot().totalMs)));
+  button('Resume', () => begin(resume, round.resume, round.restorePause));
   button('Metronome', async () => {
     if (clickWanted) { silence(); return; }
     clickWanted = true;
@@ -117,6 +120,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   function render() {
     const state = round.snapshot(), playing = state.phase === 'playing', final = state.phase === 'final';
     const inGroup = playing || final || state.phase === 'paused';
+    storageWarning.hidden = !options.store.memoryOnly?.();
     const saving = starting || state.saving || state.retry;
     if (clickWanted) {
       if ((!playing && state.phase !== 'opening') || state.retry) silence();

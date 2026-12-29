@@ -126,6 +126,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
       browsing = Math.max(first, Math.min(last, browsing + delta));
     },
     pause,
+    restorePause() { if (pausedAt !== null) checkpoint?.(prior + elapsed, pausedAt); },
     resume() {
       if (!expired() && phase === 'paused' && !pending) {
         pausedAt = null;

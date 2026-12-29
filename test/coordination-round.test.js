@@ -250,8 +250,10 @@ test('pausing during a rating save starts a new pause without adding active time
   time += 2000;
   round.pause();
   await saving;
-  assert.deepEqual(checkpoints,[[3000,null],[3000,5000]]);
-  time += 86399000;
+  time += 1000;
+  round.restorePause();
+  assert.deepEqual(checkpoints,[[3000,null],[3000,5000],[3000,5000]]);
+  time += 86398000;
   round.resume();
   assert.equal(round.snapshot().phase,'playing');
 });

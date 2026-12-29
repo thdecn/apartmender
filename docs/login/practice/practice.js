@@ -1,5 +1,5 @@
 import { verifiedGeneration } from './coordination/store.js';
-import { clearRevokedPractice } from './revocation.js';
+import { clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './revocation.js';
 import { attemptJournal } from './coordination/attempts.js';
 import { coordinationVisit } from './coordination/visit.js';
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
@@ -15,11 +15,6 @@ import { createFingeringCard } from './fingering-card.js?passages=1&visits=1';
 import { notationPilot, legacyFingeringNotice } from '../notation-pilot.js';
 import { mountStudentEarTraining } from "./ear-training-entry.js";
 import { mountStudentWarmUp } from "./warm-up-entry.js";
-
-// A 401 is this tab's session state; it must not stop another tab with valid Auth.
-const SHARED_ACCESS_BLOCKS = new Set([
-  "account_denied", "disabled", "password_change_required", "hard_revoked", "missing_identity",
-]);
 
 const display = document.querySelector("#name-display");
 const commentsSection = document.querySelector("#comments-section");
@@ -176,8 +171,8 @@ async function initialize() {
     }
   } catch { /* Cross-tab notices are unavailable in this browser. */ }
   function onRecorderStatus(status, fromPeer = false, generation) {
-    const revoked = status === "hard_revoked" || status === "missing_identity";
-    if (!fromPeer && SHARED_ACCESS_BLOCKS.has(status)) {
+    const revoked = revokesPractice(status);
+    if (!fromPeer && blocksPracticeTabs(status)) {
       // A cached listener clears every queue on hard_revoked. Only the tab
       // with the ingestion response knows which upload was refused.
       try { accessChannel?.postMessage({status:revoked ? "account_denied" : status}); }
@@ -185,9 +180,13 @@ async function initialize() {
     }
     if (revoked) {
       blockPracticeAccess();
-      void practiceHost?.stop();
+      // Finish the active visit first. It may belong to a newer generation
+      // than the rejected upload, or the peer may not know a cutoff at all.
+      document.querySelector('#practice').hidden = true;
       uploadMessage.textContent = "Practice access has changed. Sign in again.";
-      if (!fromPeer) void clearRevokedPractice(current.userId, generation, recorders, browserData);
+      void Promise.resolve(practiceHost?.finish()).finally(() => {
+        if (!fromPeer) return clearRevokedPractice(current.userId, generation, recorders, browserData);
+      });
       return;
     }
     if (leaving || accessBlocked) return;
@@ -228,7 +227,7 @@ async function initialize() {
     retrySync.hidden = status !== "retry";
   }
   accessChannel?.addEventListener("message", (event) => {
-    if (SHARED_ACCESS_BLOCKS.has(event.data?.status)) {
+    if (blocksPracticeTabs(event.data?.status)) {
       onRecorderStatus(event.data.status, true);
     }
   });

@@ -53,6 +53,7 @@ export function attemptJournal(student, generation) {
     },
     forget,
     quarantine(key, operation, reason) { write(key, JSON.stringify({operation, reason})); },
+    memoryOnly() { return [...memory.keys()].some(key => key.startsWith(prefix)); },
     pending() { return keys(prefix).length > 0; },
     save(exercise, operation) {
       const key = prefix + exercise + ':' + operation.operation_id;

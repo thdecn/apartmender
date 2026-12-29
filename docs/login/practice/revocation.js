@@ -1,5 +1,10 @@
 import { clearAttempts } from './coordination/attempts.js';
 
+export const revokesPractice = status => status === 'hard_revoked' || status === 'missing_identity';
+// A 401 is local to the tab and must not stop another authenticated tab.
+export const blocksPracticeTabs = status => revokesPractice(status) ||
+  ['account_denied','disabled','password_change_required'].includes(status);
+
 async function erase(recorders, student, through) {
   const removed = clearAttempts(student, through);
   const results = await Promise.allSettled(recorders.map(recorder => recorder.clear(through)));
