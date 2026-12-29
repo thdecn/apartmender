@@ -659,12 +659,20 @@ export function createBrowserData({
       if (accessToken) request.setHeader("Authorization", `Bearer ${accessToken}`);
       const result = await request;
       if (replacementRetries === undefined || result.status !== 401) return result;
-      const latest = await client.auth.getSession();
-      if (latest.error || signal?.aborted) return {outcome:'retry'};
+      // A 401 closes the private view even if Auth cannot confirm a
+      // replacement. Never delete a possible replacement during an outage.
+      let latest;
+      try { latest = await client.auth.getSession(); }
+      catch (error) { latest = {error}; }
+      if (signal?.aborted) return {outcome:'retry'};
+      if (latest.error && isUnavailable(latest.error) && latest.error.code !== 'session_not_found') {
+        return {outcome:'unauthenticated'};
+      }
       const session = latest.data?.session;
       if (session && session.user?.id !== expectedUserId) return {outcome:'identity_changed'};
       if (session && session.access_token !== accessToken) {
-        return replacementRetries ? practiceRpc(expectedUserId, name, args, signal, 0) : {outcome:'retry'};
+        return !latest.error && replacementRetries
+          ? practiceRpc(expectedUserId, name, args, signal, 0) : {outcome:'unauthenticated'};
       }
       validatedUserId = null;
       try { storage.removeItem(storageKey); } catch { /* Storage may be blocked. */ }

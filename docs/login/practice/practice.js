@@ -1,6 +1,6 @@
 import { verifiedGeneration } from './coordination/store.js';
 import { clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './revocation.js';
-import { attemptJournal } from './coordination/attempts.js';
+import { attemptJournal, hasMemoryAttempts } from './coordination/attempts.js';
 import { coordinationVisit } from './coordination/visit.js';
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
 import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=1";
@@ -58,9 +58,23 @@ async function initialize() {
     if (visitToken) fingeringCard.clear();
     closeVisit();
   });
+  function leaveOrWarn(destination) {
+    if (!hasMemoryAttempts(currentUserId)) {
+      window.location.replace(destination);
+      return;
+    }
+    const proceed = document.createElement('a');
+    proceed.className = 'text-btn';
+    proceed.href = destination;
+    proceed.textContent = 'Discard unsaved progress and continue';
+    logout.before(proceed);
+  }
   window.addEventListener("pageshow", event => {
-    if (event.persisted && restoreHome) window.location.reload();
-    else pageDeparted = false;
+    if (event.persisted && restoreHome) {
+      if (!hasMemoryAttempts(currentUserId)) return window.location.reload();
+      blockPracticeAccess();
+      leaveOrWarn(location.href);
+    } else pageDeparted = false;
   });
   if (!notationPilot.student) {
     const notice = document.createElement('p');
@@ -99,6 +113,7 @@ async function initialize() {
   logout.addEventListener("click", async (event) => {
     event.preventDefault();
     if (leaving) return;
+    if (hasMemoryAttempts(currentUserId) && !window.confirm('Discard unsaved progress and log out?')) return;
     leaving = true;
     pendingProgress();
     coordination?.abort();
@@ -202,7 +217,7 @@ async function initialize() {
       commentsSection.hidden = true;
       const login = new URL("../", practiceDirectory());
       login.hash = location.hash;
-      void Promise.resolve(practiceHost?.finish()).finally(() => window.location.replace(login.href));
+      void Promise.resolve(practiceHost?.finish()).finally(() => leaveOrWarn(login.href));
       return;
     }
     if (practiceAccessLost(status)) {

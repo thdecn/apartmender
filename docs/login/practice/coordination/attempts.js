@@ -24,8 +24,9 @@ function forget(key) {
   catch { return false; }
 }
 
-export function hasMemoryAttempts(student) {
-  return [...memory.keys()].some(key => key.startsWith(studentPrefix(student)));
+export function hasMemoryAttempts(student, generation) {
+  const prefix = studentPrefix(student) + (generation === undefined ? '' : generation + ':');
+  return [...memory.keys()].some(key => key.startsWith(prefix));
 }
 
 export function clearAttempts(student, through = Infinity) {
@@ -57,7 +58,7 @@ export function attemptJournal(student, generation) {
     },
     forget,
     quarantine(key, operation, reason) { write(key, JSON.stringify({operation, reason})); },
-    memoryOnly() { return [...memory.keys()].some(key => key.startsWith(prefix)); },
+    memoryOnly() { return hasMemoryAttempts(student, generation); },
     pending() { return keys(prefix).length > 0; },
     save(exercise, operation) {
       const key = prefix + exercise + ':' + operation.operation_id;

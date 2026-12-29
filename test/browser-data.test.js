@@ -1177,3 +1177,20 @@ test('a coordination denial survives an unavailable session lookup', async () =>
   await adapter.validateCurrentUser();
   assert.deepEqual(await adapter.coordinationProgress(user.id,'exercise'),{outcome:'assignment_unavailable'});
 });
+
+for (const error of [{status:401},{status:403},{code:'session_not_found'},{status:503}]) {
+  test('coordination blocks the private view after 401 and failed replacement lookup '+JSON.stringify(error), async () => {
+    const user = {id:'student-a'}, client = fakeClient({user});
+    client.auth.getSession = async () => ({data:{session:{user,access_token:'access'}}});
+    client.rpc = () => ({
+      setHeader() {},
+      then(resolve) {
+        client.auth.getSession = async () => ({error,data:{session:null}});
+        resolve({status:401,error:{}});
+      },
+    });
+    const adapter = createData(client);
+    await adapter.validateCurrentUser();
+    assert.deepEqual(await adapter.coordinationProgress(user.id,'exercise'),{outcome:'unauthenticated'});
+  });
+}

@@ -834,3 +834,22 @@ test('coordination keeps Home and score hidden while checking a denied rating', 
   await expect(page.locator('#home')).toBeVisible();
   await expect(page.locator('#name-display')).toBeEmpty();
 });
+
+test('coordination requires acknowledgement before recovery discards a memory-only attempt', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page);
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('2/5 correct');
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => { throw new DOMException('Full','QuotaExceededError'); };
+    window.generationCheck = {outcome:'password_completion_required'};
+  });
+  await sheet.getByText('Correct',{exact:true}).click();
+  await expect(page.locator('#pending-progress')).toContainText('Some changes may be unsaved');
+  await expect(page.locator('#name-display')).toBeEmpty();
+  await expect(sheet).toBeHidden();
+  await expect(page).toHaveURL(site.origin+'/login/practice/');
+  await page.route(site.origin+'/login/',route=>route.fulfill({contentType:'text/html',body:'<main>Login</main>'}));
+  await page.getByRole('link',{name:'Discard unsaved progress and continue'}).click();
+  await expect(page).toHaveURL(site.origin+'/login/');
+});
