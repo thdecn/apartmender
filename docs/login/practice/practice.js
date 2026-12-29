@@ -328,6 +328,7 @@ async function initialize() {
 
   const catalog = await loadCatalog();
   if (leaving || accessBlocked) return;
+  let coordinationAvailable = false;
   function assignmentHome(assignments) {
     const home = buildAssignmentHome(assignments, catalog ?? []);
     if (catalog === null) {
@@ -342,7 +343,10 @@ async function initialize() {
       pieceStatus.textContent = "";
     }
     // Older cached shells lack the dedicated sheet. Other slots remain usable.
-    return document.querySelector('#coordination') ? home.pieces : home.pieces.filter(piece => !piece.coordination);
+    const pieces = document.querySelector('#coordination') ? home.pieces : home.pieces.filter(piece => !piece.coordination);
+    coordinationAvailable = pieces.some(piece => piece.coordination);
+    pendingProgress();
+    return pieces;
   }
   attempts = attemptJournal(current.userId, generationRead.credentialGeneration);
   function pendingProgress() {
@@ -355,11 +359,15 @@ async function initialize() {
     }
     notice.hidden = leaving || !attempts?.pending();
     if (notice.hidden) { notice.textContent = ''; return; }
+    if (!accessBlocked && !coordinationAvailable) {
+      const storage = attempts.memoryOnly() ? 'Closing this tab will lose unsaved progress.' : 'Unconfirmed progress is stored on this device.';
+      notice.textContent = storage + ' Retry when Coordination & Continuity is assigned and available again.';
+      return;
+    }
     notice.textContent = accessBlocked
       ? 'Some changes may be unsaved. Leaving this page could lose them.'
       : 'Unconfirmed progress. Reopen Coordination & Continuity before closing this page.';
   }
-  pendingProgress();
   const initialPieces = assignmentHome(assignmentRead.assignments);
   let homeRead = 0;
   async function refreshHome() {

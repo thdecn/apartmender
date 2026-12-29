@@ -13,6 +13,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
     opening = lifecycle.open(piece, signal);
     return opening;
   }
+  let dismissAuth;
   let checkpoints = Promise.resolve();
   function checkpoint(activeMs, {lastActiveAt, pausedAt}) {
     lastActive = lastActiveAt;
@@ -52,11 +53,10 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
     const store = coordinationStore({browserData, journal, signal, onAccessLost,
       maskForAuth() {
         root.hidden = true;
-        const dismiss = lifecycle.accessScreen(() => onAccessLost('unauthenticated'));
-        signal.addEventListener('abort', dismiss, {once:true});
+        dismissAuth = lifecycle.accessScreen(leave);
         return () => {
-          signal.removeEventListener('abort', dismiss);
-          dismiss();
+          dismissAuth();
+          dismissAuth = undefined;
           root.hidden = false;
         };
       },
@@ -71,6 +71,12 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
   } catch {
     if (!signal.aborted) lifecycle.onUnavailable('Progress unavailable. Reconnect and reopen to retry pending saves.');
   } finally {
+    // A checkpoint failure or expiry can end the visit during a 401
+    // check. Only a verified replacement or slot recheck can restore Home.
+    if (dismissAuth) {
+      dismissAuth();
+      if (!denied && !signal.aborted) onAccessLost('unauthenticated');
+    }
     controller.abort();
     signal.removeEventListener('abort', leave);
     root.replaceChildren();

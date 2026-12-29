@@ -361,6 +361,10 @@ test('a coordination finish retries with its final elapsed time and releases own
   fail = 2;
   await assert.rejects(recorder.finish(0,{closedSheet:true,endedAt:time}));
   assert.equal(await recorder.open(details),true);
+  fail = 1;
+  await assert.rejects(recorder.cancelOpen(),/interrupted/);
+  assert.equal(held,false);
+  assert.equal(await recorder.open(details),true);
   await recorder.cancelOpen();
 });
 

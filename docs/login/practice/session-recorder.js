@@ -215,8 +215,8 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
     async cancelOpen() {
       if (!activeId) return;
       const id = activeId;
-      await journal.change(partitionKey, (partition) => { delete partition.open[id]; });
-      await releaseVisit();
+      try { await journal.change(partitionKey, (partition) => { delete partition.open[id]; }); }
+      finally { await releaseVisit(); }
     },
     sync,
     async clear(through) {

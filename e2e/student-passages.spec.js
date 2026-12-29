@@ -1049,9 +1049,19 @@ test('coordination denial can be cancelled with a memory-only rating and a stall
   await expect(page.locator('#pieces-section')).toBeHidden();
 });
 
-test('coordination masks private content during an uncertain 401 and cancels to a blocked Home', async ({page}) => {
+for (const exit of ['cancel','expiry','checkpoint']) test('coordination masks private content during an uncertain 401 on '+exit, async ({page}) => {
   const {open,sheet} = await assignCoordination(page,false);
   await startSeededGroup(open,sheet);
+  if (exit === 'checkpoint') await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function(...args) {
+      IDBObjectStore.prototype.put = put;
+      const tx = this.transaction;
+      window.failCheckpoint = tx.onabort;
+      tx.onabort = tx.onerror = null;
+      tx.abort();
+    };
+  });
   await page.route('**/rpc/apply_orange_progress_v1',async route => {
     await page.evaluate(() => { window.heldAuth = new Promise(resolve => { window.releaseAuth = resolve; }); });
     await route.fulfill({status:401,json:{}});
@@ -1060,7 +1070,13 @@ test('coordination masks private content during an uncertain 401 and cancels to 
   await expect(page.getByText(/Checking access. Unsaved practice/)).toBeVisible();
   await expect(sheet).toBeHidden();
   await expect(page.locator('#home')).toBeHidden();
-  await page.getByText('Stop checking').click();
+  if (exit === 'cancel') await page.getByText('Stop checking').click();
+  if (exit === 'checkpoint') await page.evaluate(()=>window.failCheckpoint());
+  if (exit === 'expiry') {
+    await page.setViewportSize({width:450,height:850});
+    await expect(sheet).toContainText('Rotate to landscape');
+    await page.clock.fastForward(86401000);
+  }
   await expect(page.locator('#pending-progress')).toBeVisible();
   await expect(page.locator('#name-display')).toBeEmpty();
   await page.evaluate(id => window.releaseAuth({data:{session:{user:{id},access_token:'fixture-token'}}}),student);
@@ -1127,8 +1143,11 @@ for (const status of [400,403,503]) test('coordination preserves the replacement
     await route.fulfill({status,json:{code:status === 400 ? '22023' : status === 403 ? '42501' : '503'}});
   });
   await sheet.getByText('Correct',{exact:true}).click();
-  if (status === 403) await expect(page.locator('#piece-status')).toContainText('assignments changed');
-  else {
+  if (status === 403) {
+    await expect(page.locator('#piece-status')).toContainText('assignments changed');
+    await expect(page.locator('#pending-progress')).toContainText('stored on this device');
+    await expect(page.locator('#pending-progress')).toContainText('assigned and available again');
+  } else {
     await expect(sheet).toContainText(status === 400 ? 'Attempt rejected' : 'Save unconfirmed');
     await sheet.getByText('Home',{exact:true}).click();
   }
