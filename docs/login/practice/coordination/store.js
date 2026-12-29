@@ -37,10 +37,14 @@ function acknowledged(snapshot, operation) {
     : outcome === 'replayed' && revision >= appliedRevision;
 }
 
-export async function verifiedGeneration(browserData, student, signal, onAccessLost) {
-  const result = await browserData.readPracticeGeneration(student);
+function checkAccess(result, signal, onAccessLost) {
   signal.throwIfAborted();
   if (practiceAccessLost(result.outcome)) onAccessLost(result.outcome);
+}
+
+export async function verifiedGeneration(browserData, student, signal, onAccessLost) {
+  const result = await browserData.readPracticeGeneration(student);
+  checkAccess(result, signal, onAccessLost);
   return result.outcome === 'generation_loaded' ? result.credentialGeneration : null;
 }
 
@@ -57,8 +61,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
       }
     }
     const result = await browserData.coordinationProgress(scope.student, scope.exerciseVersion, operation, signal);
-    signal.throwIfAborted();
-    if (practiceAccessLost(result.outcome)) onAccessLost(result.outcome);
+    checkAccess(result, signal, onAccessLost);
     if (result.outcome === 'assignment_unavailable') onUnavailable();
     if (result.outcome === 'rejected') return result;
     const {data} = result;

@@ -1,12 +1,12 @@
 import { verifiedGeneration } from './coordination/store.js';
-import { revocationHandler } from './revocation.js';
-import { attemptJournal, revokesPractice, practiceChannel } from './coordination/attempts.js';
+import { revocationHandler, revokesPractice, practiceChannel } from './revocation.js';
+import { attemptJournal } from './coordination/attempts.js';
 import { coordinationVisit } from './coordination/visit.js';
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
 import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=1";
 import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1&focus=1&coordination=1";
 import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js";
-import { createSessionRecorder, scopedPartition } from "./session-recorder.js?passages=1&visits=1";
+import { createSessionRecorder, scopedPartition } from "./session-recorder.js?coordination=1&passages=1&visits=1";
 import { createUploadStatus } from "./upload-status.js";
 import { createSessionOwnership } from "./session-ownership.js";
 import { createPracticeStart, practiceAccessLost } from "./practice-start.js?passages=1";
@@ -173,12 +173,12 @@ async function initialize() {
   const revoke = revocationHandler(current.userId, browserData, recorders, () => {
     blockPracticeAccess();
     void practiceHost?.stop();
-  });
-  function onRecorderStatus(status, fromPeer = false) {
+  }, () => attempts?.generation);
+  function onRecorderStatus(status, fromPeer = false, generation) {
     if (!fromPeer && SHARED_ACCESS_BLOCKS.has(status)) {
-      try { accessChannel?.postMessage({ status }); } catch { /* Retry remains local. */ }
+      try { accessChannel?.postMessage({ status, generation }); } catch { /* Retry remains local. */ }
     }
-    if (revokesPractice(status)) return revoke();
+    if (revokesPractice(status)) return revoke(generation);
     if (leaving || accessBlocked) return;
     if (status === "disabled" || status === "password_change_required") {
       blockPracticeAccess();
@@ -218,22 +218,22 @@ async function initialize() {
   }
   accessChannel?.addEventListener("message", (event) => {
     if (SHARED_ACCESS_BLOCKS.has(event.data?.status)) {
-      onRecorderStatus(event.data.status, true);
+      onRecorderStatus(event.data.status, true, event.data.generation);
     }
   });
   try {
     const uploads = createUploadStatus();
-    const queueStatus = (key, state) => onRecorderStatus(uploads.update(key, state));
+    const queueStatus = (key, state, generation) => onRecorderStatus(uploads.update(key, state), false, generation);
     function createRecorder(partitionKey) {
       // Keep v2 markers and pending events out of legacy clients' v1 bucket.
       // Both versions still share the same Student-wide ownership lock.
       const options = {userId: current.userId, partitionKey, submit: event => accessBlocked || leaving
         ? Promise.resolve({outcome:"retry"}) : browserData.ingestPractice(event, current.userId)};
-      const currentRecorder = createSessionRecorder({...options, journal, onStatus:state => queueStatus(partitionKey,state),
+      const currentRecorder = createSessionRecorder({...options, journal, onStatus:(state,generation) => queueStatus(partitionKey,state,generation),
         ownership: memoryOnly ? undefined : createSessionOwnership(locks, current.userId),
         syncWhenAnotherTabActive: Boolean(accessChannel)});
       recorders.push(currentRecorder);
-      if (backlogJournal) recorders.push(createSessionRecorder({...options, journal:backlogJournal, onStatus:state => queueStatus("backlog:"+partitionKey,state),
+      if (backlogJournal) recorders.push(createSessionRecorder({...options, journal:backlogJournal, onStatus:(state,generation) => queueStatus("backlog:"+partitionKey,state,generation),
         ownership:createSessionOwnership(null, current.userId)}));
       return currentRecorder;
     }
@@ -459,8 +459,8 @@ async function initialize() {
       if (!resumed) closeVisit();
       return resumed;
     },
-    finish: async elapsedMs => {
-      await recorder.finish(elapsedMs);
+    finish: async (elapsedMs, roundEnd) => {
+      await recorder.finish(elapsedMs, roundEnd);
       closeVisit();
     },
     onUnavailable: (message) => { pieceStatus.textContent = message; },

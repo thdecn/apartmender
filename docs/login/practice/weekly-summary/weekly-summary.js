@@ -1,8 +1,7 @@
-import { revocationHandler } from '../revocation.js';
-import { revokesPractice, practiceChannel } from '../coordination/attempts.js';
+import { revocationHandler, revokesPractice, practiceChannel } from '../revocation.js';
 import { browserData } from "../../supabase.js?auth=operator-onboarding-v1&passages=1";
 import { createSessionJournal } from "../session-journal.js";
-import { createSessionRecorder, scopedPartition } from "../session-recorder.js?passages=1";
+import { createSessionRecorder, scopedPartition } from "../session-recorder.js?coordination=1&passages=1";
 import { createUploadStatus } from "../upload-status.js";
 import { createSessionOwnership } from "../session-ownership.js";
 import { buildWeeklySummary } from "../weekly-summary-model.js";
@@ -60,17 +59,17 @@ async function initialize() {
   const uploads = createUploadStatus();
   const accessChannel = practiceChannel(userId);
   accessChannel?.addEventListener('message', ({data}) => {
-    if (revokesPractice(data?.status)) revoke();
+    if (revokesPractice(data?.status)) revoke(data.generation);
   });
   const recorders = partitions.map(partitionKey => createSessionRecorder({ userId, partitionKey, journal,
     ownership: createSessionOwnership(locks, userId),
     syncWhenAnotherTabActive: true,
     submit: (event) => authorizedOnline && navigator.onLine
       ? browserData.ingestPractice(event, userId) : Promise.resolve({ outcome: "retry" }),
-    onStatus: (state) => {
+    onStatus: (state, generation) => {
       if (revokesPractice(state)) {
-        accessChannel?.postMessage({status:state});
-        return revoke();
+        accessChannel?.postMessage({status:state, generation});
+        return revoke(generation);
       }
       if (accessBlocked) return;
       if (state === "password_completion_required") {

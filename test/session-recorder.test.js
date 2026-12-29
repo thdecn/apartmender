@@ -333,3 +333,48 @@ test("a failed pending upload keeps retry visible alongside a rejection until an
   await recorder.sync();
   assert.equal(states.at(-1), "idle");
 });
+
+test('a coordination finish retries with its final elapsed time and releases ownership on failure', async () => {
+  const store = createMemorySessionJournal();
+  let time = 100000, fail = 0, held = false;
+  const recorder = createSessionRecorder({userId:'student',now:() => time, submit:async () => ({outcome:'retry'}),
+    ownership:{async claim() {
+      if (held) return null;
+      held = true;
+      return () => { held = false; };
+    }},
+    journal:{...store, async change(...args) {
+      if (fail > 0) { fail--; throw Error('interrupted'); }
+      return store.change(...args);
+    }}});
+  await recorder.open(details);
+  time += 2000;
+  await recorder.pause(2000);
+  time += 5000;
+  fail = 2;
+  await assert.rejects(recorder.pause(7000));
+  await recorder.finish(7000,time);
+  const event = Object.values((await store.read('student')).queue)[0].event;
+  assert.equal(event.durationSeconds,7);
+  assert.equal(event.clientEndedAt,new Date(time).toISOString());
+  assert.equal(await recorder.open(details),true);
+  fail = 2;
+  await assert.rejects(recorder.finish(0,time));
+  assert.equal(await recorder.open(details),true);
+  await recorder.cancelOpen();
+});
+
+test('obsolete cleanup retains later markers and events for a recovered Student', async () => {
+  const journal = createMemorySessionJournal();
+  const recorder = createSessionRecorder({userId:'student',journal,uuid:() => eventId});
+  await recorder.open(details);
+  await journal.change('student',p => {
+    p.queue.old = {event:{credentialGeneration:6}};
+    p.queue.new = {event:{credentialGeneration:7}};
+  });
+  await recorder.clear(6);
+  const saved = await journal.read('student');
+  assert.equal(saved.open[eventId].credentialGeneration,7);
+  assert.deepEqual(Object.keys(saved.queue),['new']);
+  await recorder.cancelOpen();
+});

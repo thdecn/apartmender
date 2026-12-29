@@ -24,26 +24,19 @@ function forget(key) {
   catch { /* A surviving receipt will be retried with its original UUID. */ }
 }
 
-export const revokesPractice = status => status === 'hard_revoked' || status === 'missing_identity';
-
-export function practiceChannel(student) {
-  try { return new BroadcastChannel('apartmender-practice-access:' + student); }
-  catch { return null; }
-}
-
-export function clearAttempts(student) {
-  keys(studentPrefix(student)).forEach(forget);
+export function clearAttempts(student, through = Infinity) {
+  const owner = studentPrefix(student);
+  for (const key of keys(owner)) {
+    const savedGeneration = Number(key.slice(owner.length).split(':',1)[0]);
+    if (Number.isSafeInteger(savedGeneration) && savedGeneration <= through) forget(key);
+  }
 }
 
 // Persist before sending. A second tab must never overwrite an attempt.
 // With storage blocked, keep the same UUID across visits on this page.
 export function attemptJournal(student, generation) {
-  const owner = studentPrefix(student);
-  const prefix = owner + generation + ':';
-  for (const key of keys(owner)) {
-    const savedGeneration = Number(key.slice(owner.length).split(':',1)[0]);
-    if (Number.isSafeInteger(savedGeneration) && savedGeneration < generation) forget(key);
-  }
+  const prefix = studentPrefix(student) + generation + ':';
+  clearAttempts(student,generation - 1);
   return {
     generation,
     discardIfObsolete(current) {

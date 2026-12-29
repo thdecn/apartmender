@@ -6,7 +6,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
   const {signal} = controller;
   const root = document.querySelector('#coordination');
   const home = document.querySelector('#home');
-  let leave, opening, total = 0, finishing, denied = false;
+  let leave, opening, total = 0, lastActive, finishing, denied = false;
   const done = new Promise(resolve => { leave = resolve; });
   const unwatch = browserData.watchPracticeIdentity(student, () => onAccessLost('identity_changed'));
   const store = coordinationStore({browserData, journal, signal, onAccessLost,
@@ -21,6 +21,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
   let checkpoints = Promise.resolve();
   function checkpoint(activeMs) {
     total = activeMs;
+    lastActive = Date.now();
     checkpoints = checkpoints.then(() => lifecycle.pause(activeMs)).catch(() => {
       lifecycle.onUnavailable('Timing checkpoint failed. Return Home and check your connection.');
       leave();
@@ -28,7 +29,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
   }
   async function finalize() {
     await checkpoints;
-    if (await opening) await lifecycle.finish(total);
+    if (await opening) await lifecycle.finish(total, lastActive ?? Date.now());
   }
   function finish() {
     finishing ??= finalize().catch(() => {

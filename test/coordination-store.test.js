@@ -1,3 +1,4 @@
+import { revocationHandler } from '../docs/login/practice/revocation.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { attemptJournal, clearAttempts } from '../docs/login/practice/coordination/attempts.js';
@@ -75,7 +76,6 @@ test('an incomplete receipt cannot drop a pending rating', async () => {
 });
 
 test('definitive revocation clears old queues once and leaves a new account alone', async () => {
-  const {revocationHandler} = await import('../docs/login/practice/revocation.js');
   const journal = attemptJournal('old',1);
   journal.save(exerciseVersion,{operation_id:'old-attempt'});
   const calls = [];
@@ -83,7 +83,16 @@ test('definitive revocation clears old queues once and leaves a new account alon
     sessionIdentity:async () => ({userId:'new'}),
     signOut:async () => assert.fail('new account signed out'),
   },[{clear:async () => calls.push('clear')}],() => calls.push('hide'));
-  await Promise.all([revoke(),revoke()]);
+  await Promise.all([revoke(1),revoke(1)]);
   assert.deepEqual(calls,['hide','clear']);
   assert.equal(journal.pending(),false);
+});
+
+test('a late revocation cannot purge or sign out a recovered generation', async () => {
+  const recovered = attemptJournal('returned',2);
+  recovered.save(exerciseVersion,{operation_id:'recent'});
+  const revoke = revocationHandler('returned',{},[],() => assert.fail('newer account hidden'),() => 2);
+  await revoke(1);
+  assert.equal(recovered.pending(),true);
+  clearAttempts('returned');
 });

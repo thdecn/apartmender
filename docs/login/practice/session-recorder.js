@@ -23,6 +23,13 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
   let syncing = null;
   let awaitingOwner = null;
 
+  async function releaseVisit() {
+    activeId = null;
+    const release = releaseActive;
+    releaseActive = null;
+    await release?.();
+  }
+
   function finalize(partition, id, endedAt, elapsedMs) {
     const marker = partition.open[id];
     if (!marker) return null;
@@ -77,7 +84,7 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
           && (outcome.contractVersion === queued.event.eventVersion
             || (outcome.contractVersion === undefined
               && TRANSPORT_ACCESS_BLOCKED.has(outcome.outcome)))) {
-          onStatus(outcome.outcome);
+          onStatus(outcome.outcome, queued.event.credentialGeneration);
           return;
         } else {
           onStatus("retry");
@@ -178,41 +185,58 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
         return true;
       });
       if (!resumed) {
-        activeId = null;
-        await releaseActive?.();
-        releaseActive = null;
+        await releaseVisit();
         void sync().catch(() => onStatus("retry"));
       }
       return resumed;
     },
-    async finish(elapsedMs) {
+    async finish(elapsedMs, roundEnd) {
       if (!activeId) return;
       const id = activeId;
-      const finishedAt = now();
-      await journal.change(partitionKey, (partition) => {
+      const finishedAt = roundEnd ?? now();
+      const commit = () => journal.change(partitionKey, (partition) => {
         const marker = partition.open[id];
         if (!marker) return;
-        finalize(partition, id, marker.pausedAt ?? finishedAt,
-          marker.pausedAt === null ? elapsedMs : marker.elapsedMs);
+        const paused = roundEnd === undefined && marker.pausedAt !== null;
+        finalize(partition, id, paused ? marker.pausedAt : finishedAt, paused ? marker.elapsedMs : elapsedMs);
       });
-      activeId = null;
-      await releaseActive?.();
-      releaseActive = null;
+      // A closed sheet has no retry button. Retry the same event once, then
+      // release ownership so another visit can recover the durable checkpoint.
+      try {
+        try { await commit(); }
+        catch (error) {
+          if (roundEnd === undefined) throw error;
+          await commit();
+        }
+      } finally {
+        if (roundEnd !== undefined) await releaseVisit();
+      }
+      if (roundEnd === undefined) await releaseVisit();
       void sync().catch(() => onStatus("retry"));
     },
     async cancelOpen() {
       if (!activeId) return;
       const id = activeId;
       await journal.change(partitionKey, (partition) => { delete partition.open[id]; });
-      activeId = null;
-      await releaseActive?.();
-      releaseActive = null;
+      await releaseVisit();
     },
     sync,
-    async clear() {
-      activeId = null;
-      try { await journal.remove(partitionKey); }
-      finally { await releaseActive?.(); releaseActive = null; }
+    async clear(through) {
+      if (through === undefined) {
+        try { await journal.remove(partitionKey); }
+        finally { await releaseVisit(); }
+        return;
+      }
+      const removed = await journal.change(partitionKey, partition => {
+        for (const [id, marker] of Object.entries(partition.open)) {
+          if (marker.credentialGeneration <= through) delete partition.open[id];
+        }
+        for (const [id, item] of Object.entries(partition.queue)) {
+          if (item.event.credentialGeneration <= through) delete partition.queue[id];
+        }
+        return activeId && !partition.open[activeId] ? activeId : null;
+      });
+      if (removed && removed === activeId) await releaseVisit();
     },
   });
 }
