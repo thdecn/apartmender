@@ -1,0 +1,80 @@
+[
+  {
+    "id": "mozart-k545-1-orange",
+    "assignmentOnly": true,
+    "label": "Coordination & Continuity",
+    "cards": [
+      "46-m28-plus-m29-onsets.png",
+      "47-m27-plus-m28-onsets.png",
+      "48-m26-plus-m27-onsets.png",
+      "49-m25-plus-m26-onsets.png",
+      "50-m24-plus-m25-onsets.png",
+      "51-m23-plus-m24-onsets.png",
+      "53-m21-plus-m22-onsets.png",
+      "54-m20-plus-m21-onsets.png",
+      "55-m19-plus-m20-onsets.png",
+      "56-m18-plus-m19-onsets.png",
+      "60-m14-plus-m15-onsets.png",
+      "61-m13-plus-m14-onsets.png",
+      "70-m4-plus-m5-onsets.png"
+    ],
+    "catalogVersion": 1,
+    "status": "supported",
+    "assetsAvailable": true,
+    "cardAssets": [
+      {
+        "path": "cards/mozart-k545-1-orange/46-m28-plus-m29-onsets.png",
+        "sha256": "ffd4d29891d7242e9cdc745460a9a60efe313ba6d21dde35796494dc2ef5ad7c"
+      },
+      {
+        "path": "cards/mozart-k545-1-orange/47-m27-plus-m28-onsets.png",
+        "sha256": "223087290c99d31e5cac136ad47cd11646501ed6cbfd4d7a9772cc5646f5244d"
+      },
+      {
+        "path": "cards/mozart-k545-1-orange/48-m26-plus-m27-onsets.png",
+        "sha256": "3a58e9a2c6c8b0379526e904f9ebd333a406e9732734e971ae2537001ab7a0ba"
+      },
+      {
+        "path": "cards/mozart-k545-1-orange/49-m25-plus-m26-onsets.png",
+        "sha256": "534c7e70105a7c29f43ca2659bfda6b3de319e7ca5083e39cbfd97756156b16e"
+      },
+      {
+        "path": "cards/mozart-k545-1-orange/50-m24-plus-m25-onsets.png",
+        "sha256": "fc5e6b701a9a1cc7a677b76927290867b4ba39764af95c3acfe98d629d098340"
+      },
+      {
+        "path": "cards/mozart-k545-1-orange/51-m23-plus-m24-onsets.png",
+        "sha256": "99208c62c3ee1cc2a67f810379d678d38d89c00a6f0cf9157b79f8cd8ca41b5c"
+      },
+      {
+        "path": "cards/mozart-k545-1-orange/53-m21-plus-m22-onsets.png",
+        "sha256": "5a680b4af256b55561a768219288177d811442acd4f6d7a4c21964306303fea5"
+      },
+      {
+        "path": "cards/mozart-k545-1-orange/54-m20-plus-m21-onsets.png",
+        "sha256": "be453f9ba2af8bd53825af6e330d74151f0a4d5f1db69a91486abdb8d07fac28"
+      },
+      {
+        "path": "cards/mozart-k545-1-orange/55-m19-plus-m20-onsets.png",
+        "sha256": "3f649c6da7aa3f257129233e806be68c18e7bd8b83aabce9e104eaec4d60e838"
+      },
+      {
+        "path": "cards/mozart-k545-1-orange/56-m18-plus-m19-onsets.png",
+        "sha256": "5cb1e6accb4bad44e0854dfcbd754cc3369631eaeed5bb9e285875bfa1e152b0"
+      },
+      {
+        "path": "cards/mozart-k545-1-orange/60-m14-plus-m15-onsets.png",
+        "sha256": "93294ec08f0d09161e50e361e34cf6c64a448ed5b424bb0dccb3e909218a15fa"
+      },
+      {
+        "path": "cards/mozart-k545-1-orange/61-m13-plus-m14-onsets.png",
+        "sha256": "de2a3dffe05250a544c6858981fdfacb00db157826bd090204f7e5a72ecf31a3"
+      },
+      {
+        "path": "cards/mozart-k545-1-orange/70-m4-plus-m5-onsets.png",
+        "sha256": "daab09c2e41f067e45d21c1d4b96585e361603de90fefe090fe66d1b2fabe0c4"
+      }
+    ],
+    "version": "sha256:65e90ba4a6ad777d9848e1175bc8a055f3e3369de71f8f3ffbca71eeb1c14936"
+  }
+]

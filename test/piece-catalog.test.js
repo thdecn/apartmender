@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateCatalog, generalPracticePieces, cardAssetPath } from '../docs/piece-catalog.js';
@@ -77,4 +77,14 @@ test('static validation detects missing/changed bytes, stale versions, historica
     piece.cardAssets.reverse();await save();await assert.rejects(validateCatalogFiles(root),/invalid card asset/);
     piece.cardAssets.reverse();piece.version='sha256:'+'0'.repeat(64);await save();await assert.rejects(validateCatalogFiles(root),/complete version/);
   } finally { await rm(root,{recursive:true,force:true}); }
+});
+
+test('the legacy catalog excludes the assigned deck and preserves all other registered slugs', async () => {
+  const read = async file => JSON.parse(await readFile(new URL('../docs/'+file,import.meta.url)));
+  const base = await read('pieces.json'), extra = await read('coordination-v1.json');
+  const {slugs} = await read('piece-slugs.json');
+  const id = 'mozart-k545-1-orange';
+  assert.deepEqual(base.map(piece=>piece.id).sort(),slugs.filter(slug=>slug !== id).sort());
+  assert.deepEqual(extra.map(piece=>piece.id),[id]);
+  assert.equal(extra[0].assignmentOnly,true);
 });

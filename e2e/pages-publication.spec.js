@@ -18,6 +18,13 @@ test('complete publication serves existing public/Auth/Teacher routes under the 
     const response = await request.get(site.origin + '/apartmender' + path);
     expect(response.status(), path).toBe(200);
   }
+  // The same check runs against archived rollbacks without the supplement.
+  const entry = await readFile(directory + '/login/practice/index.html','utf8');
+  if (entry.includes('catalog=2')) {
+    const supplement = await request.get(site.origin + '/apartmender/coordination-v1.json');
+    expect((await supplement.json()).map(piece => piece.id)).toEqual(['mozart-k545-1-orange']);
+    expect((await request.get(site.origin + '/apartmender/login/assigned-catalog.js')).ok()).toBe(true);
+  }
   await page.goto(site.origin + '/apartmender/');
   await expect(page.getByRole('button', { name: 'Warm Up', exact: true })).toBeVisible();
   const pieces = JSON.parse(await readFile(`${directory}/pieces.json`));

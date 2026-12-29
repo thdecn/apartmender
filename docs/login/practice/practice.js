@@ -1,3 +1,4 @@
+import { loadAssignedCatalog } from "../assigned-catalog.js";
 import { verifiedGeneration } from './coordination/store.js';
 import { clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './revocation.js';
 import { attemptJournal, hasMemoryAttempts } from './coordination/attempts.js';
@@ -328,7 +329,7 @@ async function initialize() {
   commentsList.replaceChildren(...comments.map(commentNode));
   commentsSection.hidden = comments.length === 0;
 
-  const catalog = await loadCatalog();
+  const catalog = await loadAssignedCatalog();
   if (leaving || accessBlocked) return;
   let coordinationAvailable = false;
   function assignmentHome(assignments) {
@@ -578,17 +579,6 @@ function commentNode(comment) {
   const paragraph = document.createElement("p");
   paragraph.textContent = comment;
   return paragraph;
-}
-
-async function loadCatalog() {
-  try {
-    const response = await fetch(new URL("../../pieces.json", import.meta.url));
-    if (!response.ok) return null;
-    const catalog = await response.json();
-    return Array.isArray(catalog) ? catalog : null;
-  } catch {
-    return null;
-  }
 }
 
 function messageForFailure(outcome) {

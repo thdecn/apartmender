@@ -174,10 +174,7 @@ test('a stale catalogue cannot move an existing fixed deck out of slot two', asy
   await expect(message(page)).toHaveText('Practice slots saved.');
   const saved = await page.evaluate(() => teacherTest.slotPlan);
   await seedSlotPlan(page, saved);
-  await page.route('**/pieces.json*', async route => {
-    const response = await route.fetch();
-    await route.fulfill({json:(await response.json()).filter(piece => piece.id !== deck)});
-  });
+  await page.route('**/coordination-v1.json', route => route.abort());
   await page.reload();
   await expect(slot(page,2).getByLabel('Piece')).toHaveValue(deck);
   await expect(slot(page,1).getByRole('button',{name:'Move down'})).toBeDisabled();

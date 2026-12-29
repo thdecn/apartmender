@@ -1,3 +1,4 @@
+import { loadAssignedCatalog } from "../../assigned-catalog.js";
 import { blocksPracticeTabs } from '../revocation.js';
 import { browserData } from "../../supabase.js?auth=operator-onboarding-v1&passages=1";
 import { createSessionJournal } from "../session-journal.js";
@@ -191,13 +192,7 @@ async function initialize() {
 
   showSnapshot();
   if (snapshot) status.textContent = "Showing your saved summary.";
-  try {
-    const response = await fetch(new URL("../../../pieces.json", import.meta.url));
-    if (response.ok) {
-      const loaded = await response.json();
-      if (Array.isArray(loaded)) catalog = loaded;
-    }
-  } catch { /* Slugs remain visible when the public catalog is unavailable. */ }
+  catalog = await loadAssignedCatalog() ?? [];
   showSnapshot();
   await refreshSummary();
   await showQueue();

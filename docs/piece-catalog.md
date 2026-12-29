@@ -1,10 +1,14 @@
 # Public Piece Catalog v1
 
-`pieces.json` is the single shared public catalogue for public Practice,
-authenticated Student Practice and current/historical title joins. This is
-the additive #23 contract. The original array and `id`, `label`, `cards` and
-`version` fields remain compatible with existing PNG clients. There is one catalogue definition per Piece. Assignments,
-private fingerings and Practice history stay outside the catalogue.
+`pieces.json` is the shared base for public Practice, signed-in Practice
+and title lookups. Keep Coordination & Continuity out of this file. Older
+clients would open it as ordinary cards and skip progress updates.
+
+Student Practice, Teacher and Weekly Summary use `login/assigned-catalog.js`
+to combine this base with the public, assignment-only `coordination-v1.json`.
+If the supplement is unavailable or invalid, the base stays usable. General
+Practice reads only the base. Both files use the same record format and
+share one permanent-slug ledger. Each Piece has exactly one definition.
 
 Warm Up published Mozart measures 10, 11 and 15 before they became
 assignable. Both the original Warm Up URLs and the V1 PNG client path
@@ -40,7 +44,7 @@ membership do not change the music/card content. Initial expansion preserves
 all six previous complete-version identities and all 157 card files.
 
 `piece-slugs.json` is the permanent-slug ledger. Add a new work with a new
-never-reused slug in both files; retain every old slug and its metadata forever.
+never-reused slug in the ledger and one catalogue file. Retain every old slug and its metadata forever.
 Title corrections may change historical display. Do not give another work or a
 replacement notation edition an old slug. The validator checks catalogue/ledger
 agreement and, with `--baseline`, refuses deletion of any baseline catalogue
