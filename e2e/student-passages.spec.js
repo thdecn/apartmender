@@ -39,7 +39,7 @@ async function openStudent(page) {
     }};
     const data=createBrowserData({config:{projectUrl:location.origin,publishableKey:'fixture'},createClient:()=>client,storage:localStorage,location,history});
     export const browserData={...data,acceptInvitation:async()=>({outcome:'no_invitation'}),
-      readPracticeGeneration:async()=>({outcome:'generation_loaded',credentialGeneration:1}),
+      readPracticeGeneration:async()=>window.generationCheck ?? {outcome:'generation_loaded',credentialGeneration:1},
       readStudent:async()=>({outcome:'student_loaded',student:{name:'Student'}})};
   `}));
   await page.route('**/rpc/*', async route => {
@@ -725,6 +725,21 @@ test('coordination releases a failed claim and Ready can retry in the same visit
   await expect(sheet).toContainText('2/5 correct');
 });
 
+test('legacy coordination access notices hide both Practice tabs without deleting unverified newer attempts', async ({page,context}) => {
+  const peerTab = await context.newPage();
+  await openStudent(peerTab);
+  const key = 'apartmender:attempt:'+student+':1:pending:1';
+  await page.evaluate(key => localStorage.setItem(key,'{}'),key);
+  await peerTab.evaluate(id => {
+    window.peer = new BroadcastChannel('apartmender-practice-access:'+id);
+    window.peer.postMessage({status:'hard_revoked'});
+  },student);
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  await expect(peerTab.locator('#pieces-section')).toBeHidden();
+  expect(await page.evaluate(key => localStorage.getItem(key),key)).toBe('{}');
+  await peerTab.close();
+});
+
 test('coordination access notices hide Practice and Weekly Summary without deleting unverified newer attempts', async ({page,context}) => {
   const summary = await context.newPage();
   await openStudent(summary);
@@ -741,3 +756,25 @@ test('coordination access notices hide Practice and Weekly Summary without delet
   expect(await page.evaluate(key => localStorage.getItem(key),key)).toBe('{}');
   await summary.close();
 });
+
+for (const outcome of ['hard_revoked','missing_identity','account_denied','disabled','password_change_required']) {
+  test('coordination cleanup on '+outcome+' preserves recovered attempts during a stalled generation check', async ({page}) => {
+    const definitive = ['hard_revoked','missing_identity'].includes(outcome);
+    await seedBothQueues(page);
+    const prefix = 'apartmender:attempt:'+student+':';
+    await page.evaluate(prefix => {
+      for (const n of [1,2]) localStorage.setItem(prefix+n+':pending:1','{}');
+      window.generationCheck = new Promise(resolve => { window.completeCheck = resolve; });
+    },prefix);
+    await page.route(/\/rpc\/student_ingest_practice_session_v[12]$/, route => {
+      const version = route.request().postDataJSON().payload.eventVersion;
+      return outcome === 'account_denied' ? route.fulfill({status:403,json:{code:'42501'}})
+        : route.fulfill({json:{contractVersion:version,outcome}});
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(page.locator('#pieces-section')).toBeHidden();
+    await expect.poll(() => page.evaluate(prefix => [1,2].map(n => localStorage.getItem(prefix+n+':pending:1')),prefix))
+      .toEqual([definitive ? null : '{}','{}']);
+    await page.evaluate(() => window.completeCheck({outcome:'generation_loaded',credentialGeneration:2}));
+  });
+}

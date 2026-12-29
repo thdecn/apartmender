@@ -1,5 +1,5 @@
 import { verifiedGeneration } from './coordination/store.js';
-import { revocationHandler, revokesPractice, practiceChannel } from './revocation.js';
+import { clearRevokedPractice } from './revocation.js';
 import { attemptJournal } from './coordination/attempts.js';
 import { coordinationVisit } from './coordination/visit.js';
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
@@ -169,15 +169,26 @@ async function initialize() {
     journal = createMemorySessionJournal();
     memoryOnly = true;
   }
-  const accessChannel = practiceChannel(current.userId);
-  const revoke = revocationHandler(current.userId, browserData, recorders, () => {
-    blockPracticeAccess();
-    void practiceHost?.stop();
-  }, () => attempts?.generation, accessChannel);
+  let accessChannel = null;
+  try {
+    if (window.BroadcastChannel) {
+      accessChannel = new window.BroadcastChannel(`apartmender-practice-access:${current.userId}`);
+    }
+  } catch { /* Cross-tab notices are unavailable in this browser. */ }
   function onRecorderStatus(status, fromPeer = false, generation) {
-    if (revokesPractice(status)) return revoke(generation,fromPeer);
+    const revoked = status === "hard_revoked" || status === "missing_identity";
     if (!fromPeer && SHARED_ACCESS_BLOCKS.has(status)) {
-      try { accessChannel?.postMessage({ status, generation }); } catch { /* Retry remains local. */ }
+      // A cached listener clears every queue on hard_revoked. Only the tab
+      // with the ingestion response knows which upload was refused.
+      try { accessChannel?.postMessage({status:revoked ? "account_denied" : status}); }
+      catch { /* Retry remains local. */ }
+    }
+    if (revoked) {
+      blockPracticeAccess();
+      void practiceHost?.stop();
+      uploadMessage.textContent = "Practice access has changed. Sign in again.";
+      if (!fromPeer) void clearRevokedPractice(current.userId, generation, recorders, browserData);
+      return;
     }
     if (leaving || accessBlocked) return;
     if (status === "disabled" || status === "password_change_required") {
@@ -217,9 +228,8 @@ async function initialize() {
     retrySync.hidden = status !== "retry";
   }
   accessChannel?.addEventListener("message", (event) => {
-    if (SHARED_ACCESS_BLOCKS.has(event.data?.status) && !revokesPractice(event.data.status)
-      && !Object.hasOwn(event.data, "revokedThrough")) {
-      onRecorderStatus(event.data.status, true, event.data.generation);
+    if (SHARED_ACCESS_BLOCKS.has(event.data?.status)) {
+      onRecorderStatus(event.data.status, true);
     }
   });
   try {
@@ -454,7 +464,7 @@ async function initialize() {
     },
     canContinue: () => !accessBlocked && !leaving && !pageDeparted,
     cancel: () => { closeVisit(); return recorder.cancelOpen(); },
-    pause: (elapsedMs, at) => recorder.pause(elapsedMs, at),
+    pause: (elapsedMs, at, pausedAt) => recorder.pause(elapsedMs, at, pausedAt),
     resume: async () => {
       const resumed = await recorder.resume();
       if (!resumed) closeVisit();

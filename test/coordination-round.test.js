@@ -237,3 +237,21 @@ test('a final prompt cannot take a rating after a day away', async () => {
   assert.equal(round.snapshot().canRate,false);
   assert.equal((await store.load(scope)).groups[18].streak,0);
 });
+
+test('pausing during a rating save starts a new pause without adding active time', async () => {
+  const {store} = await fixture(18);
+  let time = 0;
+  const checkpoints = [];
+  const round = await openRound({student:scope.student,store,signal:new AbortController().signal,
+    now:() => time,wallTime:() => time,checkpoint:(ms,pausedAt) => checkpoints.push([ms,pausedAt])});
+  await round.ready();
+  time = 3000;
+  const saving = round.rate('correct');
+  time += 2000;
+  round.pause();
+  await saving;
+  assert.deepEqual(checkpoints,[[3000,null],[3000,5000]]);
+  time += 86399000;
+  round.resume();
+  assert.equal(round.snapshot().phase,'playing');
+});

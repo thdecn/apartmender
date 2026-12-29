@@ -1,7 +1,6 @@
-import { revocationHandler, revokesPractice, practiceChannel } from '../revocation.js';
 import { browserData } from "../../supabase.js?auth=operator-onboarding-v1&passages=1";
 import { createSessionJournal } from "../session-journal.js";
-import { createSessionRecorder, scopedPartition } from "../session-recorder.js?coordination=1&passages=1";
+import { createSessionRecorder, scopedPartition } from "../session-recorder.js?passages=1";
 import { createUploadStatus } from "../upload-status.js";
 import { createSessionOwnership } from "../session-ownership.js";
 import { buildWeeklySummary } from "../weekly-summary-model.js";
@@ -57,16 +56,20 @@ async function initialize() {
   try { locks = window.navigator.locks; } catch { /* Web Locks are unavailable. */ }
   const partitions = [userId, scopedPartition(userId)];
   const uploads = createUploadStatus();
-  const accessChannel = practiceChannel(userId);
+  // Use the same access block as a denied summary read. A peer notice
+  // alone never authorizes deleting a queue.
+  try {
+    const channel = new BroadcastChannel('apartmender-practice-access:' + userId);
+    channel.addEventListener('message', ({data}) => {
+      if (['hard_revoked','missing_identity','account_denied'].includes(data?.status)) denyAccess();
+    });
+  } catch { /* Cross-tab notices are unavailable in this browser. */ }
   const recorders = partitions.map(partitionKey => createSessionRecorder({ userId, partitionKey, journal,
     ownership: createSessionOwnership(locks, userId),
     syncWhenAnotherTabActive: true,
     submit: (event) => authorizedOnline && navigator.onLine
       ? browserData.ingestPractice(event, userId) : Promise.resolve({ outcome: "retry" }),
-    onStatus: (state, generation) => {
-      if (revokesPractice(state)) {
-        return revoke(generation);
-      }
+    onStatus: (state) => {
       if (accessBlocked) return;
       if (state === "password_completion_required") {
         denyAccess();
@@ -83,8 +86,6 @@ async function initialize() {
       void showQueue();
     },
   }));
-
-  const revoke = revocationHandler(userId, browserData, recorders, denyAccess, undefined, accessChannel);
 
   async function syncQueues() {
     for (const recorder of recorders) if (!accessBlocked) await recorder.sync();

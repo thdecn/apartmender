@@ -1,4 +1,4 @@
-import { revocationHandler } from '../docs/login/practice/revocation.js';
+import { clearRevokedPractice } from '../docs/login/practice/revocation.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { attemptJournal, clearAttempts } from '../docs/login/practice/coordination/attempts.js';
@@ -75,89 +75,33 @@ test('an incomplete receipt cannot drop a pending rating', async () => {
   clearAttempts(scope.student);
 });
 
-test('definitive revocation clears old queues once and leaves a new account alone', async () => {
-  const journal = attemptJournal('old',1);
-  journal.save(exerciseVersion,{operation_id:'old-attempt'});
+test('a late denial cannot widen cleanup to a recovered Student or a different account', async () => {
+  for (const outcome of ['account_denied','retry','generation_loaded']) {
+    const recovered = attemptJournal('returned',2);
+    recovered.save(exerciseVersion,{operation_id:'recent'});
+    const old = attemptJournal('returned',1);
+    old.save(exerciseVersion,{operation_id:'old'});
+    const cleared = [];
+    let reads = 0;
+    await clearRevokedPractice('returned',1,[{clear:async through => cleared.push(through)}],{
+      sessionIdentity:async () => ({userId:++reads === 1 || outcome === 'generation_loaded' ? 'returned' : 'different'}),
+      readPracticeGeneration:async () => ({outcome,credentialGeneration:outcome === 'generation_loaded' ? 2 : undefined}),
+      signOut:async () => assert.fail('newer account signed out'),
+    });
+    assert.deepEqual(cleared,[1]);
+    assert.equal(old.pending(),false);
+    assert.equal(recovered.pending(),true);
+    clearAttempts('returned');
+  }
+});
+
+test('failed cleanup retries the same cutoff without touching another Student', async () => {
   const calls = [];
-  const revoke = revocationHandler('old', {
-    sessionIdentity:async () => ({userId:'new'}),
-    signOut:async () => assert.fail('new account signed out'),
-  },[{clear:async () => calls.push('clear')}],() => calls.push('hide'));
-  await Promise.all([revoke(1),revoke(1)]);
-  assert.deepEqual(calls,['hide','clear']);
-  assert.equal(journal.pending(),false);
-});
-
-test('a late revocation cannot purge or sign out a recovered generation', async () => {
-  const recovered = attemptJournal('returned',2);
-  recovered.save(exerciseVersion,{operation_id:'recent'});
-  const revoke = revocationHandler('returned',{sessionIdentity:async () => ({userId:'returned'}),
-    readPracticeGeneration:async () => ({credentialGeneration:2})},[],() => assert.fail('newer account hidden'),() => 2);
-  await revoke(1);
-  assert.equal(recovered.pending(),true);
-  clearAttempts('returned');
-});
-
-test('legacy status-only signals hide the page and revalidate before pruning', async () => {
-  const events = [];
-  let receive;
-  const channel = {addEventListener(_,fn) { receive = fn; }};
-  const data = {
-    sessionIdentity:async () => ({userId:'returning'}),
-    readPracticeGeneration:async () => ({credentialGeneration:3}),
-    signOut:async () => assert.fail('newer account signed out'),
-  };
-  revocationHandler('returning',data,[{clear:async cutoff => events.push(cutoff)}],
-    () => events.push('hidden'),() => 3,channel);
-  receive({data:{status:'hard_revoked'}});
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(events,['hidden',2]);
-});
-
-test('summary and startup reject stale revocation before blocking the recovered view or peers', async () => {
-  const erased = [];
-  const channel = {addEventListener() {},postMessage() { assert.fail('stale revocation sent'); }};
-  const revoke = revocationHandler('returning',{
-    sessionIdentity:async () => ({userId:'returning'}),
-    readPracticeGeneration:async () => ({credentialGeneration:2}),
-    signOut:async () => assert.fail('newer account signed out'),
-  },[{clear:async generation => erased.push(generation)}],() => assert.fail('summary hidden'),undefined,channel);
-  await revoke(1);
-  assert.deepEqual(erased,[1]);
-});
-
-test('failed cleanup stays retryable and cached peers receive only non-destructive blocks', async () => {
-  const sent = [];
-  const channel = {addEventListener() {},postMessage(data) { sent.push(data); }};
-  let count = 0;
-  const revoke = revocationHandler('old',{sessionIdentity:async () => ({userId:'other'})},
-    [{clear:async () => { if (++count < 3) throw Error('unavailable'); }}],() => {},() => 1,channel);
-  await revoke(1);
-  await revoke(1);
-  assert.equal(count,3);
-  assert.deepEqual(sent[0],{status:'account_denied',revokedThrough:1});
-});
-
-test('a current denial of an older event also revokes the active generation', async () => {
-  const actions = [];
-  let reads = 0;
-  const revoke = revocationHandler('old',{
-    sessionIdentity:async () => ({userId:++reads === 1 ? 'old' : 'different'}),
-    readPracticeGeneration:async () => ({outcome:'account_denied'}),
-  },[{clear:async through => actions.push(through)}],() => actions.push('hide'),() => 2);
-  await revoke(1);
-  assert.deepEqual(actions,['hide',2]);
-});
-
-test('legacy offline notice blocks access without erasing unverified attempts', async () => {
-  const actions = [];
-  let reads = 0;
-  const revoke = revocationHandler('old',{
-    sessionIdentity:async () => ({userId:++reads === 1 ? 'old' : 'different'}),
-    readPracticeGeneration:async () => ({outcome:'retry'}),
-  },[{clear:async through => actions.push(through)}],() => actions.push('hide'),() => 2);
-  await revoke(undefined,true);
-  assert.deepEqual(actions,['hide']);
+  await clearRevokedPractice('old',1,[{clear:async through => {
+    calls.push(through);
+    if (calls.length === 1) throw Error('unavailable');
+  }}],{sessionIdentity:async () => ({userId:'other'})});
+  assert.deepEqual(calls,[1,1]);
 });
 
 test('revocation retries a blocked attempt removal', async () => {
@@ -169,8 +113,7 @@ test('revocation retries a blocked attempt removal', async () => {
   }};
   globalThis.window = {localStorage:storage};
   try {
-    const revoke = revocationHandler('blocked',{sessionIdentity:async () => ({userId:'other'})},[],() => {});
-    await revoke(1);
+    await clearRevokedPractice('blocked',1,[],{sessionIdentity:async () => ({userId:'other'})});
     assert.equal(failed,true);
     assert.equal(storage[key],undefined);
   } finally { delete globalThis.window; }

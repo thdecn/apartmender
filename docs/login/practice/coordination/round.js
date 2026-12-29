@@ -24,7 +24,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
     if (since === null) return;
     elapsed = used();
     since = null;
-    checkpoint?.(prior + elapsed);
+    checkpoint?.(prior + elapsed, pausedAt);
   }
   function expired() {
     if (pauseExpired(pausedAt, wallTime())) {
@@ -45,7 +45,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
   }
   function pause() {
     if (order.length && !['complete','closed'].includes(phase)) pausedAt ??= wallTime();
-    if (!interrupted && pending && since === null && prior + elapsed === 0) checkpoint?.(0);
+    if (!interrupted && pausedAt !== null && since === null) checkpoint?.(prior + elapsed, pausedAt);
     interrupted = true;
     tick();
     if (phase === 'playing') { stop(); showPrompt(); }
