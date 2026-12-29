@@ -991,3 +991,28 @@ test('coordination can cancel the first generation read and immediately start Re
   await expect(sheet).toBeHidden();
   await expect(page.locator('#card-meta')).toContainText('m. 10');
 });
+
+test('coordination denial can be cancelled with a memory-only rating and a stalled slot read', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page,false);
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('2/5 correct');
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => { throw new DOMException('Full','QuotaExceededError'); };
+  });
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/rpc/apply_orange_progress_v1', route => route.fulfill({status:403,json:{code:'42501'}}));
+  await page.route('**/rpc/student_practice_slots_v1', async route => { await held; await route.fallback(); });
+  try {
+    await sheet.getByText('Correct',{exact:true}).click();
+    await expect(page.getByText(/Checking access. Unsaved practice/)).toBeVisible();
+    await expect(sheet).toBeHidden();
+    await expect(page.locator('#home')).toBeHidden();
+    await page.getByRole('button',{name:'Stop checking'}).click();
+    await expect(page.locator('#pending-progress')).toBeVisible();
+    await expect(page.locator('#logout')).toBeVisible();
+  } finally { release(); }
+  await expect(page.locator('#name-display')).toBeEmpty();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+});

@@ -97,6 +97,9 @@ async function initialize() {
   const finishActiveVisit = () => activeCoordination ?? practiceHost?.finish();
   function blockPracticeAccess() {
     accessBlocked = true;
+    clearStudentView();
+  }
+  function clearStudentView() {
     pendingProgress();
     display.textContent = "";
     commentsSection.hidden = true;
@@ -128,24 +131,11 @@ async function initialize() {
     if (leaving) return;
     if (!confirmDeparture()) return;
     leaving = true;
-    pendingProgress();
-    coordination?.abort();
-    closeVisit();
-    warmUp?.dispose();
-    earTraining?.dispose();
-    fingeringCard.clear();
+    clearStudentView();
     logout.setAttribute("aria-disabled", "true");
-    commentsSection.hidden = true;
-    piecesSection.hidden = true;
-    modePicker.hidden = true;
-    summaryLink.hidden = true;
-    display.textContent = "";
-    commentsList.replaceChildren();
-    pieceList.replaceChildren();
     pieceStatus.textContent = "";
     syncStatus.textContent = "";
     retrySync.hidden = true;
-    summarySnapshot(safeLocalStorage(), currentUserId, null);
     await browserData.signOut();
     window.location.assign(new URL("../", practiceDirectory()).href);
   });
@@ -401,7 +391,21 @@ async function initialize() {
     return attempts;
   }
   async function checkDeniedSlot(piece) {
-    const plan = await readPlan();
+    // The score and Student Home must stay hidden until access is known.
+    const screen = document.createElement('main');
+    screen.className = 'screen';
+    const status = document.createElement('p');
+    status.setAttribute('role','status');
+    status.textContent = 'Checking access. Unsaved practice may be lost if you leave this page.';
+    const cancel = document.createElement('button');
+    cancel.className = 'text-btn';
+    cancel.textContent = 'Stop checking';
+    screen.append(status,cancel);
+    document.body.append(screen);
+    const cancelled = new Promise(resolve => {
+      cancel.onclick = () => resolve({outcome:'unauthenticated'});
+    });
+    const plan = await Promise.race([readPlan(),cancelled]).finally(() => screen.remove());
     if (leaving || accessBlocked || pageDeparted) return;
     if (plan.outcome === 'assignments_loaded' &&
         !plan.assignments.some(slot => slot.instructionId === piece.instructionId && slot.position === piece.position)) {
