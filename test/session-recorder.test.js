@@ -385,10 +385,10 @@ test('a paused coordination checkpoint retains its instant during interrupted Re
   const recorder = createSessionRecorder({userId:'student',journal,now:() => time,submit:async () => ({outcome:'retry'})});
   await recorder.open(details);
   const at = time += 3000;
-  await recorder.pause(3000,at);
+  await recorder.pause(3000,{lastActiveAt:at});
   time += 100000;
   await recorder.resume();
-  await recorder.pause(3000,at);
+  await recorder.pause(3000,{lastActiveAt:at});
   time = at + 86400001;
   assert.equal(await recorder.resume(),false);
   const event = Object.values((await journal.read('student')).queue)[0].event;
@@ -401,7 +401,7 @@ test('the 24-hour limit starts at interruption, not the earlier rating checkpoin
   const recorder = createSessionRecorder({userId:'student',journal,now:() => time});
   await recorder.open(details);
   time = 5000;
-  await recorder.pause(3000,3000,5000);
+  await recorder.pause(3000,{lastActiveAt:3000,pausedAt:5000});
   time += 86399000;
   assert.equal(await recorder.resume(),true);
   await recorder.cancelOpen();

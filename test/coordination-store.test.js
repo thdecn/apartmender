@@ -84,7 +84,7 @@ test('a late denial cannot widen cleanup to a recovered Student or a different a
     const cleared = [];
     let reads = 0;
     await clearRevokedPractice('returned',1,[{clear:async through => cleared.push(through)}],{
-      sessionIdentity:async () => ({userId:++reads === 1 || outcome === 'generation_loaded' ? 'returned' : 'different'}),
+      sessionIdentity:async () => ({userId:++reads === 1 || outcome !== 'retry' ? 'returned' : 'different'}),
       readPracticeGeneration:async () => ({outcome,credentialGeneration:outcome === 'generation_loaded' ? 2 : undefined}),
       signOut:async () => assert.fail('newer account signed out'),
     });
@@ -117,4 +117,18 @@ test('revocation retries a blocked attempt removal', async () => {
     assert.equal(failed,true);
     assert.equal(storage[key],undefined);
   } finally { delete globalThis.window; }
+});
+
+test('a stalled recovery lookup cannot navigate away from a newer memory-only rating', async () => {
+  const recovered = attemptJournal('offline',2);
+  recovered.save(exerciseVersion,{operation_id:'recent'});
+  let checks = 0;
+  await clearRevokedPractice('offline',1,[],{
+    sessionIdentity:async () => ({userId:'offline'}),
+    readPracticeGeneration:async () => { checks++; return {outcome:'practice_unavailable'}; },
+    signOut:async () => assert.fail('lost newer attempt'),
+  });
+  assert.equal(checks,2);
+  assert.equal(recovered.memoryOnly(),true);
+  clearAttempts('offline');
 });

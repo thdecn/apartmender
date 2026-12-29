@@ -379,9 +379,8 @@ async function initialize() {
           return;
         }
         if (fresh !== attempts.generation) attempts = attemptJournal(current.userId, fresh);
-        const denied = await coordinationVisit({piece, lifecycle:this, browserData, student:current.userId,
-          controller:coordination, journal:attempts, onAccessLost:onRecorderStatus});
-        if (denied) await checkDeniedSlot(piece);
+        await coordinationVisit({piece, lifecycle:this, browserData, student:current.userId,
+          controller:coordination, journal:attempts, onAccessLost:onRecorderStatus, checkDeniedSlot});
       } finally { coordination = undefined; pendingProgress(); }
     },
     open: async (piece) => {
@@ -463,7 +462,7 @@ async function initialize() {
     },
     canContinue: () => !accessBlocked && !leaving && !pageDeparted,
     cancel: () => { closeVisit(); return recorder.cancelOpen(); },
-    pause: (elapsedMs, at, pausedAt) => recorder.pause(elapsedMs, at, pausedAt),
+    pause: (elapsedMs, checkpoint) => recorder.pause(elapsedMs, checkpoint),
     resume: async () => {
       const resumed = await recorder.resume();
       if (!resumed) closeVisit();

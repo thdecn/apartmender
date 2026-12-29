@@ -1,4 +1,4 @@
-import { clearAttempts } from './coordination/attempts.js';
+import { clearAttempts, hasMemoryAttempts } from './coordination/attempts.js';
 
 export const revokesPractice = status => status === 'hard_revoked' || status === 'missing_identity';
 // A 401 is local to the tab and must not stop another authenticated tab.
@@ -19,8 +19,12 @@ export async function clearRevokedPractice(student, generation, recorders, brows
   }
   const sameStudent = async () => (await browserData.sessionIdentity()).userId === student;
   if (!await sameStudent()) return;
-  const access = await browserData.readPracticeGeneration(student);
-  if (access.outcome === 'generation_loaded' || !await sameStudent()) return;
+  // Keep the blocked tab alive if recovery cannot be checked. Navigating
+  // would destroy any newer rating that only fits in memory.
+  let access = await browserData.readPracticeGeneration(student);
+  if (access.outcome === 'practice_unavailable') access = await browserData.readPracticeGeneration(student);
+  if (!['account_denied','unauthenticated'].includes(access.outcome) || !await sameStudent()) return;
+  if (hasMemoryAttempts(student)) return;
   await browserData.signOut();
   window.location.replace(new URL('../', import.meta.url).href);
 }

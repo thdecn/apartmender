@@ -2,7 +2,7 @@ import { openCoordinationSheet } from './sheet.js';
 import { coordinationStore } from './store.js';
 
 // Keep the host busy until the sheet and its single instruction have closed.
-export async function coordinationVisit({piece, lifecycle, browserData, student, controller, journal, onAccessLost}) {
+export async function coordinationVisit({piece, lifecycle, browserData, student, controller, journal, onAccessLost, checkDeniedSlot}) {
   const {signal} = controller;
   const root = document.querySelector('#coordination');
   const home = document.querySelector('#home');
@@ -23,7 +23,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
     if (activeMs > total || lastActive === undefined) lastActive = Date.now();
     total = activeMs;
     const at = lastActive;
-    checkpoints = checkpoints.then(() => lifecycle.pause(activeMs,at,pausedAt ?? at)).catch(() => {
+    checkpoints = checkpoints.then(() => lifecycle.pause(activeMs,{lastActiveAt:at,pausedAt:pausedAt ?? at})).catch(() => {
       lifecycle.onUnavailable('Timing checkpoint failed. Return Home and check your connection.');
       leave();
     });
@@ -61,12 +61,16 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
     if (!signal.aborted) lifecycle.onUnavailable('Progress unavailable. Reconnect and reopen to retry pending saves.');
   } finally {
     controller.abort();
-    unwatch();
     signal.removeEventListener('abort', leave);
     root.replaceChildren();
     root.hidden = true;
-    home.hidden = false;
-    await finish();
+    const finished = finish();
+    try {
+      if (denied) await checkDeniedSlot(piece);
+    } finally {
+      unwatch();
+      home.hidden = false;
+      await finished;
+    }
   }
-  return denied;
 }

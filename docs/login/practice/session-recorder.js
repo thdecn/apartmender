@@ -160,13 +160,13 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
         throw error;
       }
     },
-    async pause(elapsedMs, checkpointAt = now(), pausedAt = checkpointAt) {
+    async pause(elapsedMs, {lastActiveAt = now(), pausedAt = lastActiveAt} = {}) {
       if (!activeId) return;
       await journal.change(partitionKey, (partition) => {
         const marker = partition.open[activeId];
         if (!marker) return;
         marker.elapsedMs = elapsedMs;
-        marker.lastActiveAt = checkpointAt;
+        marker.lastActiveAt = lastActiveAt;
         marker.pausedAt = pausedAt;
       });
     },

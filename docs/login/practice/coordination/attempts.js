@@ -24,6 +24,10 @@ function forget(key) {
   catch { return false; }
 }
 
+export function hasMemoryAttempts(student) {
+  return [...memory.keys()].some(key => key.startsWith(studentPrefix(student)));
+}
+
 export function clearAttempts(student, through = Infinity) {
   const owner = studentPrefix(student);
   let cleared = true;

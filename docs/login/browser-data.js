@@ -100,10 +100,12 @@ export function createBrowserData({
       const name = operation ? 'apply_orange_progress_v1' : 'student_orange_progress_v1';
       const result = await practiceRpc(student, name, {...operation, expected_student:student, exercise}, signal, 1);
       if (result.outcome) return result;
+      // Hide the sheet before the account-bound slot read distinguishes a
+      // reassignment from loss of access. Never downgrade a denial to retry.
+      if (result.error?.code === '42501') return {outcome:'assignment_unavailable'};
       const identity = await sessionIdentity();
       if (identity.outcome !== 'authenticated') return identity;
       if (identity.userId !== student) return {outcome:'identity_changed'};
-      if (result.error?.code === '42501') return {outcome:'assignment_unavailable'};
       if (operation && result.error?.code === '22023') return {outcome:'rejected'};
       if (result.error) return {outcome:'retry'};
       return {outcome:'progress', data:result.data};

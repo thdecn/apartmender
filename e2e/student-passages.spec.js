@@ -788,6 +788,8 @@ for (const outcome of ['hard_revoked','missing_identity','account_denied','disab
 }
 
 test('a legacy peer revocation saves the live Red timer and releases ownership', async ({page}) => {
+  const peer = await page.context().newPage();
+  await openStudent(peer);
   const red = {...makeSlot(3,'together',null,null),slug:'mozart-k545-1-red'};
   red.assignmentId = red.instructionId;
   slots = [red,null,null];
@@ -801,10 +803,34 @@ test('a legacy peer revocation saves the live Red timer and releases ownership',
     window.peer.postMessage({status:'hard_revoked'});
   },student);
   await expect(page.locator('#practice')).toBeHidden();
-  await expect.poll(() => page.evaluate(async id => {
-    const {createSessionJournal} = await import('/login/practice/session-journal.js');
-    const saved = await createSessionJournal(indexedDB).read(id+':slots-v2');
-    const released = await navigator.locks.request('apartmender-practice:'+id,{ifAvailable:true},lock => !!lock);
-    return [released,Object.keys(saved.open).length,Object.values(saved.queue)[0]?.event.durationSeconds];
-  },student)).toEqual([true,0,5]);
+  await peer.reload();
+  await expect.poll(() => uploads.length).toBe(1);
+  expect(uploads[0]).toMatchObject({instructionId:red.instructionId,durationSeconds:5});
+  await peer.getByRole('button',{name:'Red Segments Coordination'}).click();
+  await expect(peer.locator('#card-meta')).toContainText('m. 10');
+  expect(uploads).toHaveLength(1);
+  await peer.close();
+});
+
+test('coordination keeps Home and score hidden while checking a denied rating', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page);
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('2/5 correct');
+  let resume;
+  const held = new Promise(resolve => { resume = resolve; });
+  await page.route('**/rpc/apply_orange_progress_v1', route => route.fulfill({status:403,json:{code:'42501'}}));
+  await page.route('**/rpc/student_practice_slots_v1', async route => {
+    await held;
+    await route.fulfill({status:403,json:{code:'42501'}});
+  });
+  try {
+    const checking = page.waitForRequest('**/rpc/student_practice_slots_v1');
+    await sheet.getByText('Correct',{exact:true}).click();
+    await checking;
+    await expect(sheet).toBeHidden();
+    await expect(page.locator('#home')).toBeHidden();
+  } finally { resume(); }
+  await expect(page.locator('#home')).toBeVisible();
+  await expect(page.locator('#name-display')).toBeEmpty();
 });

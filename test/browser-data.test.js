@@ -1162,3 +1162,18 @@ test('a late coordination 401 retries once with a replacement session for the sa
   assert.equal(result.data.revision,7);
   assert.deepEqual(headers,['Bearer first','Bearer replacement']);
 });
+
+test('a coordination denial survives an unavailable session lookup', async () => {
+  const user = {id:'student-a'}, client = fakeClient({user});
+  client.auth.getSession = async () => ({data:{session:{user,access_token:'access'}}});
+  client.rpc = () => ({
+    setHeader() {},
+    then(resolve) {
+      client.auth.getSession = async () => { throw Error('offline'); };
+      resolve({status:403,error:{code:'42501'}});
+    },
+  });
+  const adapter = createData(client);
+  await adapter.validateCurrentUser();
+  assert.deepEqual(await adapter.coordinationProgress(user.id,'exercise'),{outcome:'assignment_unavailable'});
+});
