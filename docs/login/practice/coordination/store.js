@@ -5,6 +5,17 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
   const conflicts = new Map();
   async function request(scope, operation) {
     signal.throwIfAborted();
+    if (operation) {
+      const current = await browserData.readPracticeGeneration(scope.student);
+      signal.throwIfAborted();
+      if (practiceAccessLost(current.outcome)) onAccessLost(current.outcome);
+      if (current.outcome !== 'generation_loaded') throw Error('Generation unavailable');
+      if (current.credentialGeneration !== journal.generation) {
+        journal.clear();
+        onAccessLost('unauthenticated');
+        throw Error('Generation changed');
+      }
+    }
     const result = await browserData.coordinationProgress(scope.student, scope.exerciseVersion, operation, signal);
     signal.throwIfAborted();
     if (practiceAccessLost(result.outcome)) onAccessLost(result.outcome);
@@ -50,5 +61,4 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
       for (const key of conflicts.keys()) journal.forget(key);
       conflicts.clear();
     }};
-
 }

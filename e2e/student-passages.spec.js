@@ -1,3 +1,4 @@
+import { teacherRows } from '../docs/login/teacher/teacher-model.js';
 import { memoryStore } from './coordination-store.js';
 import { exerciseVersion } from '../docs/login/practice/coordination/progress.js';
 
@@ -62,7 +63,7 @@ async function openStudent(page) {
     }
     if (name==='student_ingest_practice_session_v2') {
       uploads.push(args.payload);
-      return holdUploads ? route.abort() : route.fulfill({json:{contractVersion:2,outcome:'duplicate',eventId:args.payload.eventId}});
+      return holdUploads ? route.abort() : route.fulfill({json:{contractVersion:2,outcome:'accepted',eventId:args.payload.eventId}});
     }
     return route.fulfill({json:{enabled:false}});
   });
@@ -384,7 +385,7 @@ test('red slot runs three timed cards in order and uploads one scoped visit', as
 
 async function assignCoordination(page) {
   const slot = {...makeSlot(3,'together',null,null),slug:'mozart-k545-1-orange'};
-  slot.assignmentId = slot.instructionId;
+  slot.assignmentId = '77777777-7777-4777-8777-777777777777';
   slots[1] = slot;
   const store = memoryStore(), scope = {student, exerciseVersion};
   const snapshot = await store.load(scope);
@@ -524,6 +525,15 @@ test('coordination finishes one session before leaving the completion screen', a
   await expect(sheet).toContainText('Round complete');
   await expect.poll(() => uploads.length).toBe(1);
   expect(uploads[0].durationSeconds).toBe(2);
+  const event = uploads[0];
+  const instruction = slots.find(slot => slot?.instructionId === event.instructionId);
+  expect(instruction.assignmentId).toBe(event.assignmentId);
+  const handSeconds = {left:0,right:0,together:0};
+  handSeconds[instruction.hands] += event.durationSeconds;
+  const [row] = teacherRows([{studentId:student,completedWeek:{studentTimeZone:'UTC',
+    startsAt:event.clientStartedAt,endsAt:event.clientEndedAt},pieces:[{slug:instruction.slug,
+    baselineStatus:'no_baseline',totalSeconds:event.durationSeconds,handSeconds}]}],[]);
+  expect(row).toMatchObject({together:'<1 min',left:'0 min',right:'0 min',minutes:'<1 min'});
   await sheet.getByText('Home',{exact:true}).click();
   await open();
   await expect(sheet).toContainText('50 BPM');
@@ -652,4 +662,32 @@ test('logout removes the coordination retry notice before navigation', async ({p
     const notice = document.querySelector('#pending-progress');
     return [notice.hidden,notice.textContent];
   })).toEqual([true,'']);
+});
+
+for (const disabled of [true,false]) test('coordination denial rechecks access with disabled='+disabled, async ({page}) => {
+  const {open,sheet} = await assignCoordination(page);
+  await page.route('**/rpc/student_orange_progress_v1', async route => {
+    slots[1] = null;
+    if (disabled) await page.route('**/rpc/student_practice_slots_v1', next => next.fulfill({status:403,json:{code:'42501'}}));
+    await route.fulfill({status:403,json:{code:'42501'}});
+  });
+  await open();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator('[data-practice-piece]')).toHaveCount(disabled ? 0 : 2);
+  if (disabled) await expect(page.locator('#name-display')).toBeEmpty();
+  else await expect(page.locator('#piece-status')).toContainText('assignments changed');
+});
+
+test('coordination releases a failed claim and Ready can retry in the same visit', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page);
+  await open();
+  await page.evaluate(id => new Promise(resolve => {
+    window.lockDone = navigator.locks.request('apartmender-practice:'+id, () =>
+      new Promise(release => { window.unlock = release; resolve(); }));
+  }), student);
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('Practice could not start');
+  await page.evaluate(() => { window.unlock(); return window.lockDone; });
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('2/5 correct');
 });

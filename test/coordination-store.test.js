@@ -24,6 +24,7 @@ test('a stale attempt survives failed refresh and reopening until the conflict i
   let failed = false;
   function open() {
     return coordinationStore({journal,signal:new AbortController().signal,browserData:{
+      async readPracticeGeneration() { return {outcome:'generation_loaded',credentialGeneration:1}; },
       async coordinationProgress(student, exercise, operation) {
         if (operation) return {data:await backend.apply(scope,operation)};
         if (!failed) { failed = true; return {outcome:'retry'}; }
@@ -38,5 +39,20 @@ test('a stale attempt survives failed refresh and reopening until the conflict i
   assert.equal(journal.entries(exerciseVersion)[0].reason,'stale');
   assert.equal(journal.pending(),true);
   reopened.acknowledge();
+  assert.equal(journal.pending(),false);
+});
+
+test('a later generation prevents replay before the progress RPC is issued', async () => {
+  const scope = {student:'reactivated',exerciseVersion};
+  const journal = attemptJournal(scope.student,1);
+  journal.save(exerciseVersion,{operation_id:'previous'});
+  let denied;
+  const store = coordinationStore({journal,signal:new AbortController().signal,onAccessLost:status => { denied = status; },
+    browserData:{
+      async readPracticeGeneration() { return {outcome:'generation_loaded',credentialGeneration:2}; },
+      async coordinationProgress() { assert.fail('obsolete operation sent'); },
+    }});
+  await assert.rejects(store.load(scope), /Generation changed/);
+  assert.equal(denied,'unauthenticated');
   assert.equal(journal.pending(),false);
 });

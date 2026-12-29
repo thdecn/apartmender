@@ -1,4 +1,4 @@
-import { PAUSE_LIMIT_MS } from '../session-recorder.js?coordination=1';
+import { pauseExpired } from '../session-recorder.js?coordination=1';
 import { describeGroup, exerciseVersion, ranges, shuffled } from './progress.js';
 
 export const limitMs = 120_000;
@@ -27,7 +27,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
     checkpoint?.(prior + elapsed);
   }
   function expired() {
-    if (pausedAt !== null && wallTime() - pausedAt >= PAUSE_LIMIT_MS) {
+    if (pauseExpired(pausedAt, wallTime())) {
       phase = 'closed';
       pausedAt = null;
       onExpire?.();

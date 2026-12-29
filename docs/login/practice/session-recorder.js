@@ -1,6 +1,7 @@
 export const scopedPartition = userId => userId + ":slots-v2";
 
-export const PAUSE_LIMIT_MS = 24 * 60 * 60 * 1000;
+const PAUSE_LIMIT_MS = 24 * 60 * 60 * 1000;
+export const pauseExpired = (pausedAt, instant) => pausedAt !== null && instant - pausedAt >= PAUSE_LIMIT_MS;
 const ACKNOWLEDGED = new Set(["accepted", "duplicate"]);
 const PERMANENT = new Set([
   "invalid_event", "unsupported_version", "assignment_not_found", "instruction_not_found",
@@ -169,7 +170,7 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
       const resumed = await journal.change(partitionKey, (partition) => {
         const marker = partition.open[activeId];
         if (!marker) return false;
-        if (marker.pausedAt !== null && resumedAt - marker.pausedAt >= PAUSE_LIMIT_MS) {
+        if (pauseExpired(marker.pausedAt, resumedAt)) {
           finalize(partition, activeId, marker.lastActiveAt, marker.elapsedMs);
           return false;
         }

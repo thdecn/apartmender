@@ -6,16 +6,16 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
   const {signal} = controller;
   const root = document.querySelector('#coordination');
   const home = document.querySelector('#home');
-  let leave, opening, total = 0, finishing;
+  let leave, opening, total = 0, finishing, denied = false;
   const done = new Promise(resolve => { leave = resolve; });
   const unwatch = browserData.watchPracticeIdentity(student, () => onAccessLost('identity_changed'));
   const store = coordinationStore({browserData, journal, signal, onAccessLost,
     onUnavailable: () => {
-      lifecycle.onUnavailable('This assignment is unavailable. Reopen to retry any pending attempt.');
+      denied = true;
       leave();
     }});
   function start() {
-    opening ??= lifecycle.open(piece);
+    opening = lifecycle.open(piece);
     return opening;
   }
   let checkpoints = Promise.resolve();
@@ -66,4 +66,5 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
     home.hidden = false;
     await finish();
   }
+  return denied;
 }

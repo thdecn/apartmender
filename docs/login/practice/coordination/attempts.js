@@ -26,6 +26,11 @@ function forget(key) {
 
 export const revokesPractice = status => status === 'hard_revoked' || status === 'missing_identity';
 
+export function practiceChannel(student) {
+  try { return new BroadcastChannel('apartmender-practice-access:' + student); }
+  catch { return null; }
+}
+
 export function clearAttempts(student) {
   keys(studentPrefix(student)).forEach(forget);
 }
@@ -35,6 +40,8 @@ export function clearAttempts(student) {
 export function attemptJournal(student, generation) {
   const prefix = studentPrefix(student) + generation + ':';
   return {
+    generation,
+    clear() { keys(prefix).forEach(forget); },
     entries(exercise) {
       return keys(prefix + exercise + ':').map(key => {
         const saved = memory.get(key) ?? safeLocalStorage()?.getItem(key);

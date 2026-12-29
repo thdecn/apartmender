@@ -1,4 +1,4 @@
-import { attemptJournal, clearAttempts, revokesPractice } from './coordination/attempts.js';
+import { attemptJournal, clearAttempts, revokesPractice, practiceChannel } from './coordination/attempts.js';
 import { coordinationVisit } from './coordination/visit.js';
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
 import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=1";
@@ -167,21 +167,18 @@ async function initialize() {
     journal = createMemorySessionJournal();
     memoryOnly = true;
   }
-  let accessChannel = null;
-  try {
-    if (window.BroadcastChannel) {
-      accessChannel = new window.BroadcastChannel(`apartmender-practice-access:${current.userId}`);
-    }
-  } catch { /* Cross-tab notices are unavailable in this browser. */ }
+  const accessChannel = practiceChannel(current.userId);
   function onRecorderStatus(status, fromPeer = false) {
-    if (leaving || accessBlocked) return;
+    if (revokesPractice(status)) {
+      clearAttempts(current.userId);
+      pendingProgress();
+    }
     if (!fromPeer && SHARED_ACCESS_BLOCKS.has(status)) {
       try { accessChannel?.postMessage({ status }); } catch { /* Retry remains local. */ }
     }
+    if (leaving || accessBlocked) return;
     if (revokesPractice(status)) {
       blockPracticeAccess();
-      clearAttempts(current.userId);
-      pendingProgress();
       void practiceHost?.stop();
       commentsSection.hidden = true;
       void (async () => {
@@ -353,6 +350,17 @@ async function initialize() {
     initialGeneration: generationRead.credentialGeneration,
     durable: !memoryOnly,
   });
+  async function checkDeniedSlot(piece) {
+    const plan = await readPlan();
+    if (leaving || accessBlocked || pageDeparted) return;
+    if (plan.outcome === 'assignments_loaded' &&
+        !plan.assignments.some(slot => slot.instructionId === piece.instructionId && slot.position === piece.position)) {
+      practiceHost.updatePieces(assignmentHome(plan.assignments));
+      pieceStatus.textContent = 'The assignments changed. Choose a current slot.';
+    } else {
+      onRecorderStatus(practiceAccessLost(plan.outcome) ? plan.outcome : 'unauthenticated');
+    }
+  }
   practiceHost = mountPractice({ pieces: initialPieces, presentation: fingeringCard, lifecycle: {
     onHome: refreshHome,
     onCoordinationHome() {
@@ -363,8 +371,20 @@ async function initialize() {
       if (leaving || accessBlocked || pageDeparted) return;
       coordination = new AbortController();
       try {
-        await coordinationVisit({piece, lifecycle:this, browserData, student:current.userId,
+        const fresh = await browserData.readPracticeGeneration(current.userId);
+        if (coordination.signal.aborted) return;
+        if (practiceAccessLost(fresh.outcome)) return onRecorderStatus(fresh.outcome);
+        if (fresh.outcome !== 'generation_loaded') {
+          pieceStatus.textContent = 'Reconnect to load progress.';
+          return;
+        }
+        if (attempts.generation !== fresh.credentialGeneration) {
+          attempts.clear();
+          attempts = attemptJournal(current.userId, fresh.credentialGeneration);
+        }
+        const denied = await coordinationVisit({piece, lifecycle:this, browserData, student:current.userId,
           controller:coordination, journal:attempts, onAccessLost:onRecorderStatus});
+        if (denied) await checkDeniedSlot(piece);
       } finally { coordination = undefined; pendingProgress(); }
     },
     open: async (piece) => {
@@ -391,6 +411,10 @@ async function initialize() {
       if (accessBlocked) return false;
       if (piece.instructionId && piece.hands !== "together" && !fingeringCard.supports(piece)) {
         pieceStatus.textContent = "The assigned hand is unavailable in this edition.";
+        return false;
+      }
+      if (piece.coordination && authority.credentialGeneration !== attempts.generation) {
+        attempts.clear();
         return false;
       }
       recorder = piece.instructionId ? scopedRecorder : legacyRecorder;
