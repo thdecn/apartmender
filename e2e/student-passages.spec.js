@@ -354,6 +354,10 @@ test('returning Home during password recovery hands the Student back to Login wi
   expect(await page.evaluate(key=>localStorage.getItem(key),marker)).toBe(record);
 });
 
+function redExerciseButton(page) {
+  return page.getByRole('button',{name:'Coordination',exact:true});
+}
+
 function redSlot() {
   const red = {...makeSlot(3,'together',null,null),slug:'mozart-k545-1-red'};
   red.assignmentId = red.instructionId;
@@ -820,7 +824,7 @@ for (const persistent of [false,true]) test('coordination peer denial hides Red 
   slots = [redSlot(),null,null];
   await page.clock.install();
   await page.reload();
-  await page.getByRole('button',{name:'Coordination',exact:true}).click();
+  await redExerciseButton(page).click();
   await expect(page.locator('#card-meta')).toContainText('m. 10');
   await page.clock.fastForward(5000);
   await page.evaluate(persistent => {
@@ -853,7 +857,7 @@ test('a legacy peer revocation saves the live Red timer and releases ownership',
   slots = [red,null,null];
   await page.clock.install();
   await page.reload();
-  await page.getByRole('button',{name:'Coordination',exact:true}).click();
+  await redExerciseButton(page).click();
   await expect(page.locator('#card-meta')).toContainText('m. 10');
   await page.clock.fastForward(5000);
   await peerDenial(page);
@@ -861,7 +865,7 @@ test('a legacy peer revocation saves the live Red timer and releases ownership',
   await peer.reload();
   await expect.poll(() => uploads.length).toBe(1);
   expect(uploads[0]).toMatchObject({instructionId:red.instructionId,durationSeconds:5});
-  await peer.getByRole('button',{name:'Coordination',exact:true}).click();
+  await redExerciseButton(peer).click();
   await expect(peer.locator('#card-meta')).toContainText('m. 10');
   expect(uploads).toHaveLength(1);
   await peer.close();
@@ -1010,7 +1014,7 @@ test('coordination can cancel the first generation read and immediately start Re
   const red = redSlot();
   slots[0] = red;
   await page.reload();
-  await expect(page.getByRole('button',{name:'Coordination',exact:true})).toBeVisible();
+  await expect(redExerciseButton(page)).toBeVisible();
   const {held,release} = delayedResponse(page);
   await page.route('**/rpc/student_practice_generation_v1',async route => {
     await held;
@@ -1023,7 +1027,7 @@ test('coordination can cancel the first generation read and immediately start Re
     await sheet.getByText('Home',{exact:true}).click();
     expect(await page.evaluate(()=>window.cancelledReads)).toContain('student_practice_generation_v1');
     await page.evaluate(()=>{window.testToken='replacement';});
-    await page.getByRole('button',{name:'Coordination',exact:true}).click();
+    await redExerciseButton(page).click();
     await expect(page.locator('#card-meta')).toContainText('m. 10');
   } finally { release(); }
   await expect(sheet).toBeHidden();
@@ -1236,7 +1240,7 @@ for (const fault of ['missing','wrong edition','wrong slug']) {
     });
     await assignCoordination(page,false);
     await expect(page.locator('[data-practice-piece]')).toHaveText(['Coordination',/Slot 3/]);
-    await page.getByRole('button',{name:'Coordination',exact:true}).click();
+    await redExerciseButton(page).click();
     await expect(page.locator('#card-meta')).toContainText('m. 10');
   });
 }
