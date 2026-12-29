@@ -1,3 +1,4 @@
+import { coordinationDeck } from './coordination/progress.js';
 import { redSegments } from "../../red-segments.js";
 import { cardsForPassage, imagePassageEdition } from '../../passage-catalog.js';
 
@@ -58,9 +59,9 @@ export function buildAssignmentHome(assignments, catalog) {
     const piece = bySlug.get(assignment.slug);
     if (piece?.assetsAvailable !== false && piece?.version && Array.isArray(piece.cards) && piece.cards.length > 0) {
       try {
-        if (piece.id === 'mozart-k545-1-orange') {
+        if (piece.id === coordinationDeck.slug) {
           const {position, instructionId, hands, firstBar, lastBar} = assignment;
-          if (position !== 2 || !instructionId || hands !== 'together' || firstBar !== null || lastBar !== null) {
+          if (position !== coordinationDeck.position || !instructionId || hands !== 'together' || firstBar !== null || lastBar !== null) {
             unavailable++;
             continue;
           }

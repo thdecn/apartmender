@@ -102,7 +102,15 @@ export function createBrowserData({
       if (result.outcome) return result;
       const identity = await sessionIdentity();
       if (identity.outcome !== 'authenticated') return identity;
-      return identity.userId === student ? result : {outcome:'identity_changed'};
+      if (identity.userId !== student) return {outcome:'identity_changed'};
+      if (result.status === 401) {
+        validatedUserId = null;
+        try { storage.removeItem(storageKey); } catch { /* Storage may be blocked. */ }
+        return {outcome:'unauthenticated'};
+      }
+      if (result.error?.code === '42501') return {outcome:'assignment_unavailable'};
+      if (result.error) return {outcome:'retry'};
+      return {outcome:'progress', data:result.data};
     },
     refresh,
     signIn,

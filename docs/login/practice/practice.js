@@ -1,3 +1,4 @@
+import { attemptJournal, clearAttempts } from './coordination/attempts.js';
 import { coordinationVisit } from './coordination/visit.js';
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
 import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=1";
@@ -72,6 +73,10 @@ async function initialize() {
   }
   function blockPracticeAccess() {
     accessBlocked = true;
+    display.textContent = "";
+    commentsSection.hidden = true;
+    commentsList.replaceChildren();
+    pieceList.replaceChildren();
     coordination?.abort();
     closeVisit();
     activityMessage.textContent = "";
@@ -173,6 +178,7 @@ async function initialize() {
     }
     if (status === "hard_revoked" || status === "missing_identity") {
       blockPracticeAccess();
+      clearAttempts(current.userId);
       void practiceHost?.stop();
       commentsSection.hidden = true;
       void (async () => {
@@ -200,10 +206,6 @@ async function initialize() {
     if (practiceAccessLost(status)) {
       blockPracticeAccess();
       void practiceHost?.finish();
-      if (status === "identity_changed") {
-        display.textContent = "";
-        commentsSection.hidden = true;
-      }
       uploadMessage.textContent = "Sign in again to sync Practice.";
       retrySync.hidden = true;
       return;
@@ -311,6 +313,11 @@ async function initialize() {
     }
     return home.pieces;
   }
+  const attempts = attemptJournal(current.userId, generationRead.credentialGeneration);
+  function pendingProgress() {
+    document.querySelector('#pending-progress').hidden = !attempts.pending();
+  }
+  pendingProgress();
   const initialPieces = assignmentHome(assignmentRead.assignments);
   let homeRead = 0;
   async function refreshHome() {
@@ -343,8 +350,8 @@ async function initialize() {
       coordination = new AbortController();
       try {
         await coordinationVisit({piece, lifecycle:this, browserData, student:current.userId,
-          controller:coordination, onAccessLost:onRecorderStatus});
-      } finally { coordination = undefined; }
+          controller:coordination, journal:attempts, onAccessLost:onRecorderStatus});
+      } finally { coordination = undefined; pendingProgress(); }
     },
     open: async (piece) => {
       if (accessBlocked) return false;

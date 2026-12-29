@@ -453,7 +453,10 @@ test('a different account cannot see an in-flight coordination response', async 
   const {open,sheet} = await assignCoordination(page);
   await open();
   await expect(sheet).toContainText('50 BPM');
-  await page.evaluate(() => sessionStorage.setItem('test-actor',crypto.randomUUID()));
+  await page.route('**/rpc/apply_orange_progress_v1', async route => {
+    await page.evaluate(() => sessionStorage.setItem('test-actor',crypto.randomUUID()));
+    await route.fallback();
+  });
   await sheet.getByText('Ready',{exact:true}).click();
   await expect(sheet).toBeHidden();
   await expect(sheet).toBeEmpty();
@@ -476,4 +479,54 @@ test('a stale device cannot apply a rating to a newer prompt', async ({page}) =>
   await open();
   await sheet.getByText('Ready',{exact:true}).click();
   await expect(sheet).toContainText('4/5 correct');
+});
+
+test('coordination clears private Home content on a definitive expired session', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page);
+  await open();
+  await expect(sheet).toContainText('50 BPM');
+  await page.route('**/rpc/apply_orange_progress_v1', route => route.fulfill({status:401,json:{}}));
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toBeHidden();
+  for (const id of ['name-display','comments-list','piece-list']) await expect(page.locator('#'+id)).toBeEmpty();
+});
+
+test('coordination finishes one session before leaving the completion screen', async ({page}) => {
+  const {open,store,scope,sheet} = await assignCoordination(page);
+  const snapshot = await store.load(scope);
+  Object.assign(snapshot.groups[18], {start:18,streak:4});
+  store.seed(scope,snapshot);
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('4/5 correct');
+  await page.clock.fastForward(2500);
+  await sheet.getByText('Correct',{exact:true}).click();
+  await sheet.getByText('Retry save',{exact:true}).click();
+  await expect(sheet).toContainText('Round complete');
+  await expect.poll(() => uploads.length).toBe(1);
+  expect(uploads[0].durationSeconds).toBe(2);
+  await sheet.getByText('Home',{exact:true}).click();
+  await open();
+  await expect(sheet).toContainText('50 BPM');
+  expect(uploads).toHaveLength(1);
+});
+
+test('coordination retries online in memory when the attempt journal is full', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page);
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key.startsWith('apartmender:attempt:')) throw new DOMException('Full','QuotaExceededError');
+      set.call(this,key,value);
+    };
+  });
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await sheet.getByText('Correct',{exact:true}).click();
+  await expect(sheet).toContainText('Save unconfirmed');
+  await sheet.getByText('Home',{exact:true}).click();
+  await expect(page.locator('#pending-progress')).toBeVisible();
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('3/5 correct');
 });

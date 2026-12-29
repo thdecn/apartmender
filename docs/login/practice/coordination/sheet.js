@@ -23,7 +23,7 @@ async function loadCards(signal) {
 
 // Mounted by an authenticated host, never by a public route. The host supplies
 // an account abort signal and a scoped action store.
-export async function openCoordinationSheet(root, {onHome, signal, start, resume, recoveredConflict, clickFactory = createClick, ...options}) {
+export async function openCoordinationSheet(root, {onHome, signal, start, resume, onComplete, clickFactory = createClick, ...options}) {
   const life = new AbortController();
   const notice = document.createElement('p');
   let timer, observer, displayed, clickWanted = false, audioGeneration = 0;
@@ -104,6 +104,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   });
   button('Finish group without rating', () => round.skipFinal());
   button('Retry save', () => round.retry());
+  button('Dismiss notice', () => options.store.acknowledge());
   button('Home', () => { const {totalMs} = round.snapshot(); dispose(); onHome({activeMs:totalMs}); });
   function render() {
     const state = round.snapshot(), playing = state.phase === 'playing', final = state.phase === 'final';
@@ -143,6 +144,11 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
     } else if (state.phase === 'opening') prompt.textContent = 'Opening group…';
     else prompt.textContent = state.allGraduated ? 'All groups graduated' : 'Round complete';
     clock.textContent = inGroup ? Math.ceil((limitMs-state.elapsed)/1000) + ' s · ' + state.bpm + ' BPM' + (final ? ' · Final rating' : '') : '';
+    if (state.phase === 'complete') onComplete?.();
+    if (options.store.hasConflict?.()) {
+      notice.textContent = 'An attempt conflicted with newer progress and was not counted.';
+      available.add('Dismiss notice');
+    }
     if (state.retry) available.add('Retry save');
     for (const [label,control] of buttons) {
       control.hidden = !available.has(label);
@@ -154,7 +160,6 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   const portrait = window.matchMedia('(orientation: portrait)');
   const inPortrait = () => start && portrait.matches;
   portrait.addEventListener('change', () => { if (inPortrait()) interrupt(); }, {signal:life.signal});
-  if (recoveredConflict?.()) notice.textContent = 'An earlier attempt conflicted with newer progress and was not counted.';
   document.addEventListener('visibilitychange', () => { if (document.hidden) interrupt(); }, {signal:life.signal});
   window.addEventListener('pagehide', interrupt, {signal:life.signal});
   render();

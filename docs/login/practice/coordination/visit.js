@@ -1,21 +1,19 @@
 import { openCoordinationSheet } from './sheet.js';
 import { coordinationStore } from './store.js';
-import { safeLocalStorage } from '../weekly-summary-cache.js';
 
 // Keep the host busy until the sheet and its single instruction have closed.
-export async function coordinationVisit({piece, lifecycle, browserData, student, controller, onAccessLost}) {
+export async function coordinationVisit({piece, lifecycle, browserData, student, controller, journal, onAccessLost}) {
   const {signal} = controller;
   const root = document.querySelector('#coordination');
   const home = document.querySelector('#home');
-  let leave, opening, total = 0, conflict = false;
+  let leave, opening, total = 0, finishing;
   const done = new Promise(resolve => { leave = resolve; });
   const unwatch = browserData.watchPracticeIdentity(student, () => onAccessLost('identity_changed'));
-  const store = coordinationStore({browserData, storage:safeLocalStorage(), signal, onAccessLost,
+  const store = coordinationStore({browserData, journal, signal, onAccessLost,
     onUnavailable: () => {
       lifecycle.onUnavailable('This assignment is unavailable. Reopen to retry any pending attempt.');
       leave();
-    },
-    onConflict: () => { conflict = true; }});
+    }});
   function start() {
     opening ??= lifecycle.open(piece);
     return opening;
@@ -27,6 +25,17 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
       lifecycle.onUnavailable('Timing checkpoint failed. Return Home and check your connection.');
       leave();
     });
+  }
+  async function finalize() {
+    await checkpoints;
+    if (await opening) await lifecycle.finish(total);
+  }
+  function finish() {
+    finishing ??= finalize().catch(() => {
+      lifecycle.onUnavailable('Timing could not be saved. Reopen Practice to recover the last checkpoint.');
+      leave();
+    });
+    return finishing;
   }
   async function resume() {
     await checkpoints;
@@ -43,7 +52,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
     back.onclick = leave;
     root.append(back);
     const mounted = openCoordinationSheet(root, {student, store, signal, start, checkpoint, resume,
-      onHome:leave, recoveredConflict:() => conflict});
+      onHome:leave, onComplete:finish});
     await Promise.race([mounted, done]);
     await done;
   } catch {
@@ -55,7 +64,6 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
     root.replaceChildren();
     root.hidden = true;
     home.hidden = false;
-    await checkpoints;
-    if (await opening) await lifecycle.finish(total);
+    await finish();
   }
 }
