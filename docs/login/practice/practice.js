@@ -390,7 +390,7 @@ async function initialize() {
     if (fresh !== attempts.generation) attempts = attemptJournal(current.userId, fresh);
     return attempts;
   }
-  async function checkDeniedSlot(piece) {
+  function accessScreen(onCancel) {
     // The score and Student Home must stay hidden until access is known.
     const screen = document.createElement('main');
     screen.className = 'screen';
@@ -402,10 +402,15 @@ async function initialize() {
     cancel.textContent = 'Stop checking';
     screen.append(status,cancel);
     document.body.append(screen);
+    cancel.onclick = onCancel;
+    return () => screen.remove();
+  }
+  async function checkDeniedSlot(piece) {
+    let dismiss;
     const cancelled = new Promise(resolve => {
-      cancel.onclick = () => resolve({outcome:'unauthenticated'});
+      dismiss = accessScreen(() => resolve({outcome:'unauthenticated'}));
     });
-    const plan = await Promise.race([readPlan(),cancelled]).finally(() => screen.remove());
+    const plan = await Promise.race([readPlan(),cancelled]).finally(dismiss);
     if (leaving || accessBlocked || pageDeparted) return;
     if (plan.outcome === 'assignments_loaded' &&
         !plan.assignments.some(slot => slot.instructionId === piece.instructionId && slot.position === piece.position)) {
@@ -418,6 +423,8 @@ async function initialize() {
   practiceHost = mountPractice({ pieces: initialPieces, presentation: fingeringCard, lifecycle: {
     onHome: refreshHome,
     timeNotice: () => uploadMessage.textContent,
+    loadingNotice: () => hasVolatileWork() ? 'Unsaved practice. Keep this tab open.' : uploadMessage.textContent,
+    accessScreen,
     onCoordinationHome() {
       if (!pieceStatus.textContent) void refreshHome();
     },

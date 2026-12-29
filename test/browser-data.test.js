@@ -1194,3 +1194,19 @@ for (const error of [{status:401},{status:403},{code:'session_not_found'},{statu
     assert.deepEqual(await adapter.coordinationProgress(user.id,'exercise'),{outcome:'unauthenticated'});
   });
 }
+
+test('cancelling a coordination 401 still invalidates the rejected credential after lookup', async () => {
+  const user = {id:'student-a'}, client = fakeClient({user});
+  const controller = new AbortController();
+  client.auth.getSession = async () => ({data:{session:{user,access_token:'denied'}}});
+  client.rpc = () => ({
+    setHeader() {},abortSignal() {},
+    then(resolve) { resolve({status:401,error:{}}); },
+  });
+  const adapter = createData(client);
+  await adapter.validateCurrentUser();
+  const response = await adapter.coordinationProgress(user.id,'exercise',null,controller.signal,() => controller.abort());
+  assert.equal(response.outcome,'unauthenticated');
+  assert.equal(controller.signal.aborted,true);
+  assert.equal((await adapter.readPracticeGeneration(user.id)).outcome,'unauthenticated');
+});

@@ -48,7 +48,7 @@ export async function verifiedGeneration(browserData, student, signal, onAccessL
   return result.outcome === 'generation_loaded' ? result.credentialGeneration : null;
 }
 
-export function coordinationStore({browserData, journal, signal, onAccessLost, onUnavailable}) {
+export function coordinationStore({browserData, journal, signal, onAccessLost, onUnavailable, maskForAuth}) {
   const conflicts = new Map();
   async function request(scope, operation) {
     signal.throwIfAborted();
@@ -60,8 +60,15 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
         throw Error('Generation changed');
       }
     }
-    const result = await browserData.coordinationProgress(scope.student, scope.exerciseVersion, operation, signal);
+    let restore;
+    const result = await browserData.coordinationProgress(scope.student, scope.exerciseVersion, operation, signal,
+      () => { restore = maskForAuth?.(); });
     checkAccess(result, signal, onAccessLost);
+    if (restore) {
+      if (result.outcome === 'progress') restore();
+      else if (!signal.aborted) onAccessLost('unauthenticated');
+      signal.throwIfAborted();
+    }
     if (result.outcome === 'assignment_unavailable') onUnavailable();
     if (result.outcome === 'rejected') return result;
     const {data} = result;

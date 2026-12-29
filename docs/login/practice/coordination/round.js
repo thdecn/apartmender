@@ -57,6 +57,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
     interrupted = true;
     tick();
     if (phase === 'playing') { stop(); showPrompt(); }
+    if (phase === 'final') phase = 'paused';
   }
   signal.addEventListener('abort', () => { stop(); phase = 'closed'; }, {once: true});
 
@@ -139,7 +140,8 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
       if (!expired() && phase === 'paused' && !pending) {
         pausedAt = null;
         interrupted = false;
-        showPrompt();
+        if (elapsed === limitMs) phase = 'final';
+        else showPrompt();
       }
     },
     rate(action) {

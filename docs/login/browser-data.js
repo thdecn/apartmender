@@ -96,9 +96,9 @@ export function createBrowserData({
       });
       return () => data.subscription.unsubscribe();
     },
-    async coordinationProgress(student, exercise, operation, signal) {
+    async coordinationProgress(student, exercise, operation, signal, onRevalidate) {
       const name = operation ? 'apply_orange_progress_v1' : 'student_orange_progress_v1';
-      const result = await practiceRpc(student, name, {...operation, expected_student:student, exercise}, signal, 1);
+      const result = await practiceRpc(student, name, {...operation, expected_student:student, exercise}, signal, 1, onRevalidate);
       if (result.outcome) return result;
       // Hide the sheet before the account-bound slot read distinguishes a
       // reassignment from loss of access. Never downgrade a denial to retry.
@@ -636,7 +636,7 @@ export function createBrowserData({
     }
   }
 
-  async function practiceRpc(expectedUserId, name, args, signal, replacementRetries) {
+  async function practiceRpc(expectedUserId, name, args, signal, replacementRetries, onRevalidate) {
     if (!validatedUserId) return { outcome: "unauthenticated" };
     if (pendingRecoveryProgress(validatedUserId))
       return { outcome: expectedUserId === undefined ? "account_denied" : "password_completion_required" };
@@ -661,17 +661,17 @@ export function createBrowserData({
       if (replacementRetries === undefined || result.status !== 401) return result;
       // A 401 closes the private view even if Auth cannot confirm a
       // replacement. Never delete a possible replacement during an outage.
+      if (!signal?.aborted) onRevalidate?.();
       let latest;
       try { latest = await client.auth.getSession(); }
       catch (error) { latest = {error}; }
-      if (signal?.aborted) return {outcome:'retry'};
       if (latest.error && isUnavailable(latest.error) && latest.error.code !== 'session_not_found') {
         return {outcome:'unauthenticated'};
       }
       const session = latest.data?.session;
       if (session && session.user?.id !== expectedUserId) return {outcome:'identity_changed'};
       if (session && session.access_token !== accessToken) {
-        return !latest.error && replacementRetries
+        return !signal?.aborted && !latest.error && replacementRetries
           ? practiceRpc(expectedUserId, name, args, signal, 0) : {outcome:'unauthenticated'};
       }
       validatedUserId = null;

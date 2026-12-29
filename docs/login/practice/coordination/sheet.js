@@ -69,6 +69,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   function button(label, action) {
     const control = document.createElement('button'); control.type = 'button'; control.textContent = label;
     control.onclick = async () => {
+      if (label !== 'Home' && !eligible()) { interrupt(); return; }
       notice.textContent = '';
       try {
         const result = action(); if (life.signal.aborted) return; render(); await result;
@@ -169,6 +170,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
       available.add('Dismiss notice');
     }
     if (state.retry) available.add('Retry save');
+    if (inPortrait()) prompt.textContent = 'Rotate to landscape to continue.';
     for (const [label,control] of buttons) {
       control.hidden = !available.has(label);
       const rating = Object.values(ratingLabels).includes(label);

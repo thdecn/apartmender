@@ -41,7 +41,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
   signal.addEventListener('abort', leave, {once:true});
   home.hidden = true;
   root.hidden = false;
-  root.textContent = 'Loading practice…';
+  root.textContent = 'Loading practice… ' + lifecycle.loadingNotice();
   try {
     const back = document.createElement('button');
     back.textContent = 'Home';
@@ -50,6 +50,16 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
     const journal = await Promise.race([openJournal(signal), done]);
     if (!journal || signal.aborted) return;
     const store = coordinationStore({browserData, journal, signal, onAccessLost,
+      maskForAuth() {
+        root.hidden = true;
+        const dismiss = lifecycle.accessScreen(() => onAccessLost('unauthenticated'));
+        signal.addEventListener('abort', dismiss, {once:true});
+        return () => {
+          signal.removeEventListener('abort', dismiss);
+          dismiss();
+          root.hidden = false;
+        };
+      },
       onUnavailable: () => {
         denied = true;
         leave();
