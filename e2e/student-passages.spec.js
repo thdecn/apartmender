@@ -859,8 +859,12 @@ test('coordination requires acknowledgement before recovery discards a memory-on
   await expect(page).toHaveURL(site.origin+'/login/');
 });
 
-test('coordination reports a memory-only time upload failure on completion and clears it after retry', async ({page}) => {
+async function useMemoryTiming(page) {
   await page.addInitScript(() => Object.defineProperty(navigator,'locks',{value:undefined}));
+}
+
+test('coordination reports a memory-only time upload failure on completion and clears it after retry', async ({page}) => {
+  await useMemoryTiming(page);
   holdUploads = true;
   const {sheet} = await finishCoordinationRound(page);
   await expect(sheet.getByRole('alert')).toContainText('Practice time is unsaved');
@@ -893,7 +897,7 @@ test('coordination retains an unsent rating when Weekly Summary navigation is ca
 });
 
 for (const expired of [false,true]) test('coordination protects pending timing on Home with expired='+expired, async ({page}) => {
-  await page.addInitScript(() => Object.defineProperty(navigator,'locks',{value:undefined}));
+  await useMemoryTiming(page);
   const {open,sheet} = await assignCoordination(page,false);
   let release;
   const held = new Promise(resolve => { release = resolve; });
@@ -921,7 +925,7 @@ for (const expired of [false,true]) test('coordination protects pending timing o
 });
 
 test('coordination waits for memory-only timing before recovery when ratings are durable', async ({page}) => {
-  await page.addInitScript(() => Object.defineProperty(navigator,'locks',{value:undefined}));
+  await useMemoryTiming(page);
   const {open,sheet} = await assignCoordination(page,false);
   await open();
   await sheet.getByText('Ready',{exact:true}).click();
@@ -956,4 +960,34 @@ test('coordination Home cancels a stalled Ready check without opening a late rec
   await sheet.getByText('Ready',{exact:true}).click();
   await expect(sheet).toContainText('2/5 correct');
   expect(uploads).toHaveLength(0);
+});
+
+test('coordination shows a rejected timing event on the completed sheet', async ({page}) => {
+  await page.route('**/rpc/student_ingest_practice_session_v2', route =>
+    route.fulfill({json:{contractVersion:2,outcome:'invalid_event'}}));
+  const {sheet} = await finishCoordinationRound(page);
+  await expect(sheet.getByRole('alert')).toContainText('Practice Session was rejected');
+  await sheet.getByText('Home',{exact:true}).click();
+  await expect(page.locator('#sync-status')).toContainText('Practice Session was rejected');
+});
+
+test('coordination can cancel the first generation read and immediately start Red', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page,false);
+  const red = {...makeSlot(3,'together',null,null),slug:'mozart-k545-1-red'};
+  red.assignmentId = red.instructionId;
+  slots[0] = red;
+  await page.reload();
+  await expect(page.getByRole('button',{name:'Red Segments Coordination'})).toBeVisible();
+  await page.evaluate(() => {
+    window.generationCheck = new Promise(resolve => { window.completeCheck = resolve; });
+  });
+  await open();
+  await expect(sheet).toContainText('Loading practice');
+  await sheet.getByText('Home',{exact:true}).click();
+  await page.evaluate(() => { delete window.generationCheck; });
+  await page.getByRole('button',{name:'Red Segments Coordination'}).click();
+  await expect(page.locator('#card-meta')).toContainText('m. 10');
+  await page.evaluate(() => window.completeCheck({outcome:'generation_loaded',credentialGeneration:1}));
+  await expect(sheet).toBeHidden();
+  await expect(page.locator('#card-meta')).toContainText('m. 10');
 });

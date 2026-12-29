@@ -120,9 +120,8 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   function render() {
     const state = round.snapshot(), playing = state.phase === 'playing', final = state.phase === 'final';
     const inGroup = playing || final || state.phase === 'paused';
-    const warning = options.timeUnsaved?.()
-      ? 'Practice time is unsaved. Return Home to retry before closing this tab.'
-      : options.store.memoryOnly?.() ? 'Progress is only in this tab. Keep it open until saving finishes.' : '';
+    const warning = [options.timeNotice?.(), options.store.memoryOnly?.()
+      ? 'Progress is only in this tab. Keep it open until saving finishes.' : ''].filter(Boolean).join(' ');
     if (storageWarning.textContent !== warning) storageWarning.textContent = warning;
     storageWarning.hidden = !warning;
     const saving = starting || state.saving || state.retry;

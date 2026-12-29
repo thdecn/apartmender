@@ -391,6 +391,15 @@ async function initialize() {
     initialGeneration: generationRead.credentialGeneration,
     durable: !memoryOnly,
   });
+  async function openJournal(signal) {
+    const fresh = await verifiedGeneration(browserData, current.userId, signal, onRecorderStatus);
+    if (fresh === null) {
+      if (!accessBlocked) pieceStatus.textContent = 'Reconnect to load progress.';
+      return null;
+    }
+    if (fresh !== attempts.generation) attempts = attemptJournal(current.userId, fresh);
+    return attempts;
+  }
   async function checkDeniedSlot(piece) {
     const plan = await readPlan();
     if (leaving || accessBlocked || pageDeparted) return;
@@ -404,7 +413,7 @@ async function initialize() {
   }
   practiceHost = mountPractice({ pieces: initialPieces, presentation: fingeringCard, lifecycle: {
     onHome: refreshHome,
-    timeUnsaved,
+    timeNotice: () => uploadMessage.textContent,
     onCoordinationHome() {
       if (!pieceStatus.textContent) void refreshHome();
     },
@@ -413,14 +422,8 @@ async function initialize() {
       if (leaving || accessBlocked || pageDeparted) return;
       coordination = new AbortController();
       try {
-        const fresh = await verifiedGeneration(browserData, current.userId, coordination.signal, onRecorderStatus);
-        if (fresh === null) {
-          if (!accessBlocked) pieceStatus.textContent = 'Reconnect to load progress.';
-          return;
-        }
-        if (fresh !== attempts.generation) attempts = attemptJournal(current.userId, fresh);
         activeCoordination = coordinationVisit({piece, lifecycle:this, browserData, student:current.userId,
-          controller:coordination, journal:attempts, onAccessLost:onRecorderStatus, checkDeniedSlot});
+          controller:coordination, openJournal, onAccessLost:onRecorderStatus, checkDeniedSlot});
         await activeCoordination;
       } finally {
         activeCoordination = undefined;

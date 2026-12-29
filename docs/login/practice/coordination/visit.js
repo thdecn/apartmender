@@ -2,18 +2,13 @@ import { openCoordinationSheet } from './sheet.js';
 import { coordinationStore } from './store.js';
 
 // Keep the host busy until the sheet and its single instruction have closed.
-export async function coordinationVisit({piece, lifecycle, browserData, student, controller, journal, onAccessLost, checkDeniedSlot}) {
+export async function coordinationVisit({piece, lifecycle, browserData, student, controller, openJournal, onAccessLost, checkDeniedSlot}) {
   const {signal} = controller;
   const root = document.querySelector('#coordination');
   const home = document.querySelector('#home');
   let leave, opening, total = 0, lastActive, finishing, denied = false;
   const done = new Promise(resolve => { leave = resolve; });
   const unwatch = browserData.watchPracticeIdentity(student, () => onAccessLost('identity_changed'));
-  const store = coordinationStore({browserData, journal, signal, onAccessLost,
-    onUnavailable: () => {
-      denied = true;
-      leave();
-    }});
   function start() {
     opening = lifecycle.open(piece, signal);
     return opening;
@@ -52,8 +47,15 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
     back.textContent = 'Home';
     back.onclick = leave;
     root.append(back);
+    const journal = await Promise.race([openJournal(signal), done]);
+    if (!journal || signal.aborted) return;
+    const store = coordinationStore({browserData, journal, signal, onAccessLost,
+      onUnavailable: () => {
+        denied = true;
+        leave();
+      }});
     const mounted = openCoordinationSheet(root, {student, store, signal, start, checkpoint, resume,
-      onHome:leave, onComplete:finish, timeUnsaved:lifecycle.timeUnsaved});
+      onHome:leave, onComplete:finish, timeNotice:lifecycle.timeNotice});
     await Promise.race([mounted, done]);
     await done;
   } catch {
