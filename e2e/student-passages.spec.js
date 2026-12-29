@@ -383,7 +383,7 @@ test('red slot runs three timed cards in order and uploads one scoped visit', as
   expect(uploads).toHaveLength(1);
 });
 
-async function assignCoordination(page) {
+async function assignCoordination(page, loseResponse = true) {
   const slot = {...makeSlot(3,'together',null,null),slug:'mozart-k545-1-orange'};
   slot.assignmentId = '77777777-7777-4777-8777-777777777777';
   slots[1] = slot;
@@ -394,7 +394,7 @@ async function assignCoordination(page) {
   }
   Object.assign(snapshot.groups[18], {start:20,streak:2});
   store.seed(scope, snapshot);
-  return coordinationDevice(page,store,scope,true);
+  return coordinationDevice(page,store,scope,loseResponse);
 }
 
 async function coordinationDevice(page, store, scope, loseResponse = false) {
@@ -852,4 +852,47 @@ test('coordination requires acknowledgement before recovery discards a memory-on
   await page.route(site.origin+'/login/',route=>route.fulfill({contentType:'text/html',body:'<main>Login</main>'}));
   await page.getByRole('link',{name:'Discard unsaved progress and continue'}).click();
   await expect(page).toHaveURL(site.origin+'/login/');
+});
+
+test('coordination reports a memory-only time upload failure on completion and clears it after retry', async ({page}) => {
+  await page.addInitScript(() => Object.defineProperty(navigator,'locks',{value:undefined}));
+  const {open,store,scope,sheet} = await assignCoordination(page);
+  const snapshot = await store.load(scope);
+  Object.assign(snapshot.groups[18], {start:18,streak:4});
+  store.seed(scope,snapshot);
+  holdUploads = true;
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('4/5 correct');
+  await page.clock.fastForward(2500);
+  await sheet.getByText('Correct',{exact:true}).click();
+  await sheet.getByText('Retry save',{exact:true}).click();
+  await expect(sheet).toContainText('Round complete');
+  await expect(sheet.getByRole('alert')).toContainText('Practice time is unsaved');
+  holdUploads = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(() => uploads.length).toBe(2);
+  expect(uploads[1]).toEqual(uploads[0]);
+  await expect(sheet.getByRole('alert')).toBeHidden();
+});
+
+test('coordination retains an unsent rating when Weekly Summary navigation is cancelled', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page,false);
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('2/5 correct');
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => { throw new DOMException('Full','QuotaExceededError'); };
+  });
+  await page.route('**/rpc/apply_orange_progress_v1',route => route.abort(),{times:1});
+  await sheet.getByText('Correct',{exact:true}).click();
+  await expect(sheet).toContainText('Save unconfirmed');
+  await sheet.getByText('Home',{exact:true}).click();
+  let asked = false;
+  page.once('dialog',async dialog => { asked = dialog.type() === 'confirm'; await dialog.dismiss(); });
+  await page.locator('#weekly-summary-link').click();
+  expect(asked).toBe(true);
+  await expect(page).toHaveURL(site.origin+'/login/practice/');
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click(); await expect(sheet).toContainText('3/5 correct');
 });

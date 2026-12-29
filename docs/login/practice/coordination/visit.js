@@ -54,7 +54,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
     back.onclick = leave;
     root.append(back);
     const mounted = openCoordinationSheet(root, {student, store, signal, start, checkpoint, resume,
-      onHome:leave, onComplete:finish});
+      onHome:leave, onComplete:finish, timeUnsaved:lifecycle.timeUnsaved});
     await Promise.race([mounted, done]);
     await done;
   } catch {

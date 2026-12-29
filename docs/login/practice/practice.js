@@ -58,8 +58,16 @@ async function initialize() {
     if (visitToken) fingeringCard.clear();
     closeVisit();
   });
+  const unsavedTime = new Set();
+  const hasVolatileWork = () => unsavedTime.size > 0 || hasMemoryAttempts(currentUserId);
+  function confirmDeparture() {
+    return !hasVolatileWork() || window.confirm('Leave this page and discard unsaved practice?');
+  }
+  summaryLink.addEventListener('click', event => {
+    if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !confirmDeparture()) event.preventDefault();
+  });
   function leaveOrWarn(destination) {
-    if (!hasMemoryAttempts(currentUserId)) {
+    if (!hasVolatileWork()) {
       window.location.replace(destination);
       return;
     }
@@ -71,7 +79,7 @@ async function initialize() {
   }
   window.addEventListener("pageshow", event => {
     if (event.persisted && restoreHome) {
-      if (!hasMemoryAttempts(currentUserId)) return window.location.reload();
+      if (!hasVolatileWork()) return window.location.reload();
       blockPracticeAccess();
       leaveOrWarn(location.href);
     } else pageDeparted = false;
@@ -113,7 +121,7 @@ async function initialize() {
   logout.addEventListener("click", async (event) => {
     event.preventDefault();
     if (leaving) return;
-    if (hasMemoryAttempts(currentUserId) && !window.confirm('Discard unsaved progress and log out?')) return;
+    if (!confirmDeparture()) return;
     leaving = true;
     pendingProgress();
     coordination?.abort();
@@ -248,7 +256,13 @@ async function initialize() {
   });
   try {
     const uploads = createUploadStatus();
-    const queueStatus = (key, state, generation) => onRecorderStatus(uploads.update(key, state), false, generation);
+    const queueStatus = (key, state, generation) => {
+      if (memoryOnly && !key.startsWith('backlog:')) {
+        if (state === 'retry' || state === 'practice_not_ready') unsavedTime.add(key);
+        if (state === 'idle' || state === 'synced') unsavedTime.delete(key);
+      }
+      onRecorderStatus(uploads.update(key, state), false, generation);
+    };
     function createRecorder(partitionKey) {
       // Keep v2 markers and pending events out of legacy clients' v1 bucket.
       // Both versions still share the same Student-wide ownership lock.
@@ -380,6 +394,7 @@ async function initialize() {
   }
   practiceHost = mountPractice({ pieces: initialPieces, presentation: fingeringCard, lifecycle: {
     onHome: refreshHome,
+    timeUnsaved: () => unsavedTime.size > 0,
     onCoordinationHome() {
       if (!pieceStatus.textContent) void refreshHome();
     },

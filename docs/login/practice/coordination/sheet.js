@@ -28,7 +28,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   const notice = document.createElement('p');
   const storageWarning = document.createElement('p');
   storageWarning.setAttribute('role','alert');
-  storageWarning.textContent = 'Progress is only in this tab. Keep it open until saving finishes.';
+
   let timer, observer, displayed, clickWanted = false, audioGeneration = 0;
   let round, cards, click, unavailable = false;
   function silence() { audioGeneration++; clickWanted = false; click?.stop(); }
@@ -120,7 +120,11 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   function render() {
     const state = round.snapshot(), playing = state.phase === 'playing', final = state.phase === 'final';
     const inGroup = playing || final || state.phase === 'paused';
-    storageWarning.hidden = !options.store.memoryOnly?.();
+    const warning = options.timeUnsaved?.()
+      ? 'Practice time is unsaved. Return Home to retry before closing this tab.'
+      : options.store.memoryOnly?.() ? 'Progress is only in this tab. Keep it open until saving finishes.' : '';
+    if (storageWarning.textContent !== warning) storageWarning.textContent = warning;
+    storageWarning.hidden = !warning;
     const saving = starting || state.saving || state.retry;
     if (clickWanted) {
       if ((!playing && state.phase !== 'opening') || state.retry) silence();
