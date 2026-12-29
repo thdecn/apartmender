@@ -25,7 +25,7 @@ async function openStudent(page) {
   await page.route('**/login/supabase.js?*', route => route.fulfill({contentType:'text/javascript',body:`
     import {createBrowserData} from '/login/browser-data.js?auth=operator-onboarding-v1&passages=1';
     const user = {id:'${student}'};
-    const auth = {getUser:async()=>({data:{user}}), getSession:async()=>window.heldAuth ?? ({data:{session:{access_token:'fixture-token',user:{id:sessionStorage.getItem('test-actor') ?? user.id}}}}),
+    const auth = {getUser:async()=>({data:{user}}), getSession:async()=>window.heldAuth ?? ({data:{session:{access_token:window.testToken ?? 'fixture-token',user:{id:sessionStorage.getItem('test-actor') ?? user.id}}}}),
       onAuthStateChange(cb){queueMicrotask(()=>cb('INITIAL_SESSION',{user}));return {data:{subscription:{unsubscribe(){}}}};}};
     const client = {auth, rpc(name,args){
       const headers = {};
@@ -39,11 +39,12 @@ async function openStudent(page) {
     }};
     const data=createBrowserData({config:{projectUrl:location.origin,publishableKey:'fixture'},createClient:()=>client,storage:localStorage,location,history});
     export const browserData={...data,acceptInvitation:async()=>({outcome:'no_invitation'}),
-      readPracticeGeneration:async()=>window.generationCheck ?? {outcome:'generation_loaded',credentialGeneration:1},
+      readPracticeGeneration:async id=>window.generationCheck ?? data.readPracticeGeneration(id),
       readStudent:async()=>({outcome:'student_loaded',student:{name:'Student'}})};
   `}));
   await page.route('**/rpc/*', async route => {
     const name=route.request().url().split('/').at(-1), args=route.request().postDataJSON();
+    if (name==='student_practice_generation_v1') return route.fulfill({json:{contractVersion:1,outcome:'generation',credentialGeneration:1}});
     if (name==='student_practice_slots_v1') return route.fulfill({json:{contractVersion:1,outcome:'plan',revision:'test',slots}});
     if (name==='student_open_fingering_visit_v1') {
       const slot = slots.find(s => s?.instructionId === args.requested_instruction_id);
@@ -552,8 +553,7 @@ test('coordination finishes one session before leaving the completion screen', a
   expect(uploads).toHaveLength(1);
 });
 
-test('coordination retries online in memory when the attempt journal is full', async ({page}) => {
-  const {open,sheet} = await assignCoordination(page);
+async function fillAttemptStorage(page) {
   await page.evaluate(() => {
     const set = Storage.prototype.setItem;
     Storage.prototype.setItem = function(key, value) {
@@ -561,6 +561,11 @@ test('coordination retries online in memory when the attempt journal is full', a
       set.call(this,key,value);
     };
   });
+}
+
+test('coordination retries online in memory when the attempt journal is full', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page);
+  await fillAttemptStorage(page);
   await startSeededGroup(open,sheet);
   await page.evaluate(() => {
     window.generationCheck = new Promise(resolve => { window.completeCheck = resolve; });
@@ -841,8 +846,8 @@ test('coordination keeps Home and score hidden while checking a denied rating', 
 test('coordination requires acknowledgement before recovery discards a memory-only attempt', async ({page}) => {
   const {open,sheet} = await assignCoordination(page);
   await startSeededGroup(open,sheet);
+  await fillAttemptStorage(page);
   await page.evaluate(() => {
-    Storage.prototype.setItem = () => { throw new DOMException('Full','QuotaExceededError'); };
     window.generationCheck = {outcome:'password_completion_required'};
   });
   await sheet.getByText('Correct',{exact:true}).click();
@@ -874,9 +879,7 @@ test('coordination reports a memory-only time upload failure on completion and c
 test('coordination retains an unsent rating when Weekly Summary navigation is cancelled', async ({page}) => {
   const {open,sheet} = await assignCoordination(page,false);
   await startSeededGroup(open,sheet);
-  await page.evaluate(() => {
-    Storage.prototype.setItem = () => { throw new DOMException('Full','QuotaExceededError'); };
-  });
+  await fillAttemptStorage(page);
   await page.route('**/rpc/apply_orange_progress_v1',route => route.abort(),{times:1});
   await sheet.getByText('Correct',{exact:true}).click();
   await expect(sheet).toContainText('Save unconfirmed');
@@ -983,9 +986,7 @@ test('coordination can cancel the first generation read and immediately start Re
 test('coordination denial can be cancelled with a memory-only rating and a stalled slot read', async ({page}) => {
   const {open,sheet} = await assignCoordination(page,false);
   await startSeededGroup(open,sheet);
-  await page.evaluate(() => {
-    Storage.prototype.setItem = () => { throw new DOMException('Full','QuotaExceededError'); };
-  });
+  await fillAttemptStorage(page);
   let release;
   const held = new Promise(resolve => { release = resolve; });
   await page.route('**/rpc/apply_orange_progress_v1', route => route.fulfill({status:403,json:{code:'42501'}}));
@@ -1049,4 +1050,42 @@ test('coordination preserves the final prompt during a portrait interruption', a
   await expect(sheet).toContainText('Final rating');
   await sheet.getByText('Correct',{exact:true}).click();
   await expect(sheet).toContainText('Round complete');
+});
+
+for (const status of [401,403]) test('coordination blocks a generation '+status+' before a stalled identity lookup', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page,false);
+  await startSeededGroup(open,sheet);
+  await page.route('**/rpc/student_practice_generation_v1',async route => {
+    await page.evaluate(() => { window.heldAuth = new Promise(() => {}); });
+    await route.fulfill({status,json:status === 403 ? {code:'42501'} : {}});
+  });
+  await sheet.getByText('Correct',{exact:true}).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator('#name-display')).toBeEmpty();
+  await expect(page.locator('#sync-status')).toBeVisible();
+  await expect(page.locator('#sync-status')).toContainText('Sign in again');
+  await expect(page.locator('#pending-progress')).toBeVisible();
+});
+
+for (const status of [400,403,503]) test('coordination preserves the replacement response '+status,async ({page}) => {
+  const {open,sheet} = await assignCoordination(page,false);
+  await startSeededGroup(open,sheet);
+  let requests = 0;
+  await page.route('**/rpc/apply_orange_progress_v1',async route => {
+    if (++requests === 1) {
+      await page.evaluate(() => { window.testToken = 'replacement'; });
+      return route.fulfill({status:401,json:{}});
+    }
+    expect(route.request().headers().authorization).toBe('Bearer replacement');
+    if (status === 403) slots[1] = null;
+    await route.fulfill({status,json:{code:status === 400 ? '22023' : status === 403 ? '42501' : '503'}});
+  });
+  await sheet.getByText('Correct',{exact:true}).click();
+  if (status === 403) await expect(page.locator('#piece-status')).toContainText('assignments changed');
+  else {
+    await expect(sheet).toContainText(status === 400 ? 'Attempt rejected' : 'Save unconfirmed');
+    await sheet.getByText('Home',{exact:true}).click();
+  }
+  await expect(page.locator('#pieces-section')).toBeVisible();
+  expect(requests).toBe(2);
 });

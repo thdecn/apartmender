@@ -64,12 +64,15 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
     const result = await browserData.coordinationProgress(scope.student, scope.exerciseVersion, operation, signal,
       () => { restore = maskForAuth?.(); });
     checkAccess(result, signal, onAccessLost);
-    if (restore) {
-      if (result.outcome === 'progress') restore();
-      else if (!signal.aborted) onAccessLost('unauthenticated');
+    if (result.outcome === 'assignment_unavailable') {
+      onUnavailable();
+      throw Error('Assignment unavailable');
+    }
+    if (restore && !signal.aborted) {
+      if (result.outcome === 'auth_unavailable') onAccessLost('unauthenticated');
+      else restore();
       signal.throwIfAborted();
     }
-    if (result.outcome === 'assignment_unavailable') onUnavailable();
     if (result.outcome === 'rejected') return result;
     const {data} = result;
     if (!validProgress(data) || (operation && !acknowledged(data,operation))) {

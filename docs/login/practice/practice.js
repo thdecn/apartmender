@@ -98,6 +98,8 @@ async function initialize() {
   function blockPracticeAccess() {
     accessBlocked = true;
     clearStudentView();
+    // Keep recovery guidance visible outside the hidden assignment list.
+    piecesSection.before(syncStatus);
   }
   function clearStudentView() {
     pendingProgress();

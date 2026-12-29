@@ -497,10 +497,13 @@ export function createBrowserData({
     }
   }
 
-  async function forPracticeStudent(expectedUserId, read) {
+  async function forPracticeStudent(expectedUserId, read, {immediateDenial = false} = {}) {
     const recoveryPending = () => validatedUserId === expectedUserId && pendingRecoveryProgress(expectedUserId);
     if (recoveryPending()) return {outcome:"password_completion_required"};
     const result = await read();
+    // A generation denial must block the visible exercise without waiting
+    // for a second local session lookup. Successful reads still verify identity.
+    if (immediateDenial && ['unauthenticated','account_denied'].includes(result.outcome)) return result;
     const identity = await sessionIdentity();
     if (identity.outcome === "auth_unavailable") {
       if (recoveryPending()) return {outcome:"password_completion_required"};
@@ -545,7 +548,7 @@ export function createBrowserData({
         && data.credentialGeneration > 0
         ? { outcome: "generation_loaded", credentialGeneration: data.credentialGeneration }
         : null);
-    return expectedUserId === undefined ? read() : forPracticeStudent(expectedUserId, read);
+    return expectedUserId === undefined ? read() : forPracticeStudent(expectedUserId, read, {immediateDenial:true});
   }
 
   async function readWeeklySummary() {
