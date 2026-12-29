@@ -58,6 +58,15 @@ export function buildAssignmentHome(assignments, catalog) {
     const piece = bySlug.get(assignment.slug);
     if (piece?.assetsAvailable !== false && piece?.version && Array.isArray(piece.cards) && piece.cards.length > 0) {
       try {
+        if (piece.id === 'mozart-k545-1-orange') {
+          const {position, instructionId, hands, firstBar, lastBar} = assignment;
+          if (position !== 2 || !instructionId || hands !== 'together' || firstBar !== null || lastBar !== null) {
+            unavailable++;
+            continue;
+          }
+          pieces.push({...piece, ...assignment, coordination:true, slotLabel:piece.label});
+          continue;
+        }
         pieces.push(assignment.instructionId ? scopedPiece(piece, assignment) : {...piece, assignmentId:assignment.assignmentId});
       } catch { unavailable++; }
     } else {

@@ -6,7 +6,7 @@ const doubleTapMs = 350;
 
 // load(scope) and apply(scope, operation) return authoritative snapshots.
 // apply handles one action, including 'open', and deduplicates operation_id.
-export async function openRound({student, store, signal, now = () => performance.now(),
+export async function openRound({student, store, signal, checkpoint, now = () => performance.now(),
   timestamp = () => new Date().toISOString(), random = Math.random, id = () => crypto.randomUUID()}) {
   if (!student) throw new Error('Student context required');
   const scope = {student, exerciseVersion};
@@ -19,7 +19,12 @@ export async function openRound({student, store, signal, now = () => performance
   let interrupted = false, acceptAfter = -Infinity;
   const current = () => order[index] && describeGroup(progress, order[index]);
   const used = () => Math.min(limitMs, elapsed + (since === null ? 0 : Math.max(0, now() - since)));
-  function stop() { elapsed = used(); since = null; }
+  function stop() {
+    if (since === null) return;
+    elapsed = used();
+    since = null;
+    checkpoint?.(prior + elapsed);
+  }
   function tick() {
     if (phase === 'playing' && used() >= limitMs) { stop(); browsing = current().start; phase = 'final'; }
   }

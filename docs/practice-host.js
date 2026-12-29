@@ -317,6 +317,10 @@ async function startPiece(piece) {
   opening = true;
   let preparedDrillCards;
   try {
+    if (piece.coordination && lifecycle) {
+      await lifecycle.coordination(piece);
+      return;
+    }
     // Fetch all three cards before starting the clock or opening a journal entry.
     if (piece.drill) {
       try {
@@ -336,6 +340,7 @@ async function startPiece(piece) {
     return;
   } finally {
     opening = false;
+    if (piece.coordination) void lifecycle?.onHome?.();
   }
   resetPracticeTimer();
   drillCards = preparedDrillCards;

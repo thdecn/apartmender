@@ -1,3 +1,6 @@
+import { memoryStore } from './coordination-store.js';
+import { exerciseVersion } from '../docs/login/practice/coordination/progress.js';
+
 import { test, expect } from '@playwright/test';
 import { serveSite } from './site.js';
 
@@ -373,4 +376,104 @@ test('red slot runs three timed cards in order and uploads one scoped visit', as
   await expect(page.locator('#piece-status')).toContainText('Red cards unavailable');
   await expect(page.locator('#home')).toBeVisible();
   expect(uploads).toHaveLength(1);
+});
+
+async function assignCoordination(page) {
+  const slot = {...makeSlot(3,'together',null,null),slug:'mozart-k545-1-orange'};
+  slot.assignmentId = slot.instructionId;
+  slots[1] = slot;
+  const store = memoryStore(), scope = {student, exerciseVersion};
+  const snapshot = await store.load(scope);
+  for (const [key, group] of Object.entries(snapshot.groups)) group.graduated = key !== '18';
+  Object.assign(snapshot.groups[18], {start:20,streak:2});
+  store.seed(scope, snapshot);
+  await page.route('**/rpc/*orange_progress_v1', async route => {
+    const {expected_student,exercise,...operation} = route.request().postDataJSON();
+    expect(expected_student).toBe(student);
+    expect(exercise).toBe(exerciseVersion);
+    const json = operation.action ? await store.apply(scope, operation) : await store.load(scope);
+    if (operation.action === 'correct' && json.outcome === 'applied') return route.abort();
+    await route.fulfill({json});
+  });
+  await page.clock.install();
+  await page.reload();
+  return {store, scope, slot, open:() => page.getByRole('button',{name:'Coordination & Continuity'}).click(),
+    sheet:page.locator('#coordination')};
+}
+
+test('coordination restores tempo and chain, retries after reload and records only active time', async ({page}) => {
+  const {store, scope, slot, open, sheet} = await assignCoordination(page);
+  const click = name => sheet.getByRole('button',{name,exact:true}).click();
+  await open();
+  await expect(sheet).toContainText('50 BPM');
+  await click('Home');
+  await open();
+  await click('Faster'); await click('Faster');
+  await page.clock.fastForward(25000);
+  await click('Ready');
+  await expect(sheet).toContainText('Play bars 20–21 · 2/5');
+  await page.clock.fastForward(3000);
+  await click('Pause');
+  await page.clock.fastForward(20000);
+  await click('Resume');
+  await expect(sheet.getByText('Correct',{exact:true})).toBeEnabled();
+  await page.clock.fastForward(2000);
+  await click('Correct');
+  await expect(sheet).toContainText('Save unconfirmed');
+  await click('Home');
+  await expect.poll(() => uploads.length).toBe(1);
+  expect(uploads[0]).toMatchObject({instructionId:slot.instructionId, assignmentId:slot.assignmentId, durationSeconds:5});
+  await page.reload();
+  await open();
+  await expect(sheet).toContainText('60 BPM');
+  await click('Ready');
+  await expect(sheet).toContainText('Play bars 20–21 · 3/5');
+  expect(store.writes.filter(op => op.action === 'correct')).toHaveLength(1);
+  expect((await store.load(scope)).groups[18].streak).toBe(3);
+});
+
+test('graduation persists on the assigned button without an empty session', async ({page}) => {
+  const {store,scope,open,sheet} = await assignCoordination(page);
+  const snapshot = await store.load(scope);
+  Object.assign(snapshot.groups[18], {stage:'retrieve', mode:'internal', pending:19, pool:[21,20],
+    covered:[19,20,21], easyDays:['2026-02-01','2026-02-03','2026-02-05']});
+  store.seed(scope,snapshot);
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('Play bars 19–21');
+  await sheet.getByText('Graduate',{exact:true}).click();
+  await expect(sheet).toContainText('All groups graduated');
+  await sheet.getByText('Home',{exact:true}).click();
+  await open();
+  await expect(sheet).toContainText('All groups graduated');
+  expect(uploads).toHaveLength(0);
+});
+
+test('a different account cannot see an in-flight coordination response', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page);
+  await open();
+  await expect(sheet).toContainText('50 BPM');
+  await page.evaluate(() => sessionStorage.setItem('test-actor',crypto.randomUUID()));
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toBeHidden();
+  await expect(sheet).toBeEmpty();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  expect(uploads).toHaveLength(0);
+});
+
+test('a stale device cannot apply a rating to a newer prompt', async ({page}) => {
+  const {store, scope, open, sheet} = await assignCoordination(page);
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('2/5 correct');
+  const current = await store.load(scope);
+  current.revision++;
+  current.groups[18].streak = 4;
+  store.seed(scope,current);
+  await sheet.getByText('Correct',{exact:true}).click();
+  await expect(sheet).toContainText('Progress changed');
+  await sheet.getByText('Home',{exact:true}).click();
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('4/5 correct');
 });

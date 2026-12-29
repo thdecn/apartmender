@@ -23,7 +23,7 @@ async function loadCards(signal) {
 
 // Mounted by an authenticated host, never by a public route. The host supplies
 // an account abort signal and a scoped action store.
-export async function openCoordinationSheet(root, {onHome, signal, clickFactory = createClick, ...options}) {
+export async function openCoordinationSheet(root, {onHome, signal, start, resume, recoveredConflict, clickFactory = createClick, ...options}) {
   const life = new AbortController();
   const notice = document.createElement('p');
   let timer, observer, displayed, clickWanted = false, audioGeneration = 0;
@@ -72,10 +72,27 @@ export async function openCoordinationSheet(root, {onHome, signal, clickFactory 
     buttons.set(label, control); controls.append(control);
   }
   button('Slower', () => round.adjust(-5)); button('Faster', () => round.adjust(5));
-  button('Ready', () => round.ready());
+  let starting = false;
+  button('Ready', async () => {
+    starting = true;
+    try {
+      if (start && !await start()) {
+        notice.textContent = 'Practice could not start. Return Home and check your assignment or other tabs.';
+        return;
+      }
+      if (!life.signal.aborted) {
+        const saved = round.ready();
+        if (document.hidden || inPortrait()) round.pause();
+        await saved;
+      }
+    } finally { starting = false; }
+  });
   button('Previous bar', () => round.browse(-1)); button('Next bar', () => round.browse(1));
   for (const [action,label] of Object.entries(ratingLabels)) button(label, () => round.rate(action));
-  button('Pause', interrupt); button('Resume', () => round.resume());
+  button('Pause', interrupt); button('Resume', async () => {
+    if (resume && !await resume()) return;
+    if (!life.signal.aborted && !document.hidden && !inPortrait()) round.resume();
+  });
   button('Metronome', async () => {
     if (clickWanted) { silence(); return; }
     clickWanted = true;
@@ -91,7 +108,7 @@ export async function openCoordinationSheet(root, {onHome, signal, clickFactory 
   function render() {
     const state = round.snapshot(), playing = state.phase === 'playing', final = state.phase === 'final';
     const inGroup = playing || final || state.phase === 'paused';
-    const saving = state.saving || state.retry;
+    const saving = starting || state.saving || state.retry;
     if (clickWanted) {
       if ((!playing && state.phase !== 'opening') || state.retry) silence();
       else click.play(saving ? 0 : limitMs - state.elapsed);
@@ -134,6 +151,10 @@ export async function openCoordinationSheet(root, {onHome, signal, clickFactory 
     }
     buttons.get('Metronome').setAttribute('aria-pressed',String(clickWanted));
   }
+  const portrait = window.matchMedia('(orientation: portrait)');
+  const inPortrait = () => start && portrait.matches;
+  portrait.addEventListener('change', () => { if (inPortrait()) interrupt(); }, {signal:life.signal});
+  if (recoveredConflict?.()) notice.textContent = 'An earlier attempt conflicted with newer progress and was not counted.';
   document.addEventListener('visibilitychange', () => { if (document.hidden) interrupt(); }, {signal:life.signal});
   window.addEventListener('pagehide', interrupt, {signal:life.signal});
   render();

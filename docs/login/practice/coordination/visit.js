@@ -1,0 +1,61 @@
+import { openCoordinationSheet } from './sheet.js';
+import { coordinationStore } from './store.js';
+import { safeLocalStorage } from '../weekly-summary-cache.js';
+
+// Keep the host busy until the sheet and its single instruction have closed.
+export async function coordinationVisit({piece, lifecycle, browserData, student, controller, onAccessLost}) {
+  const {signal} = controller;
+  const root = document.querySelector('#coordination');
+  const home = document.querySelector('#home');
+  let leave, opening, total = 0, conflict = false;
+  const done = new Promise(resolve => { leave = resolve; });
+  const unwatch = browserData.watchPracticeIdentity(student, () => onAccessLost('identity_changed'));
+  const store = coordinationStore({browserData, storage:safeLocalStorage(), signal, onAccessLost,
+    onUnavailable: () => {
+      lifecycle.onUnavailable('This assignment is unavailable. Reopen to retry any pending attempt.');
+      leave();
+    },
+    onConflict: () => { conflict = true; }});
+  function start() {
+    opening ??= lifecycle.open(piece);
+    return opening;
+  }
+  let checkpoints = Promise.resolve();
+  function checkpoint(activeMs) {
+    total = activeMs;
+    checkpoints = checkpoints.then(() => lifecycle.pause(activeMs)).catch(() => {
+      lifecycle.onUnavailable('Timing checkpoint failed. Return Home and check your connection.');
+      leave();
+    });
+  }
+  async function resume() {
+    await checkpoints;
+    if (signal.aborted || !await lifecycle.resume()) { leave(); return false; }
+    return true;
+  }
+  signal.addEventListener('abort', leave, {once:true});
+  home.hidden = true;
+  root.hidden = false;
+  root.textContent = 'Loading practice…';
+  try {
+    const back = document.createElement('button');
+    back.textContent = 'Home';
+    back.onclick = leave;
+    root.append(back);
+    const mounted = openCoordinationSheet(root, {student, store, signal, start, checkpoint, resume,
+      onHome:leave, recoveredConflict:() => conflict});
+    await Promise.race([mounted, done]);
+    await done;
+  } catch {
+    if (!signal.aborted) lifecycle.onUnavailable('Progress unavailable. Reconnect and reopen to retry pending saves.');
+  } finally {
+    controller.abort();
+    unwatch();
+    signal.removeEventListener('abort', leave);
+    root.replaceChildren();
+    root.hidden = true;
+    home.hidden = false;
+    await checkpoints;
+    if (await opening) await lifecycle.finish(total);
+  }
+}

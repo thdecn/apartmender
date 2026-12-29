@@ -90,6 +90,20 @@ export function createBrowserData({
     resolveWorkspace,
     sessionIdentity,
     ingestPractice,
+    watchPracticeIdentity(expected, changed) {
+      const {data} = client.auth.onAuthStateChange((event, session) => {
+        if (event === 'PASSWORD_RECOVERY' || session?.user?.id !== expected) changed();
+      });
+      return () => data.subscription.unsubscribe();
+    },
+    async coordinationProgress(student, exercise, operation, signal) {
+      const name = operation ? 'apply_orange_progress_v1' : 'student_orange_progress_v1';
+      const result = await practiceRpc(student, name, {...operation, expected_student:student, exercise}, signal);
+      if (result.outcome) return result;
+      const identity = await sessionIdentity();
+      if (identity.outcome !== 'authenticated') return identity;
+      return identity.userId === student ? result : {outcome:'identity_changed'};
+    },
     refresh,
     signIn,
     signOut,

@@ -1,6 +1,7 @@
-import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1";
-import { mountPractice } from "../../practice-host.js?passages=1&focus=1";
-import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1&focus=1";
+import { coordinationVisit } from './coordination/visit.js';
+import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
+import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=1";
+import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1&focus=1&coordination=1";
 import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js";
 import { createSessionRecorder, scopedPartition } from "./session-recorder.js?passages=1&visits=1";
 import { createUploadStatus } from "./upload-status.js";
@@ -41,7 +42,7 @@ async function initialize() {
   let accessBlocked = false;
   let practiceHost;
   let currentUserId = null;
-  let warmUp, earTraining;
+  let warmUp, earTraining, coordination;
   let visitToken;
   let pageDeparted = false;
   let visitOpening = false;
@@ -54,7 +55,8 @@ async function initialize() {
   }
   window.addEventListener("pagehide", () => {
     pageDeparted = true;
-    restoreHome = Boolean(visitToken || visitOpening);
+    restoreHome = Boolean(visitToken || visitOpening || coordination);
+    coordination?.abort();
     if (visitToken) fingeringCard.clear();
     closeVisit();
   });
@@ -70,6 +72,7 @@ async function initialize() {
   }
   function blockPracticeAccess() {
     accessBlocked = true;
+    coordination?.abort();
     closeVisit();
     activityMessage.textContent = "";
     warmUp?.dispose();
@@ -94,6 +97,7 @@ async function initialize() {
     event.preventDefault();
     if (leaving) return;
     leaving = true;
+    coordination?.abort();
     closeVisit();
     warmUp?.dispose();
     earTraining?.dispose();
@@ -334,6 +338,14 @@ async function initialize() {
   });
   practiceHost = mountPractice({ pieces: initialPieces, presentation: fingeringCard, lifecycle: {
     onHome: refreshHome,
+    async coordination(piece) {
+      if (leaving || accessBlocked || pageDeparted) return;
+      coordination = new AbortController();
+      try {
+        await coordinationVisit({piece, lifecycle:this, browserData, student:current.userId,
+          controller:coordination, onAccessLost:onRecorderStatus});
+      } finally { coordination = undefined; }
+    },
     open: async (piece) => {
       if (accessBlocked) return false;
       homeRead++;

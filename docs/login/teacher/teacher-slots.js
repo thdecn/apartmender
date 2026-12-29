@@ -1,4 +1,4 @@
-import { editSlot, requestedSlot, slotCatalogue } from './slot-plan.js?focus=1';
+import { editSlot, requestedSlot, slotCatalogue } from './slot-plan.js?focus=1&coordination=1';
 
 const handNames = {together:'Hands together', left:'Left hand', right:'Right hand'};
 
@@ -38,7 +38,9 @@ export function createTeacherSlots({data, studentId, onDenied, onSessionUnavaila
       const hand = row.querySelector('[name=hands]');
       const piece = catalogue.get(draft.slug);
       select.add(new Option('Empty slot', ''));
-      for (const [slug, entry] of catalogue) select.add(new Option(entry.label, slug));
+      for (const [slug, entry] of catalogue) {
+        if (!entry.position || entry.position === index + 1) select.add(new Option(entry.label, slug));
+      }
       if (draft.slug && !piece) select.add(new Option(draft.slug + ' (existing assignment)', draft.slug));
       select.value = draft.slug;
       const available = new Set(piece?.supportedHands ?? []);
@@ -61,7 +63,8 @@ export function createTeacherSlots({data, studentId, onDenied, onSessionUnavaila
       for (const [action, step] of [['up',-1], ['down',1]]) {
         const button = row.querySelector('[data-move=' + action + ']');
         const other = index + step;
-        button.disabled = other < 0 || other >= drafts.length;
+        button.disabled = other < 0 || other >= drafts.length ||
+          Boolean(piece?.position || catalogue.get(drafts[other]?.slug)?.position);
         button.onclick = () => {
           [drafts[other], drafts[index]] = [drafts[index], drafts[other]];
           changed(); render(); rows.children[other].querySelector('[name=piece]').focus();
