@@ -1,6 +1,8 @@
 import { safeLocalStorage } from '../weekly-summary-cache.js';
 
 const memory = new Map();
+// A failed retry or quarantine write can leave an earlier durable copy.
+const durable = new Set();
 const studentPrefix = student => 'apartmender:attempt:' + student + ':';
 
 function keys(prefix, failed = () => {}) {
@@ -14,13 +16,18 @@ function keys(prefix, failed = () => {}) {
 function write(key, saved) {
   try {
     safeLocalStorage().setItem(key, saved);
+    durable.add(key);
     memory.delete(key);
   } catch { memory.set(key, saved); }
 }
 
 function forget(key) {
-  memory.delete(key);
-  try { if (typeof window !== "undefined") window.localStorage.removeItem(key); return true; }
+  if (memory.delete(key) && !durable.has(key)) return true;
+  try {
+    if (typeof window !== "undefined") window.localStorage.removeItem(key);
+    durable.delete(key);
+    return true;
+  }
   catch { return false; }
 }
 
@@ -64,6 +71,7 @@ export function attemptJournal(student, generation) {
       const pending = pendingKeys();
       if (!pending) throw Error('Cannot read pending attempts');
       return pending.filter(key => key.startsWith(prefix + exercise + ':')).map(key => {
+        if (!memory.has(key)) durable.add(key);
         const saved = memory.get(key) ?? window.localStorage.getItem(key);
         return saved && {key, ...JSON.parse(saved)};
       }).filter(Boolean);

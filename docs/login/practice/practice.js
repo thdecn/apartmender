@@ -9,7 +9,7 @@ import { createSessionJournal, createMemorySessionJournal } from "./session-jour
 import { createSessionRecorder, scopedPartition } from "./session-recorder.js?coordination=1&passages=1&visits=1";
 import { createUploadStatus } from "./upload-status.js";
 import { createSessionOwnership } from "./session-ownership.js";
-import { createPracticeStart, practiceAccessLost, stillAssigned } from "./practice-start.js?passages=1&coordination=1";
+import { createPracticeStart, practiceAccessLost, readUntilCancelled, stillAssigned } from "./practice-start.js?passages=1&coordination=1";
 import { safeLocalStorage, summarySnapshot } from "./weekly-summary-cache.js";
 import { createFingeringCard } from './fingering-card.js?passages=1&visits=1';
 import { notationPilot, legacyFingeringNotice } from '../notation-pilot.js';
@@ -424,10 +424,7 @@ async function initialize() {
     slotCheck = new AbortController();
     const {signal} = slotCheck;
     const dismiss = accessScreen(() => slotCheck.abort());
-    const cancelled = new Promise(resolve => {
-      signal.addEventListener('abort', () => resolve({outcome:'unauthenticated'}), {once:true});
-    });
-    const plan = await Promise.race([readPlan(signal),cancelled]).finally(() => {
+    const plan = await readUntilCancelled(signal, () => readPlan(signal)).finally(() => {
       dismiss();
       slotCheck = undefined;
     });

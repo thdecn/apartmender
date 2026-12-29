@@ -182,3 +182,35 @@ test('cleanup retry removes a confirmed attempt without replaying it or reportin
   assert.equal(journal.pending(),false);
   assert.equal(backend.writes.length,1);
 });
+
+test('successful offline replay needs no disk cleanup on a memory-only device',async () => {
+  globalThis.window = {get localStorage() { throw Error('unavailable'); }};
+  const scope = {student:'no-storage',exerciseVersion};
+  try {
+    const journal = attemptJournal(scope.student,1), backend = memoryStore();
+    journal.save(exerciseVersion,{operation_id:'pending',action:'correct',expected_revision:0,
+      group_first:18,performed_at:'2026-12-29T12:00:00Z'});
+    const store = coordinationStore({journal,signal:new AbortController().signal,browserData:{
+      async readPracticeGeneration() { return {outcome:'generation_loaded',credentialGeneration:1}; },
+      async coordinationProgress(student, exercise, operation) {
+        return {data:operation ? await backend.apply(scope,operation) : await backend.load(scope)};
+      },
+    }});
+    assert.equal((await store.load(scope)).groups[18].streak,1);
+    assert.equal(store.conflictNotice(),'');
+    assert.equal(journal.pending(),false);
+  } finally { delete globalThis.window; }
+});
+
+test('memory-only quarantine still removes an earlier durable copy',() => {
+  const storage = {setItem(key,value){this[key]=value;},removeItem(key){delete this[key];}};
+  globalThis.window = {localStorage:storage};
+  try {
+    const journal = attemptJournal('mixed-storage',1), operation = {operation_id:'pending'};
+    const key = journal.save(exerciseVersion,operation);
+    storage.setItem = () => { throw Error('quota'); };
+    journal.quarantine(key,operation,'stale');
+    assert.equal(journal.forget(key),true);
+    assert.equal(storage[key],undefined);
+  } finally { delete globalThis.window; }
+});

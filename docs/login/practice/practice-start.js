@@ -7,21 +7,23 @@ export function stillAssigned(assignments, slot) {
     && item.instructionId === slot.instructionId && (!item.instructionId || item.position === slot.position));
 }
 
+export async function readUntilCancelled(signal, read) {
+  if (!signal) return read();
+  const cancelled = {outcome:'cancelled'};
+  if (signal.aborted) return cancelled;
+  let cancel;
+  const departure = new Promise(resolve => { cancel = () => resolve(cancelled); });
+  signal.addEventListener('abort',cancel,{once:true});
+  try {
+    return await Promise.race([read(),departure]);
+  } finally { signal.removeEventListener('abort',cancel); }
+}
+
 export function createPracticeStart({ readAssignments, readGeneration,
   initialGeneration, durable }) {
   let currentGeneration = initialGeneration;
 
-  return async (selected, signal) => {
-    const cancelled = {outcome:'cancelled'};
-    if (!signal) return authorize(selected);
-    if (signal.aborted) return cancelled;
-    let cancel;
-    const departure = new Promise(resolve => { cancel = () => resolve(cancelled); });
-    signal.addEventListener('abort',cancel,{once:true});
-    try {
-      return await Promise.race([authorize(selected,signal),departure]);
-    } finally { signal.removeEventListener('abort',cancel); }
-  };
+  return (selected, signal) => readUntilCancelled(signal, () => authorize(selected,signal));
 
   async function authorize(selected, signal) {
     const slot = typeof selected === "string" ? {assignmentId:selected} : selected;
