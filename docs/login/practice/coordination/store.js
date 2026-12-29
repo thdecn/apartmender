@@ -83,6 +83,12 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
 
   async function apply(scope, operation, existingKey) {
     signal.throwIfAborted();
+    // Ready runs under timing ownership. Another tab may have queued a
+    // rating since setup loaded. Reopen to replay it before advancing.
+    if (!existingKey && operation.action === 'ready' && journal.entries(scope.exerciseVersion)
+      .some(entry => entry.operation.operation_id !== operation.operation_id)) {
+      return {outcome:'reopen'};
+    }
     const key = existingKey ?? journal.save(scope.exerciseVersion, operation);
     const result = await request(scope, operation);
     // Keep stale attempts through interrupted loads until the Student

@@ -40,14 +40,21 @@ const handLabel = {left:"Left hand", right:"Right hand", together:"Hands togethe
 
 function scopedPiece(piece, slot) {
   const {firstBar, lastBar, hands, position, assignmentId, instructionId} = slot;
+  const assigned = {...piece, assignmentId, instructionId, hands, firstBar, lastBar, position};
+  if (piece.id === coordinationDeck.slug) {
+    if (position !== coordinationDeck.position || !instructionId || hands !== 'together' || firstBar !== null || lastBar !== null) {
+      throw Error('Invalid coordination slot');
+    }
+    return {...assigned, coordination:true, slotLabel:piece.label};
+  }
   const passageCards = cardsForPassage(imagePassageEdition(piece), {firstBar, lastBar});
   if (piece.id === 'mozart-k545-1-red' && hands === 'together' && firstBar === null && lastBar === null) {
-    return {...piece, assignmentId, instructionId, hands, firstBar, lastBar, position, passageCards,
+    return {...assigned, passageCards,
       drill:redSegments, slotLabel:redSegments.title};
   }
   passageCards.reverse(); // The Practice host browses a reverse-chronological card list.
   const bars = firstBar === null ? "Whole piece" : firstBar === lastBar ? "Bar " + firstBar : "Bars " + firstBar + "–" + lastBar;
-  return {...piece, assignmentId, instructionId, hands, firstBar, lastBar, position, passageCards,
+  return {...assigned, passageCards,
     slotLabel:"Slot " + position + " · " + piece.label + " · " + handLabel[hands] + " · " + bars};
 }
 
@@ -59,17 +66,8 @@ export function buildAssignmentHome(assignments, catalog) {
     const piece = bySlug.get(assignment.slug);
     if (piece?.assetsAvailable !== false && piece?.version && Array.isArray(piece.cards) && piece.cards.length > 0) {
       try {
-        if (piece.id === coordinationDeck.slug) {
-          const {position, assignmentId, instructionId, hands, firstBar, lastBar} = assignment;
-          if (position !== coordinationDeck.position || !instructionId || hands !== 'together' || firstBar !== null || lastBar !== null) {
-            unavailable++;
-            continue;
-          }
-          pieces.push({...piece, position, assignmentId, instructionId, hands, firstBar, lastBar,
-            coordination:true, slotLabel:piece.label});
-          continue;
-        }
-        pieces.push(assignment.instructionId ? scopedPiece(piece, assignment) : {...piece, assignmentId:assignment.assignmentId});
+        pieces.push(assignment.instructionId || piece.id === coordinationDeck.slug
+          ? scopedPiece(piece, assignment) : {...piece, assignmentId:assignment.assignmentId});
       } catch { unavailable++; }
     } else {
       unavailable += 1;

@@ -1121,3 +1121,38 @@ for (const status of [400,403,503]) test('coordination preserves the replacement
   await expect(page.locator('#pieces-section')).toBeVisible();
   expect(requests).toBe(2);
 });
+
+test('coordination Ready waits for a rating queued in another tab after setup',async ({page}) => {
+  const {open,sheet,scope,store} = await assignCoordination(page,false);
+  await open();
+  await expect(sheet.getByText('Ready',{exact:true})).toBeVisible();
+  await page.evaluate(async ({student,exerciseVersion}) => {
+    const {attemptJournal} = await import('/login/practice/coordination/attempts.js');
+    attemptJournal(student,1).save(exerciseVersion,{operation_id:crypto.randomUUID(),expected_revision:0,
+      performed_at:new Date().toISOString(),action:'correct',group_first:18,tempo:null});
+  },scope);
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('Pending progress from another tab');
+  expect(store.writes).toHaveLength(0);
+  await sheet.getByText('Home',{exact:true}).click();
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('3/5 correct');
+  expect(store.writes.map(write=>write.action)).toEqual(['correct','ready','open']);
+});
+
+test('coordination shows the uncounted rating even when the score fails to load',async ({page}) => {
+  const {open,sheet} = await assignCoordination(page,false);
+  await startSeededGroup(open,sheet);
+  await page.route('**/rpc/apply_orange_progress_v1',route=>route.fulfill({status:400,json:{code:'22023'}}));
+  await sheet.getByText('Correct',{exact:true}).click();
+  await expect(sheet).toContainText('Attempt rejected');
+  await sheet.getByText('Home',{exact:true}).click();
+  await page.route('**/mozart-k545-1-orange/views.json',route=>route.abort());
+  await open();
+  await expect(sheet).toContainText('Score unavailable');
+  await expect(sheet).toContainText('Not counted: correct');
+  await sheet.getByText('Dismiss notice').click();
+  await expect(sheet).toContainText('Score unavailable');
+  await expect(sheet).not.toContainText('Not counted');
+});

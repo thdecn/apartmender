@@ -138,7 +138,8 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
       // Loading the cards must not move Dismiss under a Student's finger.
       if (cards && !conflict) {
         for (const name of ['Slower','Faster','Ready']) available.add(name);
-      } else if (!conflict) prompt.textContent = unavailable ? 'Score unavailable. Return Home and try again.' : 'Loading score cards…';
+      } else if (unavailable) prompt.textContent = 'Score unavailable. Return Home and try again.';
+      else if (!conflict) prompt.textContent = 'Loading score cards…';
     } else if (inGroup) {
       const {start, first, last, task, ratings} = state.group;
       prompt.textContent = 'Group ' + (state.index + 1) + '/' + state.count + ' · Play bars ' + start + '–' + last + ' · ' + task;
@@ -157,6 +158,8 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
       }
       if (final) available.add('Finish group without rating');
       if (state.phase === 'paused') available.add('Resume');
+    } else if (state.phase === 'reopen') {
+      prompt.textContent = 'Pending progress from another tab. Return Home and reopen to sync.';
     } else if (state.phase === 'rejected') {
       prompt.textContent = 'Attempt rejected. Check your clock and reopen from Home.';
     } else if (state.phase === 'changed') {
@@ -198,7 +201,6 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
       if (!life.signal.aborted) {
         unavailable = true;
         render();
-        notice.textContent = 'Practice has not started.';
       }
       return dispose;
     }

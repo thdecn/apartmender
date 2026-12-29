@@ -72,8 +72,8 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
         const result = await store.apply(scope, operation);
         if (signal.aborted || expired()) return;
         pending = null;
-        if (result.outcome === 'rejected') {
-          phase = 'rejected';
+        if (['rejected','reopen'].includes(result.outcome)) {
+          phase = result.outcome;
           return;
         }
         progress = result;
