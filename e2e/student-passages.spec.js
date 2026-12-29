@@ -815,20 +815,34 @@ for (const outcome of ['hard_revoked','missing_identity','account_denied','disab
   });
 }
 
-test('coordination peer denial immediately hides Red even if its timing write fails', async ({page}) => {
-  const red = redSlot();
-  slots = [red,null,null];
+for (const persistent of [false,true]) test('coordination peer denial hides Red and releases timing after write failure, persistent='+persistent, async ({page}) => {
+  slots = [redSlot(),null,null];
+  await page.clock.install();
   await page.reload();
   await page.getByRole('button',{name:'Red Segments Coordination'}).click();
   await expect(page.locator('#card-meta')).toContainText('m. 10');
-  await page.evaluate(() => {
-    IDBObjectStore.prototype.put = () => { window.writeFailed = true; throw Error('unavailable'); };
-  });
+  await page.clock.fastForward(5000);
+  await page.evaluate(persistent => {
+    const put = IDBObjectStore.prototype.put;
+    window.writeAttempts = 0;
+    IDBObjectStore.prototype.put = function(...args) {
+      if (++window.writeAttempts === 1 || persistent) throw Error('unavailable');
+      return put.apply(this,args);
+    };
+  },persistent);
   await peerDenial(page,'account_denied');
-  await expect.poll(()=>page.evaluate(()=>window.writeFailed)).toBe(true);
   await expect(page.locator('#practice')).toBeHidden();
   await expect(page.locator('#name-display')).toBeEmpty();
   await expect(page.locator('#sync-status')).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>window.writeAttempts)).toBeGreaterThanOrEqual(2);
+  await expect.poll(()=>page.evaluate(id=>navigator.locks.request('apartmender-practice:'+id,
+    {ifAvailable:true},lock=>!!lock),student)).toBe(true);
+  if (persistent) await expect(page.locator('#sync-status')).toContainText('Practice time could not be saved');
+  else {
+    await page.reload();
+    await expect.poll(()=>uploads.length).toBe(1);
+    expect(uploads[0].durationSeconds).toBe(5);
+  }
 });
 
 test('a legacy peer revocation saves the live Red timer and releases ownership', async ({page}) => {
@@ -905,6 +919,14 @@ test('coordination reports a memory-only time upload failure on completion and c
   await expect(sheet.getByRole('alert')).toBeHidden();
 });
 
+async function cancelDeparture(page,selector) {
+  let asked = false;
+  page.once('dialog',async dialog => { asked = dialog.type() === 'confirm'; await dialog.dismiss(); });
+  await page.locator(selector).click();
+  expect(asked).toBe(true);
+  await expect(page).toHaveURL(site.origin+'/login/practice/');
+}
+
 test('coordination retains an unsent rating when Weekly Summary navigation is cancelled', async ({page}) => {
   const {open,sheet} = await assignCoordination(page,false);
   await startSeededGroup(open,sheet);
@@ -913,11 +935,7 @@ test('coordination retains an unsent rating when Weekly Summary navigation is ca
   await sheet.getByText('Correct',{exact:true}).click();
   await expect(sheet).toContainText('Save unconfirmed');
   await sheet.getByText('Home',{exact:true}).click();
-  let asked = false;
-  page.once('dialog',async dialog => { asked = dialog.type() === 'confirm'; await dialog.dismiss(); });
-  await page.locator('#weekly-summary-link').click();
-  expect(asked).toBe(true);
-  await expect(page).toHaveURL(site.origin+'/login/practice/');
+  await cancelDeparture(page,'#weekly-summary-link');
   await open();
   await sheet.getByText('Ready',{exact:true}).click(); await expect(sheet).toContainText('3/5 correct');
 });
@@ -938,11 +956,7 @@ for (const expired of [false,true]) test('coordination protects pending timing o
     const status = page.locator(expired ? '#pending-progress' : '#sync-status');
     await expect(status).toBeVisible();
     await expect(status).toContainText('Practice time is unsaved');
-    let asked = false;
-    page.once('dialog',async dialog => { asked = dialog.type() === 'confirm'; await dialog.dismiss(); });
-    await page.locator(expired ? '#logout' : '#weekly-summary-link').click();
-    expect(asked).toBe(true);
-    await expect(page).toHaveURL(site.origin+'/login/practice/');
+    await cancelDeparture(page,expired ? '#logout' : '#weekly-summary-link');
   } finally { release(); }
   if (!expired) await expect(page.locator('#sync-status')).not.toContainText('unsaved');
 });

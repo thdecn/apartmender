@@ -532,10 +532,13 @@ async function initialize() {
       return resumed;
     },
     finish: async (elapsedMs, policy) => {
-      await recorder.finish(elapsedMs, policy);
+      await recorder.finish(elapsedMs, policy ?? {closedSheet:accessBlocked});
       closeVisit();
     },
-    onUnavailable: (message) => { pieceStatus.textContent = message; },
+    onUnavailable: (message) => {
+      if (accessBlocked) activityMessage.textContent = 'Practice time could not be saved. Reopen Practice to recover the last checkpoint.';
+      else pieceStatus.textContent = message;
+    },
   } });
   piecesSection.hidden = false;
   modePicker.hidden = false;

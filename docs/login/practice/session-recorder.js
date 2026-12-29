@@ -196,7 +196,9 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
       const commit = () => journal.change(partitionKey, (partition) => {
         const marker = partition.open[id];
         if (!marker) return;
-        const paused = !closedSheet && marker.pausedAt !== null;
+        // An explicit end comes from the sheet's last active instant.
+        // Forced exits from ordinary practice still honor the pause marker.
+        const paused = endedAt === undefined && marker.pausedAt !== null;
         finalize(partition, id, paused ? marker.pausedAt : finishedAt, paused ? marker.elapsedMs : elapsedMs);
       });
       // A closed sheet has no retry button. Retry the same event once, then
