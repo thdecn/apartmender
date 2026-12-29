@@ -1,3 +1,4 @@
+export const coordinationDeck = {slug:'mozart-k545-1-orange', position:2};
 export const exerciseVersion = 'mozart-k545-coordination-v1';
 export const ranges = [
   {first: 4, last: 4}, {first: 13, last: 14}, {first: 18, last: 21},

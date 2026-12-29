@@ -1,0 +1,93 @@
+import { openCoordinationSheet } from './sheet.js';
+import { coordinationStore } from './store.js';
+
+// Keep the host busy until the sheet and its single instruction have closed.
+export async function coordinationVisit({piece, lifecycle, browserData, student, controller, openJournal, onAccessLost, checkDeniedSlot}) {
+  const {signal} = controller;
+  const root = document.querySelector('#coordination');
+  const home = document.querySelector('#home');
+  let leave, opening, total = 0, lastActive, finishing, denied = false;
+  const done = new Promise(resolve => { leave = resolve; });
+  const unwatch = browserData.watchPracticeIdentity(student, () => onAccessLost('identity_changed'));
+  function start() {
+    opening = lifecycle.open(piece, signal);
+    return opening;
+  }
+  let dismissAuth;
+  let checkpoints = Promise.resolve();
+  function checkpoint(activeMs, {lastActiveAt, pausedAt}) {
+    lastActive = lastActiveAt;
+    total = activeMs;
+    checkpoints = checkpoints.then(() => lifecycle.pause(activeMs,{lastActiveAt,pausedAt:pausedAt ?? lastActiveAt})).catch(() => {
+      lifecycle.onUnavailable('Timing checkpoint failed. Return Home and check your connection.');
+      leave();
+    });
+  }
+  async function finalize() {
+    await checkpoints;
+    if (await opening) await lifecycle.finish(total, {closedSheet:true, endedAt:lastActive ?? Date.now()});
+  }
+  function finish() {
+    finishing ??= finalize().catch(() => {
+      lifecycle.onUnavailable('Timing could not be saved. Reopen Practice to recover the last checkpoint.');
+      leave();
+    });
+    return finishing;
+  }
+  async function resume() {
+    await checkpoints;
+    if (signal.aborted || !await lifecycle.resume()) { leave(); return false; }
+    return true;
+  }
+  signal.addEventListener('abort', leave, {once:true});
+  home.hidden = true;
+  root.hidden = false;
+  root.textContent = 'Loading practice… ' + lifecycle.loadingNotice();
+  try {
+    const back = document.createElement('button');
+    back.textContent = 'Home';
+    back.onclick = leave;
+    root.append(back);
+    const journal = await Promise.race([openJournal(signal), done]);
+    if (!journal || signal.aborted) return;
+    const store = coordinationStore({browserData, journal, signal, onAccessLost,
+      maskForAuth() {
+        root.hidden = true;
+        dismissAuth = lifecycle.accessScreen(leave);
+        return () => {
+          dismissAuth();
+          dismissAuth = undefined;
+          root.hidden = false;
+        };
+      },
+      onUnavailable: () => {
+        denied = true;
+        leave();
+      }});
+    const mounted = openCoordinationSheet(root, {student, store, signal, start, checkpoint, resume,
+      onHome:leave, onComplete:finish, timeNotice:lifecycle.timeNotice});
+    await Promise.race([mounted, done]);
+    await done;
+  } catch {
+    if (!signal.aborted) lifecycle.onUnavailable('Progress unavailable. Reconnect and reopen to retry pending saves.');
+  } finally {
+    // A checkpoint failure or expiry can end the visit during a 401
+    // check. Only a verified replacement or slot recheck can restore Home.
+    if (dismissAuth) {
+      dismissAuth();
+      if (!denied && !signal.aborted) onAccessLost('unauthenticated');
+    }
+    controller.abort();
+    signal.removeEventListener('abort', leave);
+    root.replaceChildren();
+    root.hidden = true;
+    const finished = finish();
+    try {
+      if (denied) await checkDeniedSlot(piece);
+    } finally {
+      await finished;
+      unwatch();
+      home.hidden = false;
+    }
+  }
+}

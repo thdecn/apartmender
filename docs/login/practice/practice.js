@@ -1,21 +1,20 @@
-import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1";
-import { mountPractice } from "../../practice-host.js?passages=1&focus=1";
-import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1&focus=1";
-import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js";
-import { createSessionRecorder, scopedPartition } from "./session-recorder.js?passages=1&visits=1";
+import { verifiedGeneration } from './coordination/store.js';
+import { clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './revocation.js';
+import { attemptJournal, hasMemoryAttempts } from './coordination/attempts.js';
+import { coordinationVisit } from './coordination/visit.js';
+import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
+import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=1";
+import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1&focus=1&coordination=1";
+import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js?coordination=1";
+import { createSessionRecorder, scopedPartition } from "./session-recorder.js?coordination=1&passages=1&visits=1";
 import { createUploadStatus } from "./upload-status.js";
 import { createSessionOwnership } from "./session-ownership.js";
-import { createPracticeStart, practiceAccessLost } from "./practice-start.js?passages=1";
+import { createPracticeStart, practiceAccessLost, readUntilCancelled, stillAssigned } from "./practice-start.js?passages=1&coordination=1";
 import { safeLocalStorage, summarySnapshot } from "./weekly-summary-cache.js";
 import { createFingeringCard } from './fingering-card.js?passages=1&visits=1';
 import { notationPilot, legacyFingeringNotice } from '../notation-pilot.js';
 import { mountStudentEarTraining } from "./ear-training-entry.js";
 import { mountStudentWarmUp } from "./warm-up-entry.js";
-
-// A 401 is this tab's session state; it must not stop another tab with valid Auth.
-const SHARED_ACCESS_BLOCKS = new Set([
-  "account_denied", "disabled", "password_change_required", "hard_revoked", "missing_identity",
-]);
 
 const display = document.querySelector("#name-display");
 const commentsSection = document.querySelector("#comments-section");
@@ -41,7 +40,7 @@ async function initialize() {
   let accessBlocked = false;
   let practiceHost;
   let currentUserId = null;
-  let warmUp, earTraining;
+  let warmUp, earTraining, coordination, slotCheck, attempts;
   let visitToken;
   let pageDeparted = false;
   let visitOpening = false;
@@ -54,13 +53,38 @@ async function initialize() {
   }
   window.addEventListener("pagehide", () => {
     pageDeparted = true;
-    restoreHome = Boolean(visitToken || visitOpening);
+    restoreHome = Boolean(visitToken || visitOpening || coordination);
+    coordination?.abort();
+    slotCheck?.abort();
     if (visitToken) fingeringCard.clear();
     closeVisit();
   });
+  let journal;
+  const timeUnsaved = () => journal?.hasPending?.() ?? false;
+  const hasVolatileWork = () => timeUnsaved() || hasMemoryAttempts(currentUserId);
+  function confirmDeparture() {
+    return !hasVolatileWork() || window.confirm('Leave this page and discard unsaved practice?');
+  }
+  summaryLink.addEventListener('click', event => {
+    if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !confirmDeparture()) event.preventDefault();
+  });
+  function leaveOrWarn(destination) {
+    if (!hasVolatileWork()) {
+      window.location.replace(destination);
+      return;
+    }
+    const proceed = document.createElement('a');
+    proceed.className = 'text-btn';
+    proceed.href = destination;
+    proceed.textContent = 'Discard unsaved progress and continue';
+    logout.before(proceed);
+  }
   window.addEventListener("pageshow", event => {
-    if (event.persisted && restoreHome) window.location.reload();
-    else pageDeparted = false;
+    if (event.persisted && restoreHome) {
+      if (!hasVolatileWork()) return window.location.reload();
+      blockPracticeAccess();
+      leaveOrWarn(location.href);
+    } else pageDeparted = false;
   });
   if (!notationPilot.student) {
     const notice = document.createElement('p');
@@ -68,8 +92,27 @@ async function initialize() {
     notice.textContent = legacyFingeringNotice;
     document.querySelector('#practice .practice-top').append(notice);
   }
+  // Orange owns its timer until the sheet has closed. The generic host
+  // has no active flow to finalize while that visit is running.
+  let activeCoordination;
+  const finishActiveVisit = () => activeCoordination ?? practiceHost?.finish();
   function blockPracticeAccess() {
     accessBlocked = true;
+    // A failed timing write must never keep the score on screen.
+    document.querySelector('#practice').hidden = true;
+    clearStudentView();
+    document.querySelector('#home').hidden = false;
+    // Keep recovery guidance visible outside the hidden assignment list.
+    piecesSection.before(syncStatus);
+  }
+  function clearStudentView() {
+    pendingProgress();
+    display.textContent = "";
+    commentsSection.hidden = true;
+    commentsList.replaceChildren();
+    pieceList.replaceChildren();
+    coordination?.abort();
+    slotCheck?.abort();
     closeVisit();
     activityMessage.textContent = "";
     warmUp?.dispose();
@@ -93,23 +136,13 @@ async function initialize() {
   logout.addEventListener("click", async (event) => {
     event.preventDefault();
     if (leaving) return;
+    if (!confirmDeparture()) return;
     leaving = true;
-    closeVisit();
-    warmUp?.dispose();
-    earTraining?.dispose();
-    fingeringCard.clear();
+    clearStudentView();
     logout.setAttribute("aria-disabled", "true");
-    commentsSection.hidden = true;
-    piecesSection.hidden = true;
-    modePicker.hidden = true;
-    summaryLink.hidden = true;
-    display.textContent = "";
-    commentsList.replaceChildren();
-    pieceList.replaceChildren();
     pieceStatus.textContent = "";
     syncStatus.textContent = "";
     retrySync.hidden = true;
-    summarySnapshot(safeLocalStorage(), currentUserId, null);
     await browserData.signOut();
     window.location.assign(new URL("../", practiceDirectory()).href);
   });
@@ -139,7 +172,7 @@ async function initialize() {
   }
 
   let memoryOnly = false;
-  let journal = createSessionJournal(window.indexedDB);
+  journal = createSessionJournal(window.indexedDB);
   try {
     await journal.read(current.userId);
   } catch {
@@ -162,25 +195,28 @@ async function initialize() {
       accessChannel = new window.BroadcastChannel(`apartmender-practice-access:${current.userId}`);
     }
   } catch { /* Cross-tab notices are unavailable in this browser. */ }
-  function onRecorderStatus(status, fromPeer = false) {
-    if (leaving || accessBlocked) return;
-    if (!fromPeer && SHARED_ACCESS_BLOCKS.has(status)) {
-      try { accessChannel?.postMessage({ status }); } catch { /* Retry remains local. */ }
+  function onRecorderStatus(status, fromPeer = false, generation) {
+    const revoked = revokesPractice(status);
+    if (!fromPeer && blocksPracticeTabs(status)) {
+      // A cached listener clears every queue on hard_revoked. Only the tab
+      // with the ingestion response knows which upload was refused.
+      try { accessChannel?.postMessage({status:revoked ? "account_denied" : status}); }
+      catch { /* Retry remains local. */ }
     }
-    if (status === "hard_revoked" || status === "missing_identity") {
+    if (revoked) {
       blockPracticeAccess();
-      void practiceHost?.stop();
-      commentsSection.hidden = true;
-      void (async () => {
-        await Promise.all(recorders.map((entry) => entry.clear()));
-        await browserData.signOut();
-        window.location.replace(new URL("../", practiceDirectory()).href);
-      })();
+      // Finish the active visit first. It may belong to a newer generation
+      // than the rejected upload, or the peer may not know a cutoff at all.
+      uploadMessage.textContent = "Practice access has changed. Sign in again.";
+      void Promise.resolve(finishActiveVisit()).finally(() => {
+        if (!fromPeer) return clearRevokedPractice(current.userId, generation, recorders, browserData, hasVolatileWork).finally(pendingProgress);
+      });
       return;
     }
+    if (leaving || accessBlocked) return;
     if (status === "disabled" || status === "password_change_required") {
       blockPracticeAccess();
-      void practiceHost?.finish();
+      void finishActiveVisit();
       uploadMessage.textContent = "Account access has changed. Please contact your teacher.";
       return;
     }
@@ -190,18 +226,19 @@ async function initialize() {
       commentsSection.hidden = true;
       const login = new URL("../", practiceDirectory());
       login.hash = location.hash;
-      void Promise.resolve(practiceHost?.finish()).finally(() => window.location.replace(login.href));
+      void Promise.resolve(finishActiveVisit()).finally(() => leaveOrWarn(login.href));
       return;
     }
     if (practiceAccessLost(status)) {
       blockPracticeAccess();
-      void practiceHost?.finish();
-      if (status === "identity_changed") {
-        display.textContent = "";
-        commentsSection.hidden = true;
-      }
+      void finishActiveVisit();
       uploadMessage.textContent = "Sign in again to sync Practice.";
       retrySync.hidden = true;
+      return;
+    }
+    if (timeUnsaved()) {
+      uploadMessage.textContent = "Practice time is unsaved on this device. Keep this page open until it syncs.";
+      retrySync.hidden = status !== "retry";
       return;
     }
     if (status === "practice_not_ready") {
@@ -210,32 +247,33 @@ async function initialize() {
       return;
     }
     uploadMessage.textContent = {
-      retry: memoryOnly
-        ? "Practice is unsaved on this device. Retry before closing this page."
-        : "Practice is waiting to sync. Retry when connected.",
+      retry: "Practice is waiting to sync. Retry when connected.",
       rejected: "A Practice Session was rejected and will not retry. Contact your teacher.",
       synced: "",
     }[status] ?? "";
     retrySync.hidden = status !== "retry";
   }
   accessChannel?.addEventListener("message", (event) => {
-    if (SHARED_ACCESS_BLOCKS.has(event.data?.status)) {
+    if (blocksPracticeTabs(event.data?.status)) {
       onRecorderStatus(event.data.status, true);
     }
   });
   try {
     const uploads = createUploadStatus();
-    const queueStatus = (key, state) => onRecorderStatus(uploads.update(key, state));
+    const queueStatus = (key, state, generation) => {
+      if (accessBlocked) pendingProgress();
+      onRecorderStatus(uploads.update(key, state), false, generation);
+    };
     function createRecorder(partitionKey) {
       // Keep v2 markers and pending events out of legacy clients' v1 bucket.
       // Both versions still share the same Student-wide ownership lock.
       const options = {userId: current.userId, partitionKey, submit: event => accessBlocked || leaving
         ? Promise.resolve({outcome:"retry"}) : browserData.ingestPractice(event, current.userId)};
-      const currentRecorder = createSessionRecorder({...options, journal, onStatus:state => queueStatus(partitionKey,state),
+      const currentRecorder = createSessionRecorder({...options, journal, onStatus:(state,generation) => queueStatus(partitionKey,state,generation),
         ownership: memoryOnly ? undefined : createSessionOwnership(locks, current.userId),
         syncWhenAnotherTabActive: Boolean(accessChannel)});
       recorders.push(currentRecorder);
-      if (backlogJournal) recorders.push(createSessionRecorder({...options, journal:backlogJournal, onStatus:state => queueStatus("backlog:"+partitionKey,state),
+      if (backlogJournal) recorders.push(createSessionRecorder({...options, journal:backlogJournal, onStatus:(state,generation) => queueStatus("backlog:"+partitionKey,state,generation),
         ownership:createSessionOwnership(null, current.userId)}));
       return currentRecorder;
     }
@@ -249,7 +287,7 @@ async function initialize() {
     pieceStatus.textContent = "Practice storage is unavailable. Please reconnect later.";
     return;
   }
-  const readPlan = () => browserData.readAssignments({practiceSlots:true, expectedUserId:current.userId});
+  const readPlan = signal => browserData.readAssignments({practiceSlots:true, signal, expectedUserId:current.userId});
   const [assignmentRead, generationRead] = await Promise.all([
     readPlan(), browserData.readPracticeGeneration(current.userId),
   ]);
@@ -292,6 +330,7 @@ async function initialize() {
 
   const catalog = await loadCatalog();
   if (leaving || accessBlocked) return;
+  let coordinationAvailable = false;
   function assignmentHome(assignments) {
     const home = buildAssignmentHome(assignments, catalog ?? []);
     if (catalog === null) {
@@ -305,7 +344,31 @@ async function initialize() {
     } else {
       pieceStatus.textContent = "";
     }
-    return home.pieces;
+    // Older cached shells lack the dedicated sheet. Other slots remain usable.
+    const pieces = document.querySelector('#coordination') ? home.pieces : home.pieces.filter(piece => !piece.coordination);
+    coordinationAvailable = pieces.some(piece => piece.coordination);
+    pendingProgress();
+    return pieces;
+  }
+  attempts = attemptJournal(current.userId, generationRead.credentialGeneration);
+  function pendingProgress() {
+    const notice = document.querySelector('#pending-progress');
+    if (!notice) return;
+    if (!leaving && accessBlocked && timeUnsaved()) {
+      notice.hidden = false;
+      notice.textContent = 'Practice time is unsaved. Leaving this page could lose it.';
+      return;
+    }
+    notice.hidden = leaving || !attempts?.pending();
+    if (notice.hidden) { notice.textContent = ''; return; }
+    if (!accessBlocked && !coordinationAvailable) {
+      const storage = attempts.memoryOnly() ? 'Closing this tab will lose unsaved progress.' : 'Unconfirmed progress is stored on this device.';
+      notice.textContent = storage + ' Retry when Coordination & Continuity is assigned and available again.';
+      return;
+    }
+    notice.textContent = accessBlocked
+      ? 'Some changes may be unsaved. Leaving this page could lose them.'
+      : 'Unconfirmed progress. Reopen Coordination & Continuity before closing this page.';
   }
   const initialPieces = assignmentHome(assignmentRead.assignments);
   let homeRead = 0;
@@ -328,17 +391,79 @@ async function initialize() {
   retrySync.addEventListener("click", () => { void syncAll().catch(() => {}); });
   const authorizeStart = createPracticeStart({
     readAssignments: readPlan,
-    readGeneration: () => browserData.readPracticeGeneration(current.userId),
+    readGeneration: signal => browserData.readPracticeGeneration(current.userId, signal),
     initialGeneration: generationRead.credentialGeneration,
     durable: !memoryOnly,
   });
+  async function openJournal(signal) {
+    const fresh = await verifiedGeneration(browserData, current.userId, signal, onRecorderStatus);
+    if (fresh === null) {
+      if (!accessBlocked) pieceStatus.textContent = 'Reconnect to load progress.';
+      return null;
+    }
+    if (fresh !== attempts.generation) attempts = attemptJournal(current.userId, fresh);
+    return attempts;
+  }
+  function accessScreen(onCancel) {
+    // The score and Student Home must stay hidden until access is known.
+    const screen = document.createElement('main');
+    screen.className = 'screen';
+    const status = document.createElement('p');
+    status.setAttribute('role','status');
+    status.textContent = 'Checking access. Unsaved practice may be lost if you leave this page.';
+    const cancel = document.createElement('button');
+    cancel.className = 'text-btn';
+    cancel.textContent = 'Stop checking';
+    screen.append(status,cancel);
+    document.body.append(screen);
+    cancel.onclick = onCancel;
+    return () => screen.remove();
+  }
+  async function checkDeniedSlot(piece) {
+    if (leaving || accessBlocked || pageDeparted) return;
+    slotCheck = new AbortController();
+    const {signal} = slotCheck;
+    const dismiss = accessScreen(() => slotCheck.abort());
+    const plan = await readUntilCancelled(signal, () => readPlan(signal)).finally(() => {
+      dismiss();
+      slotCheck = undefined;
+    });
+    if (leaving || accessBlocked || pageDeparted) return;
+    if (plan.outcome === 'assignments_loaded' &&
+        !stillAssigned(plan.assignments, piece)) {
+      practiceHost.updatePieces(assignmentHome(plan.assignments));
+      pieceStatus.textContent = 'The assignments changed. Choose a current slot.';
+    } else {
+      onRecorderStatus(practiceAccessLost(plan.outcome) ? plan.outcome : 'unauthenticated');
+    }
+  }
   practiceHost = mountPractice({ pieces: initialPieces, presentation: fingeringCard, lifecycle: {
     onHome: refreshHome,
-    open: async (piece) => {
+    timeNotice: () => uploadMessage.textContent,
+    loadingNotice: () => hasVolatileWork() ? 'Unsaved practice. Keep this tab open.' : uploadMessage.textContent,
+    accessScreen,
+    onCoordinationHome() {
+      if (!pieceStatus.textContent) void refreshHome();
+    },
+    async coordination(piece) {
+      pieceStatus.textContent = '';
+      if (leaving || accessBlocked || pageDeparted) return;
+      coordination = new AbortController();
+      try {
+        activeCoordination = coordinationVisit({piece, lifecycle:this, browserData, student:current.userId,
+          controller:coordination, openJournal, onAccessLost:onRecorderStatus, checkDeniedSlot});
+        await activeCoordination;
+      } finally {
+        activeCoordination = undefined;
+        coordination = undefined;
+        pendingProgress();
+      }
+    },
+    open: async (piece, signal) => {
       if (accessBlocked) return false;
       homeRead++;
-      const authority = await authorizeStart(piece);
-      if (leaving || accessBlocked) return false;
+      const authority = await authorizeStart(piece, signal);
+      if (signal?.aborted || leaving || accessBlocked) return false;
       if (authority.outcome === "archived") {
         practiceHost.updatePieces(assignmentHome(authority.assignments));
         pieceStatus.textContent = piece.instructionId ? "The assignments changed. Choose a current slot." : "This Piece is no longer assigned.";
@@ -360,6 +485,7 @@ async function initialize() {
         pieceStatus.textContent = "The assigned hand is unavailable in this edition.";
         return false;
       }
+      if (piece.coordination && attempts.discardIfObsolete(authority.credentialGeneration)) return false;
       recorder = piece.instructionId ? scopedRecorder : legacyRecorder;
       let entryFailure;
       const needsVisit = piece.instructionId && fingeringCard.supports(piece);
@@ -403,7 +529,7 @@ async function initialize() {
         pieceStatus.textContent = entryFailure ? "Personalized notation is unavailable. Reconnect and reopen the passage."
           : "Practice is already open in another tab or unavailable here.";
       }
-      if (accessBlocked || leaving || pageDeparted) {
+      if (signal?.aborted || accessBlocked || leaving || pageDeparted) {
         closeVisit();
         await recorder.cancelOpen();
         return false;
@@ -412,17 +538,20 @@ async function initialize() {
     },
     canContinue: () => !accessBlocked && !leaving && !pageDeparted,
     cancel: () => { closeVisit(); return recorder.cancelOpen(); },
-    pause: (elapsedMs) => recorder.pause(elapsedMs),
+    pause: (elapsedMs, checkpoint) => recorder.pause(elapsedMs, checkpoint),
     resume: async () => {
       const resumed = await recorder.resume();
       if (!resumed) closeVisit();
       return resumed;
     },
-    finish: async elapsedMs => {
-      await recorder.finish(elapsedMs);
+    finish: async (elapsedMs, policy) => {
+      await recorder.finish(elapsedMs, policy ?? {closedSheet:accessBlocked});
       closeVisit();
     },
-    onUnavailable: (message) => { pieceStatus.textContent = message; },
+    onUnavailable: (message) => {
+      if (accessBlocked) activityMessage.textContent = 'Practice time could not be saved. Reopen Practice to recover the last checkpoint.';
+      else pieceStatus.textContent = message;
+    },
   } });
   piecesSection.hidden = false;
   modePicker.hidden = false;

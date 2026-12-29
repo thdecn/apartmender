@@ -1,0 +1,216 @@
+import { clearRevokedPractice } from '../docs/login/practice/revocation.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { attemptJournal, clearAttempts } from '../docs/login/practice/coordination/attempts.js';
+import { coordinationStore } from '../docs/login/practice/coordination/store.js';
+import { exerciseVersion } from '../docs/login/practice/coordination/progress.js';
+import { memoryStore } from '../e2e/coordination-store.js';
+
+test('revocation removes only that Student’s attempts and a new credential generation cannot replay them', () => {
+  for (const student of ['first','other']) {
+    attemptJournal(student,1).save(exerciseVersion,{operation_id:'pending'});
+  }
+  assert.equal(attemptJournal('first',2).pending(),false);
+  assert.equal(attemptJournal('first',1).pending(),false);
+  assert.equal(attemptJournal('other',1).pending(),true);
+  clearAttempts('other');
+  assert.equal(attemptJournal('other',1).pending(),false);
+});
+
+test('a stale attempt survives failed refresh and reopening until the conflict is acknowledged', async () => {
+  const scope = {student:'returning',exerciseVersion};
+  const journal = attemptJournal(scope.student,1);
+  journal.save(exerciseVersion,{operation_id:'pending',expected_revision:1});
+  const backend = memoryStore();
+  let failed = false;
+  function open() {
+    return coordinationStore({journal,signal:new AbortController().signal,browserData:{
+      async readPracticeGeneration() { return {outcome:'generation_loaded',credentialGeneration:1}; },
+      async coordinationProgress(student, exercise, operation) {
+        if (operation) return {data:await backend.apply(scope,operation)};
+        if (!failed) { failed = true; return {outcome:'retry'}; }
+        return {data:await backend.load(scope)};
+      },
+    }});
+  }
+  await assert.rejects(open().load(scope), /Progress unavailable/);
+  const reopened = open();
+  await reopened.load(scope);
+  assert.match(reopened.conflictNotice(),/Not counted/);
+  assert.equal(journal.entries(exerciseVersion)[0].reason,'stale');
+  assert.equal(journal.pending(),true);
+  const remove = journal.forget;
+  journal.forget = () => false;
+  reopened.acknowledge();
+  assert.match(reopened.conflictNotice(),/Not counted.*cleanup failed/);
+  assert.equal(journal.pending(),true);
+  journal.forget = remove;
+  reopened.acknowledge();
+  assert.equal(reopened.conflictNotice(),'');
+  assert.equal(journal.pending(),false);
+});
+
+test('a later generation prevents replay before the progress RPC is issued', async () => {
+  const scope = {student:'reactivated',exerciseVersion};
+  const journal = attemptJournal(scope.student,1);
+  journal.save(exerciseVersion,{operation_id:'previous'});
+  let denied;
+  const store = coordinationStore({journal,signal:new AbortController().signal,onAccessLost:status => { denied = status; },
+    browserData:{
+      async readPracticeGeneration() { return {outcome:'generation_loaded',credentialGeneration:2}; },
+      async coordinationProgress() { assert.fail('obsolete operation sent'); },
+    }});
+  await assert.rejects(store.load(scope), /Generation changed/);
+  assert.equal(denied,'unauthenticated');
+  assert.equal(journal.pending(),false);
+});
+
+test('an incomplete receipt cannot drop a pending rating', async () => {
+  const scope = {student:'receipt',exerciseVersion}, journal = attemptJournal(scope.student,1);
+  const snapshot = await memoryStore().load(scope);
+  const receipt = {...snapshot,outcome:'applied',revision:1};
+  const operation = {action:'correct',operation_id:'retry',group_first:18,expected_revision:0};
+  const store = coordinationStore({journal,signal:new AbortController().signal,browserData:{
+    async readPracticeGeneration() { return {outcome:'generation_loaded',credentialGeneration:1}; },
+    async coordinationProgress() { return {data:receipt}; },
+  }});
+  await assert.rejects(store.apply(scope,operation),/Progress unavailable/);
+  receipt.appliedRevision = 1;
+  receipt.groups[18] = {};
+  await assert.rejects(store.apply(scope,operation),/Progress unavailable/);
+  assert.deepEqual(journal.entries(exerciseVersion)[0].operation,operation);
+  clearAttempts(scope.student);
+});
+
+test('a late denial cannot widen cleanup to a recovered Student or a different account', async () => {
+  for (const outcome of ['account_denied','retry','generation_loaded']) {
+    const recovered = attemptJournal('returned',2);
+    recovered.save(exerciseVersion,{operation_id:'recent'});
+    const old = attemptJournal('returned',1);
+    old.save(exerciseVersion,{operation_id:'old'});
+    const cleared = [];
+    let reads = 0;
+    await clearRevokedPractice('returned',1,[{clear:async through => cleared.push(through)}],{
+      sessionIdentity:async () => ({userId:++reads === 1 || outcome !== 'retry' ? 'returned' : 'different'}),
+      readPracticeGeneration:async () => ({outcome,credentialGeneration:outcome === 'generation_loaded' ? 2 : undefined}),
+      signOut:async () => assert.fail('newer account signed out'),
+    });
+    assert.deepEqual(cleared,[1]);
+    assert.equal(old.pending(),false);
+    assert.equal(recovered.pending(),true);
+    clearAttempts('returned');
+  }
+});
+
+test('failed cleanup retries the same cutoff without touching another Student', async () => {
+  const calls = [];
+  await clearRevokedPractice('old',1,[{clear:async through => {
+    calls.push(through);
+    if (calls.length === 1) throw Error('unavailable');
+  }}],{sessionIdentity:async () => ({userId:'other'})});
+  assert.deepEqual(calls,[1,1]);
+});
+
+test('revocation retries a blocked attempt removal', async () => {
+  const key = 'apartmender:attempt:blocked:1:pending:1';
+  let failed = false;
+  const storage = {[key]:'{}',removeItem(key) {
+    if (!failed) { failed = true; throw Error('unavailable'); }
+    delete this[key];
+  }};
+  globalThis.window = {localStorage:storage};
+  try {
+    await clearRevokedPractice('blocked',1,[],{sessionIdentity:async () => ({userId:'other'})});
+    assert.equal(failed,true);
+    assert.equal(storage[key],undefined);
+  } finally { delete globalThis.window; }
+});
+
+test('a stalled recovery lookup cannot navigate away from a newer memory-only rating', async () => {
+  const recovered = attemptJournal('offline',2);
+  recovered.save(exerciseVersion,{operation_id:'recent'});
+  let checks = 0;
+  await clearRevokedPractice('offline',1,[],{
+    sessionIdentity:async () => ({userId:'offline'}),
+    readPracticeGeneration:async () => { checks++; return {outcome:'practice_unavailable'}; },
+    signOut:async () => assert.fail('lost newer attempt'),
+  });
+  assert.equal(checks,2);
+  assert.equal(recovered.memoryOnly(),true);
+  clearAttempts('offline');
+});
+
+test('unreadable storage blocks a new Ready until earlier attempts can be reconciled', () => {
+  const storage = {
+    setItem(key,value) { this[key] = value; },
+    getItem(key) { return this[key]; },
+    removeItem(key) { delete this[key]; },
+  };
+  let blocked = false;
+  globalThis.window = {get localStorage() {
+    if (blocked) throw Error('unavailable');
+    return storage;
+  }};
+  try {
+    const journal = attemptJournal('offline-return',1);
+    const operation = {operation_id:'pending',action:'correct'};
+    const key = journal.save(exerciseVersion,operation);
+    blocked = true;
+    assert.equal(journal.pending(),true);
+    assert.throws(()=>journal.entries(exerciseVersion),/Cannot read/);
+    blocked = false;
+    assert.deepEqual(journal.entries(exerciseVersion),[{key,operation}]);
+    journal.forget(key);
+    assert.equal(journal.pending(),false);
+  } finally { delete globalThis.window; }
+});
+
+test('cleanup retry removes a confirmed attempt without replaying it or reporting lost credit',async () => {
+  const scope = {student:'cleanup',exerciseVersion}, journal = attemptJournal(scope.student,1);
+  const backend = memoryStore();
+  const store = coordinationStore({journal,signal:new AbortController().signal,browserData:{
+    async readPracticeGeneration() { return {outcome:'generation_loaded',credentialGeneration:1}; },
+    async coordinationProgress(student, exercise, operation) { return {data:await backend.apply(scope,operation)}; },
+  }});
+  const remove = journal.forget;
+  journal.forget = () => false;
+  await store.apply(scope,{operation_id:'confirmed',expected_revision:0,action:'ready',tempo:50});
+  assert.match(store.conflictNotice(),/^Local cleanup failed/);
+  journal.forget = remove;
+  store.acknowledge();
+  assert.equal(store.conflictNotice(),'');
+  assert.equal(journal.pending(),false);
+  assert.equal(backend.writes.length,1);
+});
+
+test('successful offline replay needs no disk cleanup on a memory-only device',async () => {
+  globalThis.window = {get localStorage() { throw Error('unavailable'); }};
+  const scope = {student:'no-storage',exerciseVersion};
+  try {
+    const journal = attemptJournal(scope.student,1), backend = memoryStore();
+    journal.save(exerciseVersion,{operation_id:'pending',action:'correct',expected_revision:0,
+      group_first:18,performed_at:'2026-12-29T12:00:00Z'});
+    const store = coordinationStore({journal,signal:new AbortController().signal,browserData:{
+      async readPracticeGeneration() { return {outcome:'generation_loaded',credentialGeneration:1}; },
+      async coordinationProgress(student, exercise, operation) {
+        return {data:operation ? await backend.apply(scope,operation) : await backend.load(scope)};
+      },
+    }});
+    assert.equal((await store.load(scope)).groups[18].streak,1);
+    assert.equal(store.conflictNotice(),'');
+    assert.equal(journal.pending(),false);
+  } finally { delete globalThis.window; }
+});
+
+test('memory-only quarantine still removes an earlier durable copy',() => {
+  const storage = {setItem(key,value){this[key]=value;},removeItem(key){delete this[key];}};
+  globalThis.window = {localStorage:storage};
+  try {
+    const journal = attemptJournal('mixed-storage',1), operation = {operation_id:'pending'};
+    const key = journal.save(exerciseVersion,operation);
+    storage.setItem = () => { throw Error('quota'); };
+    journal.quarantine(key,operation,'stale');
+    assert.equal(journal.forget(key),true);
+    assert.equal(storage[key],undefined);
+  } finally { delete globalThis.window; }
+});

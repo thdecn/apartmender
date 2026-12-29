@@ -1,3 +1,7 @@
+import { teacherRows } from '../docs/login/teacher/teacher-model.js';
+import { memoryStore } from './coordination-store.js';
+import { exerciseVersion } from '../docs/login/practice/coordination/progress.js';
+
 import { test, expect } from '@playwright/test';
 import { serveSite } from './site.js';
 
@@ -11,18 +15,33 @@ let site, slots, uploads, holdUploads;
 test.use({viewport:{width:1024,height:768}});
 test.beforeEach(async ({page}) => {
   slots = [makeSlot(1,'left',4,6),null,makeSlot(2,'together',4,6)];
-  let visit;
   uploads = []; holdUploads = false; site = await serveSite();
+  await openStudent(page);
+});
+
+function delayedResponse(page) {
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  page.once('close',release);
+  return {held, release};
+}
+
+async function openStudent(page) {
+  let visit;
   await page.route(/https:\/\/fonts\./, route => route.abort());
   await page.route('**/login/supabase.js?*', route => route.fulfill({contentType:'text/javascript',body:`
     import {createBrowserData} from '/login/browser-data.js?auth=operator-onboarding-v1&passages=1';
     const user = {id:'${student}'};
-    const auth = {getUser:async()=>({data:{user}}), getSession:async()=>({data:{session:{access_token:'fixture-token',user:{id:sessionStorage.getItem('test-actor') ?? user.id}}}}),
+    const auth = {getUser:async()=>({data:{user}}), getSession:async()=>window.heldAuth ?? ({data:{session:{access_token:window.testToken ?? 'fixture-token',user:{id:sessionStorage.getItem('test-actor') ?? user.id}}}}),
       onAuthStateChange(cb){queueMicrotask(()=>cb('INITIAL_SESSION',{user}));return {data:{subscription:{unsubscribe(){}}}};}};
     const client = {auth, rpc(name,args){
       const headers = {};
       return {
-        abortSignal(signal){this.signal=signal;return this;},
+        abortSignal(signal){
+          this.signal=signal;
+          signal.addEventListener('abort',()=>{ (window.cancelledReads ??= []).push(name); },{once:true});
+          return this;
+        },
         setHeader(key,value){headers[key]=value;return this;},
         then(resolve,reject){return fetch('/rpc/'+name,{method:'POST',headers,signal:this.signal,body:JSON.stringify(args??{})})
           .then(async r=>{const result=await r.json();return {status:r.status,data:r.ok?result:null,error:r.ok?null:result};})
@@ -31,11 +50,12 @@ test.beforeEach(async ({page}) => {
     }};
     const data=createBrowserData({config:{projectUrl:location.origin,publishableKey:'fixture'},createClient:()=>client,storage:localStorage,location,history});
     export const browserData={...data,acceptInvitation:async()=>({outcome:'no_invitation'}),
-      readPracticeGeneration:async()=>({outcome:'generation_loaded',credentialGeneration:1}),
+      readPracticeGeneration:async (...args)=>window.generationCheck ?? data.readPracticeGeneration(...args),
       readStudent:async()=>({outcome:'student_loaded',student:{name:'Student'}})};
   `}));
   await page.route('**/rpc/*', async route => {
     const name=route.request().url().split('/').at(-1), args=route.request().postDataJSON();
+    if (name==='student_practice_generation_v1') return route.fulfill({json:{contractVersion:1,outcome:'generation',credentialGeneration:1}});
     if (name==='student_practice_slots_v1') return route.fulfill({json:{contractVersion:1,outcome:'plan',revision:'test',slots}});
     if (name==='student_open_fingering_visit_v1') {
       const slot = slots.find(s => s?.instructionId === args.requested_instruction_id);
@@ -55,13 +75,13 @@ test.beforeEach(async ({page}) => {
     }
     if (name==='student_ingest_practice_session_v2') {
       uploads.push(args.payload);
-      return holdUploads ? route.abort() : route.fulfill({json:{contractVersion:2,outcome:'duplicate',eventId:args.payload.eventId}});
+      return holdUploads ? route.abort() : route.fulfill({json:{contractVersion:2,outcome:'accepted',eventId:args.payload.eventId}});
     }
     return route.fulfill({json:{enabled:false}});
   });
   await page.goto(site.origin+'/login/practice/');
   await expect(page.getByRole('button',{name:/Slot 1 .*Left hand .*Bars 4–6/})).toBeVisible();
-});
+}
 test.afterEach(async()=>{ await site.close(); });
 
 async function measure(page,n) {
@@ -309,8 +329,7 @@ test('Weekly Summary shows a scoped upload in flight alongside a quarantined leg
       Object.values(bucket.queue)[0].state='rejected';
     });
   },student);
-  let release;
-  const held = new Promise(resolve=>{release=resolve;});
+  const {held,release} = delayedResponse(page);
   await page.route('**/rpc/student_ingest_practice_session_v2', async route=>{
     await held;
     const event=route.request().postDataJSON().payload;
@@ -335,9 +354,14 @@ test('returning Home during password recovery hands the Student back to Login wi
   expect(await page.evaluate(key=>localStorage.getItem(key),marker)).toBe(record);
 });
 
-test('red slot runs three timed cards in order and uploads one scoped visit', async ({page}) => {
+function redSlot() {
   const red = {...makeSlot(3,'together',null,null),slug:'mozart-k545-1-red'};
   red.assignmentId = red.instructionId;
+  return red;
+}
+
+test('red slot runs three timed cards in order and uploads one scoped visit', async ({page}) => {
+  const red = redSlot();
   slots = [red, slots[0], slots[2]];
   await page.clock.install();
   await page.evaluate(() => localStorage.setItem('apartmender.practice-mode','hard'));
@@ -373,4 +397,814 @@ test('red slot runs three timed cards in order and uploads one scoped visit', as
   await expect(page.locator('#piece-status')).toContainText('Red cards unavailable');
   await expect(page.locator('#home')).toBeVisible();
   expect(uploads).toHaveLength(1);
+});
+
+async function startSeededGroup(open,sheet) {
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('2/5 correct');
+}
+
+async function assignCoordination(page, loseResponse = true) {
+  const slot = {...makeSlot(3,'together',null,null),slug:'mozart-k545-1-orange'};
+  slot.assignmentId = '77777777-7777-4777-8777-777777777777';
+  slots[1] = slot;
+  const store = memoryStore(), scope = {student, exerciseVersion};
+  const snapshot = await store.load(scope);
+  for (const [key, group] of Object.entries(snapshot.groups)) {
+    if (key !== '18') Object.assign(group,{stage:'retrieve',graduated:true,graduationDay:'2026-02-01'});
+  }
+  Object.assign(snapshot.groups[18], {start:20,streak:2});
+  store.seed(scope, snapshot);
+  return coordinationDevice(page,store,scope,loseResponse);
+}
+
+async function coordinationDevice(page, store, scope, loseResponse = false) {
+  const account = {expected_student:student,exercise:exerciseVersion};
+  await page.route('**/rpc/student_orange_progress_v1', async route => {
+    expect(route.request().postDataJSON()).toEqual(account);
+    await route.fulfill({json:await store.load(scope)});
+  });
+  await page.route('**/rpc/apply_orange_progress_v1', async route => {
+    const args = route.request().postDataJSON();
+    expect(args).toEqual({...account, expected_revision:expect.any(Number), operation_id:expect.any(String),
+      action:expect.any(String), performed_at:expect.any(String),
+      group_first:args.action === 'ready' ? null : 18, tempo:args.action === 'ready' ? expect.any(Number) : null});
+    const {expected_student,exercise,...operation} = args;
+    const json = await store.apply(scope, operation);
+    if (loseResponse && operation.action === 'correct' && json.outcome === 'applied') return route.abort();
+    await route.fulfill({json});
+  });
+  await page.clock.install();
+  await page.reload();
+  return {store, scope, slot:slots[1], open:() => page.getByRole('button',{name:'Coordination & Continuity'}).click(),
+    sheet:page.locator('#coordination')};
+}
+
+test('coordination restores tempo and chain, retries after reload and records only active time', async ({page}) => {
+  const {store, scope, slot, open, sheet} = await assignCoordination(page);
+  const click = name => sheet.getByRole('button',{name,exact:true}).click();
+  await open();
+  await expect(sheet).toContainText('50 BPM');
+  await click('Home');
+  await open();
+  await click('Faster'); await click('Faster');
+  await page.clock.fastForward(25000);
+  await click('Ready');
+  await expect(sheet).toContainText('Play bars 20–21 · 2/5');
+  await page.clock.fastForward(3000);
+  await click('Pause');
+  await page.clock.fastForward(20000);
+  await click('Resume');
+  await expect(sheet.getByText('Correct',{exact:true})).toBeEnabled();
+  await page.clock.fastForward(2000);
+  await click('Correct');
+  await expect(sheet).toContainText('Save unconfirmed');
+  await click('Home');
+  await expect.poll(() => uploads.length).toBe(1);
+  expect(uploads[0]).toMatchObject({instructionId:slot.instructionId, assignmentId:slot.assignmentId, durationSeconds:5});
+  await page.reload();
+  await open();
+  await expect(sheet).toContainText('60 BPM');
+  await click('Ready');
+  await expect(sheet).toContainText('Play bars 20–21 · 3/5');
+  expect(store.writes.filter(op => op.action === 'correct')).toHaveLength(1);
+  expect((await store.load(scope)).groups[18].streak).toBe(3);
+});
+
+test('graduation persists on the assigned button without an empty session', async ({page}) => {
+  const {store,scope,open,sheet} = await assignCoordination(page);
+  const snapshot = await store.load(scope);
+  Object.assign(snapshot.groups[18], {stage:'retrieve', mode:'internal', pending:19, pool:[21,20],
+    covered:[19,20,21], easyDays:['2026-02-01','2026-02-03','2026-02-05']});
+  store.seed(scope,snapshot);
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('Play bars 19–21');
+  await sheet.getByText('Graduate',{exact:true}).click();
+  await expect(sheet).toContainText('All groups graduated');
+  await sheet.getByText('Home',{exact:true}).click();
+  await open();
+  await expect(sheet).toContainText('All groups graduated');
+  expect(uploads).toHaveLength(0);
+});
+
+test('a different account cannot see an in-flight coordination response', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page);
+  await open();
+  await expect(sheet).toContainText('50 BPM');
+  await page.route('**/rpc/apply_orange_progress_v1', async route => {
+    await page.evaluate(() => sessionStorage.setItem('test-actor',crypto.randomUUID()));
+    await route.fallback();
+  });
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toBeHidden();
+  await expect(sheet).toBeEmpty();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  expect(uploads).toHaveLength(0);
+});
+
+test('a stale device cannot apply a rating to a newer prompt', async ({page}) => {
+  const {store, scope, open, sheet} = await assignCoordination(page);
+  await startSeededGroup(open,sheet);
+  const current = await store.load(scope);
+  current.revision++;
+  current.groups[18].streak = 4;
+  store.seed(scope,current);
+  await sheet.getByText('Correct',{exact:true}).click();
+  await expect(sheet).toContainText('Progress changed');
+  await sheet.getByText('Home',{exact:true}).click();
+  await open();
+  await expect(sheet).toContainText('Not counted: correct');
+  await sheet.getByText('Dismiss notice').click();
+  await expect(sheet.getByText('Dismiss notice')).toBeHidden();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('4/5 correct');
+});
+
+test('coordination clears private Home content on a definitive expired session', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page);
+  await open();
+  await expect(sheet).toContainText('50 BPM');
+  await page.route('**/rpc/apply_orange_progress_v1', route => route.fulfill({status:401,json:{}}));
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator('#pending-progress')).toBeVisible();
+  await expect(page.locator('#pending-progress')).toContainText('Some changes may be unsaved');
+  for (const id of ['name-display','comments-list','piece-list']) await expect(page.locator('#'+id)).toBeEmpty();
+});
+
+async function finishCoordinationRound(page) {
+  const {open,store,scope,sheet} = await assignCoordination(page);
+  const snapshot = await store.load(scope);
+  Object.assign(snapshot.groups[18], {start:18,streak:4});
+  store.seed(scope,snapshot);
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('4/5 correct');
+  await page.clock.fastForward(2500);
+  await sheet.getByText('Correct',{exact:true}).click();
+  await sheet.getByText('Retry save',{exact:true}).click();
+  await expect(sheet).toContainText('Round complete');
+  return {open,sheet};
+}
+
+test('coordination finishes one session before leaving the completion screen', async ({page}) => {
+  const {open,sheet} = await finishCoordinationRound(page);
+  await expect.poll(() => uploads.length).toBe(1);
+  expect(uploads[0].durationSeconds).toBe(2);
+  const event = uploads[0];
+  const instruction = slots.find(slot => slot?.instructionId === event.instructionId);
+  expect(instruction.assignmentId).toBe(event.assignmentId);
+  const handSeconds = {left:0,right:0,together:0};
+  handSeconds[instruction.hands] += event.durationSeconds;
+  const [row] = teacherRows([{studentId:student,completedWeek:{studentTimeZone:'UTC',
+    startsAt:event.clientStartedAt,endsAt:event.clientEndedAt},pieces:[{slug:instruction.slug,
+    baselineStatus:'no_baseline',totalSeconds:event.durationSeconds,handSeconds}]}],[]);
+  expect(row).toMatchObject({together:'<1 min',left:'0 min',right:'0 min',minutes:'<1 min'});
+  await sheet.getByText('Home',{exact:true}).click();
+  await open();
+  await expect(sheet).toContainText('50 BPM');
+  expect(uploads).toHaveLength(1);
+});
+
+async function fillAttemptStorage(page) {
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key.startsWith('apartmender:attempt:')) throw new DOMException('Full','QuotaExceededError');
+      set.call(this,key,value);
+    };
+  });
+}
+
+test('coordination retries online in memory when the attempt journal is full', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page);
+  await fillAttemptStorage(page);
+  await startSeededGroup(open,sheet);
+  await page.evaluate(() => {
+    window.generationCheck = new Promise(resolve => { window.completeCheck = resolve; });
+  });
+  await sheet.getByText('Correct',{exact:true}).click();
+  await expect(sheet.getByRole('alert')).toContainText('only in this tab');
+  await page.evaluate(() => {
+    window.completeCheck({outcome:'generation_loaded',credentialGeneration:1});
+  });
+  await expect(sheet).toContainText('Save unconfirmed');
+  await sheet.getByText('Home',{exact:true}).click();
+  await expect(page.locator('#pending-progress')).toBeVisible();
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('3/5 correct');
+});
+
+test('coordination rejection remains visible without blocking subsequent visits', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page);
+  await open();
+  let submissions = 0;
+  await page.route('**/rpc/apply_orange_progress_v1', route => {
+    submissions++;
+    return route.fulfill({status:400,json:{code:'22023'}});
+  });
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('Attempt rejected');
+  await sheet.getByText('Home',{exact:true}).click();
+  await open();
+  await expect(sheet).toContainText('50 BPM');
+  expect(submissions).toBe(1);
+  await sheet.getByText('Dismiss notice').click();
+  await expect(sheet.getByText('Dismiss notice')).toBeHidden();
+  await sheet.getByText('Home',{exact:true}).click();
+  await expect(page.locator('#pending-progress')).toBeHidden();
+});
+
+test('older practice HTML keeps existing slots without coordination controls', async ({page}) => {
+  await assignCoordination(page);
+  await page.route('**/login/practice/', async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace(/.*id="(?:pending-progress|coordination)".*/g,'');
+    await route.fulfill({response,body});
+  });
+  await page.reload();
+  await expect(page.locator('[data-practice-piece]')).toHaveCount(2);
+  await expect(page.getByRole('button',{name:/Slot 1 .*Left hand/})).toBeVisible();
+});
+
+test('portrait Resume cannot reset the coordination session cutoff', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page);
+  await startSeededGroup(open,sheet);
+  await page.clock.fastForward(2500);
+  await sheet.getByText('Pause',{exact:true}).click();
+  await page.setViewportSize({width:450,height:850});
+  await expect.poll(() => page.evaluate(() => matchMedia('(orientation: portrait)').matches)).toBe(true);
+  await page.clock.fastForward(3600000);
+  await sheet.getByText('Resume',{exact:true}).evaluate(button => button.click());
+  await page.clock.fastForward(23*3600000 + 5000);
+  await page.setViewportSize({width:1024,height:768});
+  await expect.poll(() => page.evaluate(() => matchMedia('(orientation: landscape)').matches)).toBe(true);
+  await expect(sheet).toBeHidden();
+  await expect.poll(() => uploads.length).toBe(1);
+  expect(uploads[0].durationSeconds).toBe(2);
+});
+
+test('coordination load failure remains visible on Home', async ({page}) => {
+  const {open} = await assignCoordination(page);
+  await page.route('**/rpc/student_orange_progress_v1', route => route.abort());
+  await open();
+  await expect(page.locator('#piece-status')).toContainText('Progress unavailable');
+});
+
+test('two isolated coordination installations share the saved chain and tempo', async ({page,browser}) => {
+  const first = await assignCoordination(page);
+  const snapshot = await first.store.load(first.scope);
+  snapshot.groups[18].streak = 1;
+  first.store.seed(first.scope,snapshot);
+  await first.open();
+  await first.sheet.getByText('Ready',{exact:true}).click();
+  await first.sheet.getByText('Correct',{exact:true}).click();
+  await first.sheet.getByText('Retry save',{exact:true}).click();
+  await expect(first.sheet).toContainText('2/5 correct');
+  await first.sheet.getByText('Home',{exact:true}).click();
+  await withSecondDevice(browser,first,async second => {
+    await second.open();
+    await second.sheet.getByText('Faster').click();
+    await second.sheet.getByText('Faster').click();
+    await second.sheet.getByText('Ready',{exact:true}).click();
+    await expect(second.sheet).toContainText('Play bars 20–21 · 2/5');
+    await second.sheet.getByText('Correct',{exact:true}).click();
+    await expect(second.sheet).toContainText('3/5 correct');
+    await second.sheet.getByText('Home',{exact:true}).click();
+    await first.open();
+    await expect(first.sheet).toContainText('60 BPM');
+    await first.sheet.getByText('Ready',{exact:true}).click();
+    await expect(first.sheet).toContainText('Play bars 20–21 · 3/5');
+  });
+});
+
+async function withSecondDevice(browser, first, run) {
+  const context = await browser.newContext({viewport:{width:1024,height:768}});
+  try {
+    const other = await context.newPage();
+    await openStudent(other);
+    await run(await coordinationDevice(other,first.store,first.scope));
+  } finally { await context.close(); }
+}
+
+test('coordination carries an unrated internal start, pool and earned readiness to another installation', async ({page,browser}) => {
+  const first = await assignCoordination(page);
+  const snapshot = await first.store.load(first.scope);
+  Object.assign(snapshot.groups[18], {stage:'retrieve', mode:'internal', pending:null, pool:[20,21,19],
+    covered:[19,21], easyDays:['2026-02-01','2026-02-03','2026-02-05']});
+  first.store.seed(first.scope,snapshot);
+  await first.open();
+  await first.sheet.getByText('Ready',{exact:true}).click();
+  await expect(first.sheet).toContainText('Play bars 20–21');
+  await first.sheet.getByText('Home',{exact:true}).click();
+  await withSecondDevice(browser,first,async second => {
+    await second.open();
+    await second.sheet.getByText('Ready',{exact:true}).click();
+    await expect(second.sheet).toContainText('Play bars 20–21');
+    await expect(second.sheet.getByText('Graduate',{exact:true})).toBeHidden();
+    await second.sheet.getByText('Easy',{exact:true}).click();
+    await expect(second.sheet).toContainText('Round complete');
+    expect((await first.store.load(first.scope)).groups[18].pool).toEqual([21,19]);
+    await first.open();
+    await first.sheet.getByText('Ready',{exact:true}).click();
+    await expect(first.sheet).toContainText('Play bars 18–21');
+    await expect(first.sheet.getByText('Graduate',{exact:true})).toBeVisible();
+  });
+
+});
+
+test('logout removes the coordination retry notice before navigation', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page);
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await sheet.getByText('Correct',{exact:true}).click();
+  await expect(sheet).toContainText('Save unconfirmed');
+  await sheet.getByText('Home',{exact:true}).click();
+  await expect(page.locator('#pending-progress')).toBeVisible();
+  await page.route('**/login/', route => route.abort());
+  expect(await page.evaluate(() => {
+    document.querySelector('#logout').click();
+    const notice = document.querySelector('#pending-progress');
+    return [notice.hidden,notice.textContent];
+  })).toEqual([true,'']);
+});
+
+for (const disabled of [true,false]) test('coordination denial rechecks access with disabled='+disabled, async ({page}) => {
+  const {open,sheet} = await assignCoordination(page);
+  await page.route('**/rpc/student_orange_progress_v1', async route => {
+    slots[1] = null;
+    if (disabled) await page.route('**/rpc/student_practice_slots_v1', next => next.fulfill({status:403,json:{code:'42501'}}));
+    await route.fulfill({status:403,json:{code:'42501'}});
+  });
+  await open();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator('[data-practice-piece]')).toHaveCount(disabled ? 0 : 2);
+  if (disabled) await expect(page.locator('#name-display')).toBeEmpty();
+  else await expect(page.locator('#piece-status')).toContainText('assignments changed');
+});
+
+test('coordination releases a failed claim and Ready can retry in the same visit', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page);
+  await open();
+  await page.evaluate(id => new Promise(resolve => {
+    window.lockDone = navigator.locks.request('apartmender-practice:'+id, () =>
+      new Promise(release => { window.unlock = release; resolve(); }));
+  }), student);
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('Practice could not start');
+  await page.evaluate(() => { window.unlock(); return window.lockDone; });
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('2/5 correct');
+});
+
+async function peerDenial(page,status='hard_revoked') {
+  await page.evaluate(({id,status}) => {
+    window.peer = new BroadcastChannel('apartmender-practice-access:'+id);
+    window.peer.postMessage({status});
+  },{id:student,status});
+}
+
+test('legacy coordination access notices hide both Practice tabs without deleting unverified newer attempts', async ({page,context}) => {
+  const peerTab = await context.newPage();
+  await openStudent(peerTab);
+  const key = 'apartmender:attempt:'+student+':1:pending:1';
+  await page.evaluate(key => localStorage.setItem(key,'{}'),key);
+  await peerDenial(peerTab);
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  await expect(peerTab.locator('#pieces-section')).toBeHidden();
+  expect(await page.evaluate(key => localStorage.getItem(key),key)).toBe('{}');
+  await peerTab.close();
+});
+
+test('coordination access notices hide Practice and Weekly Summary without deleting unverified newer attempts', async ({page,context}) => {
+  const summary = await context.newPage();
+  await openStudent(summary);
+  await summary.goto(site.origin+'/login/practice/weekly-summary/');
+  await expect(summary.locator('#summary-status')).not.toHaveText('Loading summary…');
+  const key = 'apartmender:attempt:'+student+':1:pending:1';
+  await page.evaluate(key => localStorage.setItem(key,'{}'),key);
+  await peerDenial(summary);
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  await expect(summary.locator('#summary-status')).toContainText('cannot view');
+  expect(await page.evaluate(key => localStorage.getItem(key),key)).toBe('{}');
+  await summary.close();
+});
+
+for (const outcome of ['hard_revoked','missing_identity','account_denied','disabled','password_change_required']) {
+  test('coordination cleanup on '+outcome+' preserves recovered attempts during a stalled generation check', async ({page}) => {
+    const definitive = ['hard_revoked','missing_identity'].includes(outcome);
+    await seedBothQueues(page);
+    const prefix = 'apartmender:attempt:'+student+':';
+    await page.evaluate(prefix => {
+      for (const n of [1,2]) localStorage.setItem(prefix+n+':pending:1','{}');
+      window.generationCheck = new Promise(resolve => { window.completeCheck = resolve; });
+    },prefix);
+    await page.route(/\/rpc\/student_ingest_practice_session_v[12]$/, route => {
+      const version = route.request().postDataJSON().payload.eventVersion;
+      return outcome === 'account_denied' ? route.fulfill({status:403,json:{code:'42501'}})
+        : route.fulfill({json:{contractVersion:version,outcome}});
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(page.locator('#pieces-section')).toBeHidden();
+    await expect.poll(() => page.evaluate(prefix => [1,2].map(n => localStorage.getItem(prefix+n+':pending:1')),prefix))
+      .toEqual([definitive ? null : '{}','{}']);
+    await page.evaluate(() => window.completeCheck({outcome:'generation_loaded',credentialGeneration:2}));
+  });
+}
+
+for (const persistent of [false,true]) test('coordination peer denial hides Red and releases timing after write failure, persistent='+persistent, async ({page}) => {
+  slots = [redSlot(),null,null];
+  await page.clock.install();
+  await page.reload();
+  await page.getByRole('button',{name:'Red Segments Coordination'}).click();
+  await expect(page.locator('#card-meta')).toContainText('m. 10');
+  await page.clock.fastForward(5000);
+  await page.evaluate(persistent => {
+    const put = IDBObjectStore.prototype.put;
+    window.writeAttempts = 0;
+    IDBObjectStore.prototype.put = function(...args) {
+      if (++window.writeAttempts === 1 || persistent) throw Error('unavailable');
+      return put.apply(this,args);
+    };
+  },persistent);
+  await peerDenial(page,'account_denied');
+  await expect(page.locator('#practice')).toBeHidden();
+  await expect(page.locator('#name-display')).toBeEmpty();
+  await expect(page.locator('#sync-status')).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>window.writeAttempts)).toBeGreaterThanOrEqual(2);
+  await expect.poll(()=>page.evaluate(id=>navigator.locks.request('apartmender-practice:'+id,
+    {ifAvailable:true},lock=>!!lock),student)).toBe(true);
+  if (persistent) await expect(page.locator('#sync-status')).toContainText('Practice time could not be saved');
+  else {
+    await page.reload();
+    await expect.poll(()=>uploads.length).toBe(1);
+    expect(uploads[0].durationSeconds).toBe(5);
+  }
+});
+
+test('a legacy peer revocation saves the live Red timer and releases ownership', async ({page}) => {
+  const peer = await page.context().newPage();
+  await openStudent(peer);
+  const red = redSlot();
+  slots = [red,null,null];
+  await page.clock.install();
+  await page.reload();
+  await page.getByRole('button',{name:'Red Segments Coordination'}).click();
+  await expect(page.locator('#card-meta')).toContainText('m. 10');
+  await page.clock.fastForward(5000);
+  await peerDenial(page);
+  await expect(page.locator('#practice')).toBeHidden();
+  await peer.reload();
+  await expect.poll(() => uploads.length).toBe(1);
+  expect(uploads[0]).toMatchObject({instructionId:red.instructionId,durationSeconds:5});
+  await peer.getByRole('button',{name:'Red Segments Coordination'}).click();
+  await expect(peer.locator('#card-meta')).toContainText('m. 10');
+  expect(uploads).toHaveLength(1);
+  await peer.close();
+});
+
+test('coordination keeps Home and score hidden while checking a denied rating', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page);
+  await startSeededGroup(open,sheet);
+  const {held,release} = delayedResponse(page);
+  await page.route('**/rpc/apply_orange_progress_v1', route => route.fulfill({status:403,json:{code:'42501'}}));
+  await page.route('**/rpc/student_practice_slots_v1', async route => {
+    await held;
+    await route.fulfill({status:403,json:{code:'42501'}});
+  });
+  try {
+    const checking = page.waitForRequest('**/rpc/student_practice_slots_v1');
+    await sheet.getByText('Correct',{exact:true}).click();
+    await checking;
+    await expect(sheet).toBeHidden();
+    await expect(page.locator('#home')).toBeHidden();
+  } finally { release(); }
+  await expect(page.locator('#home')).toBeVisible();
+  await expect(page.locator('#name-display')).toBeEmpty();
+});
+
+test('coordination requires acknowledgement before recovery discards a memory-only attempt', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page);
+  await startSeededGroup(open,sheet);
+  await fillAttemptStorage(page);
+  await page.evaluate(() => {
+    window.generationCheck = {outcome:'password_completion_required'};
+  });
+  await sheet.getByText('Correct',{exact:true}).click();
+  await expect(page.locator('#pending-progress')).toContainText('Some changes may be unsaved');
+  await expect(page.locator('#name-display')).toBeEmpty();
+  await expect(sheet).toBeHidden();
+  await expect(page).toHaveURL(site.origin+'/login/practice/');
+  await page.route(site.origin+'/login/',route=>route.fulfill({contentType:'text/html',body:'<main>Login</main>'}));
+  await page.getByRole('link',{name:'Discard unsaved progress and continue'}).click();
+  await expect(page).toHaveURL(site.origin+'/login/');
+});
+
+async function useMemoryTiming(page) {
+  await page.addInitScript(() => Object.defineProperty(navigator,'locks',{value:undefined}));
+}
+
+test('coordination reports a memory-only time upload failure on completion and clears it after retry', async ({page}) => {
+  await useMemoryTiming(page);
+  holdUploads = true;
+  const {sheet} = await finishCoordinationRound(page);
+  await expect(sheet.getByRole('alert')).toContainText('Practice time is unsaved');
+  holdUploads = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(() => uploads.length).toBe(2);
+  expect(uploads[1]).toEqual(uploads[0]);
+  await expect(sheet.getByRole('alert')).toBeHidden();
+});
+
+async function cancelDeparture(page,selector) {
+  let asked = false;
+  page.once('dialog',async dialog => { asked = dialog.type() === 'confirm'; await dialog.dismiss(); });
+  await page.locator(selector).click();
+  expect(asked).toBe(true);
+  await expect(page).toHaveURL(site.origin+'/login/practice/');
+}
+
+test('coordination retains an unsent rating when Weekly Summary navigation is cancelled', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page,false);
+  await startSeededGroup(open,sheet);
+  await fillAttemptStorage(page);
+  await page.route('**/rpc/apply_orange_progress_v1',route => route.abort(),{times:1});
+  await sheet.getByText('Correct',{exact:true}).click();
+  await expect(sheet).toContainText('Save unconfirmed');
+  await sheet.getByText('Home',{exact:true}).click();
+  await cancelDeparture(page,'#weekly-summary-link');
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click(); await expect(sheet).toContainText('3/5 correct');
+});
+
+for (const expired of [false,true]) test('coordination protects pending timing on Home with expired='+expired, async ({page}) => {
+  await useMemoryTiming(page);
+  const {open,sheet} = await assignCoordination(page,false);
+  const {held,release} = delayedResponse(page);
+  await page.route('**/rpc/student_ingest_practice_session_v2', async route => {
+    if (expired) return route.fulfill({status:401,json:{}});
+    await held;
+    await route.fallback();
+  });
+  await startSeededGroup(open,sheet);
+  await page.clock.fastForward(2500);
+  await sheet.getByText('Home',{exact:true}).click();
+  try {
+    const status = page.locator(expired ? '#pending-progress' : '#sync-status');
+    await expect(status).toBeVisible();
+    await expect(status).toContainText('Practice time is unsaved');
+    await cancelDeparture(page,expired ? '#logout' : '#weekly-summary-link');
+  } finally { release(); }
+  if (!expired) await expect(page.locator('#sync-status')).not.toContainText('unsaved');
+});
+
+test('coordination waits for memory-only timing before recovery when ratings are durable', async ({page}) => {
+  await useMemoryTiming(page);
+  const {open,sheet} = await assignCoordination(page,false);
+  await startSeededGroup(open,sheet);
+  await page.clock.fastForward(3000);
+  await page.evaluate(() => { window.generationCheck = {outcome:'password_completion_required'}; });
+  await page.route(site.origin+'/login/',route=>route.fulfill({contentType:'text/html',body:'<main>Login</main>'}));
+  await sheet.getByText('Correct',{exact:true}).click();
+  await expect(page.locator('#pending-progress')).toContainText('Practice time is unsaved',{timeout:2000});
+  await expect(page.getByRole('link',{name:'Discard unsaved progress and continue'})).toBeVisible();
+  await expect(page).toHaveURL(site.origin+'/login/practice/');
+  expect(uploads).toHaveLength(0);
+});
+
+test('coordination Home cancels a stalled Ready check without opening a late recorder', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page,false);
+  await open();
+  const {held,release} = delayedResponse(page);
+  await page.route('**/rpc/student_practice_slots_v1',async route => {
+    await held;
+    await route.fallback();
+  },{times:1});
+  const checking = page.waitForRequest('**/rpc/student_practice_slots_v1');
+  await sheet.getByText('Ready',{exact:true}).click();
+  await checking;
+  try {
+    await sheet.getByText('Home',{exact:true}).click();
+    await expect(page.locator('#home')).toBeVisible();
+    expect(await page.evaluate(()=>window.cancelledReads)).toContain('student_practice_slots_v1');
+  } finally { release(); }
+  await startSeededGroup(open,sheet);
+  expect(uploads).toHaveLength(0);
+});
+
+test('coordination shows a rejected timing event on the completed sheet', async ({page}) => {
+  await page.route('**/rpc/student_ingest_practice_session_v2', route =>
+    route.fulfill({json:{contractVersion:2,outcome:'invalid_event'}}));
+  const {sheet} = await finishCoordinationRound(page);
+  await expect(sheet.getByRole('alert')).toContainText('Practice Session was rejected');
+  await sheet.getByText('Home',{exact:true}).click();
+  await expect(page.locator('#sync-status')).toContainText('Practice Session was rejected');
+});
+
+test('coordination can cancel the first generation read and immediately start Red', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page,false);
+  const red = redSlot();
+  slots[0] = red;
+  await page.reload();
+  await expect(page.getByRole('button',{name:'Red Segments Coordination'})).toBeVisible();
+  const {held,release} = delayedResponse(page);
+  await page.route('**/rpc/student_practice_generation_v1',async route => {
+    await held;
+    await route.fulfill({status:401,json:{}});
+  },{times:1});
+  try {
+    const checking = page.waitForRequest('**/rpc/student_practice_generation_v1');
+    await open();
+    await checking;
+    await sheet.getByText('Home',{exact:true}).click();
+    expect(await page.evaluate(()=>window.cancelledReads)).toContain('student_practice_generation_v1');
+    await page.evaluate(()=>{window.testToken='replacement';});
+    await page.getByRole('button',{name:'Red Segments Coordination'}).click();
+    await expect(page.locator('#card-meta')).toContainText('m. 10');
+  } finally { release(); }
+  await expect(sheet).toBeHidden();
+  await expect(page.locator('#card-meta')).toContainText('m. 10');
+});
+
+test('coordination denial can be cancelled with a memory-only rating and a stalled slot read', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page,false);
+  await startSeededGroup(open,sheet);
+  await fillAttemptStorage(page);
+  const {held,release} = delayedResponse(page);
+  await page.route('**/rpc/apply_orange_progress_v1', route => route.fulfill({status:403,json:{code:'42501'}}));
+  await page.route('**/rpc/student_practice_slots_v1', async route => { await held; await route.fallback(); });
+  try {
+    await sheet.getByText('Correct',{exact:true}).click();
+    await expect(page.getByText(/Checking access. Unsaved practice/)).toBeVisible();
+    await expect(sheet).toBeHidden();
+    await expect(page.locator('#home')).toBeHidden();
+    await page.getByRole('button',{name:'Stop checking'}).click();
+    await expect(page.locator('#pending-progress')).toBeVisible();
+    await expect(page.locator('#logout')).toBeVisible();
+  } finally { release(); }
+  await expect(page.locator('#name-display')).toBeEmpty();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+});
+
+for (const exit of ['cancel','expiry','checkpoint']) test('coordination masks private content during an uncertain 401 on '+exit, async ({page}) => {
+  const {open,sheet} = await assignCoordination(page,false);
+  await startSeededGroup(open,sheet);
+  if (exit === 'checkpoint') await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function(...args) {
+      IDBObjectStore.prototype.put = put;
+      const tx = this.transaction;
+      window.failCheckpoint = tx.onabort;
+      tx.onabort = tx.onerror = null;
+      tx.abort();
+    };
+  });
+  await page.route('**/rpc/apply_orange_progress_v1',async route => {
+    await page.evaluate(() => { window.heldAuth = new Promise(resolve => { window.releaseAuth = resolve; }); });
+    await route.fulfill({status:401,json:{}});
+  });
+  await sheet.getByText('Correct',{exact:true}).click();
+  await expect(page.getByText(/Checking access. Unsaved practice/)).toBeVisible();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator('#home')).toBeHidden();
+  if (exit === 'cancel') await page.getByText('Stop checking').click();
+  if (exit === 'checkpoint') await page.evaluate(()=>window.failCheckpoint());
+  if (exit === 'expiry') {
+    await page.setViewportSize({width:450,height:850});
+    await expect(sheet).toContainText('Rotate to landscape');
+    await page.clock.fastForward(86401000);
+  }
+  await expect(page.locator('#pending-progress')).toBeVisible();
+  await expect(page.locator('#name-display')).toBeEmpty();
+  await page.evaluate(id => window.releaseAuth({data:{session:{user:{id},access_token:'fixture-token'}}}),student);
+  await expect(page.locator('#pieces-section')).toBeHidden();
+});
+
+test('coordination loading retains the unsaved time warning while offline', async ({page}) => {
+  await useMemoryTiming(page);
+  holdUploads = true;
+  const {open,sheet} = await finishCoordinationRound(page);
+  await expect(sheet.getByRole('alert')).toContainText('Practice time is unsaved');
+  await sheet.getByText('Home',{exact:true}).click();
+  await page.evaluate(() => { window.generationCheck = new Promise(() => {}); });
+  await open();
+  await expect(sheet).toContainText('Unsaved practice');
+  await sheet.getByText('Home',{exact:true}).click();
+  await expect(page.locator('#sync-status')).toContainText('Practice time is unsaved');
+});
+
+test('coordination preserves the final prompt during a portrait interruption', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page,false);
+  await startSeededGroup(open,sheet);
+  await page.clock.fastForward(120100);
+  await expect(sheet).toContainText('Final rating');
+  await page.setViewportSize({width:450,height:850});
+  await expect(sheet).toContainText('Rotate to landscape');
+  await expect(sheet.getByText('Correct',{exact:true})).toBeHidden();
+  await expect(sheet.getByText('Finish group without rating')).toBeHidden();
+  await page.setViewportSize({width:1024,height:768});
+  await expect(sheet).not.toContainText('Rotate to landscape');
+  await sheet.getByText('Resume',{exact:true}).click();
+  await expect(sheet).toContainText('Final rating');
+  await sheet.getByText('Correct',{exact:true}).click();
+  await expect(sheet).toContainText('Round complete');
+});
+
+for (const check of ['slots','generation']) for (const status of [401,403]) test('coordination blocks '+check+' '+status+' before a stalled identity lookup', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page,false);
+  if (check === 'slots') await open();
+  else await startSeededGroup(open,sheet);
+  await page.route('**/rpc/student_practice_'+check+'_v1',async route => {
+    await page.evaluate(() => { window.heldAuth = new Promise(() => {}); });
+    await route.fulfill({status,json:status === 403 ? {code:'42501'} : {}});
+  });
+  await sheet.getByText(check === 'slots' ? 'Ready' : 'Correct',{exact:true}).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator('#name-display')).toBeEmpty();
+  await expect(page.locator('#sync-status')).toBeVisible();
+  await expect(page.locator('#sync-status')).toContainText('Sign in again');
+  if (check === 'generation') await expect(page.locator('#pending-progress')).toBeVisible();
+});
+
+for (const status of [400,403,503]) test('coordination preserves the replacement response '+status,async ({page}) => {
+  const {open,sheet} = await assignCoordination(page,false);
+  await startSeededGroup(open,sheet);
+  let requests = 0;
+  await page.route('**/rpc/apply_orange_progress_v1',async route => {
+    if (++requests === 1) {
+      await page.evaluate(() => { window.testToken = 'replacement'; });
+      return route.fulfill({status:401,json:{}});
+    }
+    expect(route.request().headers().authorization).toBe('Bearer replacement');
+    if (status === 403) slots[1] = null;
+    await route.fulfill({status,json:{code:status === 400 ? '22023' : status === 403 ? '42501' : '503'}});
+  });
+  await sheet.getByText('Correct',{exact:true}).click();
+  if (status === 403) {
+    await expect(page.locator('#piece-status')).toContainText('assignments changed');
+    await expect(page.locator('#pending-progress')).toContainText('stored on this device');
+    await expect(page.locator('#pending-progress')).toContainText('assigned and available again');
+  } else {
+    await expect(sheet).toContainText(status === 400 ? 'Attempt rejected' : 'Save unconfirmed');
+    await sheet.getByText('Home',{exact:true}).click();
+  }
+  await expect(page.locator('#pieces-section')).toBeVisible();
+  expect(requests).toBe(2);
+});
+
+test('coordination Ready waits for a rating queued in another tab after setup',async ({page}) => {
+  const {open,sheet,scope,store} = await assignCoordination(page,false);
+  await open();
+  await expect(sheet.getByText('Ready',{exact:true})).toBeVisible();
+  await page.evaluate(async ({student,exerciseVersion}) => {
+    const {attemptJournal} = await import('/login/practice/coordination/attempts.js');
+    attemptJournal(student,1).save(exerciseVersion,{operation_id:crypto.randomUUID(),expected_revision:0,
+      performed_at:new Date().toISOString(),action:'correct',group_first:18,tempo:null});
+  },scope);
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('Pending progress from another tab');
+  expect(store.writes).toHaveLength(0);
+  await sheet.getByText('Home',{exact:true}).click();
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('3/5 correct');
+  expect(store.writes.map(write=>write.action)).toEqual(['correct','ready','open']);
+});
+
+test('coordination shows the uncounted rating even when the score fails to load',async ({page}) => {
+  const {open,sheet} = await assignCoordination(page,false);
+  await startSeededGroup(open,sheet);
+  await page.route('**/rpc/apply_orange_progress_v1',route=>route.fulfill({status:400,json:{code:'22023'}}));
+  await sheet.getByText('Correct',{exact:true}).click();
+  await expect(sheet).toContainText('Attempt rejected');
+  await sheet.getByText('Home',{exact:true}).click();
+  await page.route('**/mozart-k545-1-orange/views.json',route=>route.abort());
+  await open();
+  await expect(sheet).toContainText('Score unavailable');
+  await expect(sheet).toContainText('Not counted: correct');
+  await sheet.getByText('Dismiss notice').click();
+  await expect(sheet).toContainText('Score unavailable');
+  await expect(sheet).not.toContainText('Not counted');
+});
+
+test('coordination revocation clears the pending rating despite a stalled slot recheck',async ({page}) => {
+  const {open,sheet} = await assignCoordination(page,false);
+  await startSeededGroup(open,sheet);
+  await page.clock.fastForward(3000);
+  const {held,release} = delayedResponse(page);
+  await page.route('**/rpc/apply_orange_progress_v1',route=>route.fulfill({status:403,json:{code:'42501'}}));
+  await page.route('**/rpc/student_practice_slots_v1',async route=>{ await held; await route.fallback(); });
+  await page.route('**/rpc/student_ingest_practice_session_v2',route=>route.fulfill({json:{contractVersion:2,outcome:'hard_revoked'}}));
+  try {
+    const checking = page.waitForRequest('**/rpc/student_practice_slots_v1');
+    await sheet.getByText('Correct',{exact:true}).click();
+    await checking;
+    await expect(page.locator('#name-display')).toBeEmpty();
+    await expect.poll(()=>page.evaluate(id=>Object.keys(localStorage)
+      .filter(key=>key.startsWith('apartmender:attempt:'+id+':')),student)).toEqual([]);
+    await expect(page.getByText('Stop checking')).toBeHidden();
+  } finally { release(); }
 });

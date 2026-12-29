@@ -1,3 +1,4 @@
+import { blocksPracticeTabs } from '../revocation.js';
 import { browserData } from "../../supabase.js?auth=operator-onboarding-v1&passages=1";
 import { createSessionJournal } from "../session-journal.js";
 import { createSessionRecorder, scopedPartition } from "../session-recorder.js?passages=1";
@@ -56,6 +57,14 @@ async function initialize() {
   try { locks = window.navigator.locks; } catch { /* Web Locks are unavailable. */ }
   const partitions = [userId, scopedPartition(userId)];
   const uploads = createUploadStatus();
+  // Use the same access block as a denied summary read. A peer notice
+  // alone never authorizes deleting a queue.
+  try {
+    const channel = new BroadcastChannel('apartmender-practice-access:' + userId);
+    channel.addEventListener('message', ({data}) => {
+      if (blocksPracticeTabs(data?.status)) denyAccess();
+    });
+  } catch { /* Cross-tab notices are unavailable in this browser. */ }
   const recorders = partitions.map(partitionKey => createSessionRecorder({ userId, partitionKey, journal,
     ownership: createSessionOwnership(locks, userId),
     syncWhenAnotherTabActive: true,
@@ -68,8 +77,7 @@ async function initialize() {
         window.location.replace(new URL("../../", import.meta.url).href);
         return;
       }
-      if (["account_denied", "unauthenticated", "identity_changed", "disabled", "hard_revoked",
-        "missing_identity", "password_change_required"].includes(state)) {
+      if (blocksPracticeTabs(state) || state === "unauthenticated" || state === "identity_changed") {
         denyAccess();
         return;
       }

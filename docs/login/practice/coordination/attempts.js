@@ -1,0 +1,90 @@
+import { safeLocalStorage } from '../weekly-summary-cache.js';
+
+const memory = new Map();
+// A failed retry or quarantine write can leave an earlier durable copy.
+const durable = new Set();
+const studentPrefix = student => 'apartmender:attempt:' + student + ':';
+
+function keys(prefix, failed = () => {}) {
+  const all = new Set(memory.keys());
+  try {
+    for (const key of Object.keys(typeof window === "undefined" ? {} : window.localStorage)) all.add(key);
+  } catch { failed(); }
+  return [...all].filter(key => key.startsWith(prefix));
+}
+
+function write(key, saved) {
+  try {
+    safeLocalStorage().setItem(key, saved);
+    durable.add(key);
+    memory.delete(key);
+  } catch { memory.set(key, saved); }
+}
+
+function forget(key) {
+  if (memory.delete(key) && !durable.has(key)) return true;
+  try {
+    if (typeof window !== "undefined") window.localStorage.removeItem(key);
+    durable.delete(key);
+    return true;
+  }
+  catch { return false; }
+}
+
+export function hasMemoryAttempts(student, generation) {
+  const prefix = studentPrefix(student) + (generation === undefined ? '' : generation + ':');
+  return [...memory.keys()].some(key => key.startsWith(prefix));
+}
+
+export function clearAttempts(student, through = Infinity) {
+  const owner = studentPrefix(student);
+  let cleared = true;
+  for (const key of keys(owner, () => { cleared = false; })) {
+    const savedGeneration = Number(key.slice(owner.length).split(':',1)[0]);
+    if (Number.isSafeInteger(savedGeneration) && savedGeneration <= through && !forget(key)) cleared = false;
+  }
+  return cleared;
+}
+
+// Persist before sending. A second tab must never overwrite an attempt.
+// With storage blocked, keep the same UUID across visits on this page.
+export function attemptJournal(student, generation) {
+  const prefix = studentPrefix(student) + generation + ':';
+  clearAttempts(student,generation - 1);
+  // A device without storage can practice in memory. Once storage has
+  // worked, a failed read must not let Ready supersede an earlier rating.
+  let storageAvailable = !!safeLocalStorage();
+  function pendingKeys() {
+    let unreadable = false;
+    const pending = keys(prefix, () => { unreadable = true; });
+    if (unreadable && storageAvailable) return null;
+    storageAvailable ||= !!safeLocalStorage();
+    return pending;
+  }
+  return {
+    generation,
+    discardIfObsolete(current) {
+      if (current > generation) keys(prefix).forEach(forget);
+      return current !== generation;
+    },
+    entries(exercise) {
+      const pending = pendingKeys();
+      if (!pending) throw Error('Cannot read pending attempts');
+      return pending.filter(key => key.startsWith(prefix + exercise + ':')).map(key => {
+        if (!memory.has(key)) durable.add(key);
+        const saved = memory.get(key) ?? window.localStorage.getItem(key);
+        return saved && {key, ...JSON.parse(saved)};
+      }).filter(Boolean);
+    },
+    forget,
+    quarantine(key, operation, reason) { write(key, JSON.stringify({operation, reason})); },
+    memoryOnly() { return hasMemoryAttempts(student, generation); },
+    pending() { return pendingKeys()?.length !== 0; },
+    save(exercise, operation) {
+      const key = prefix + exercise + ':' + operation.operation_id;
+      write(key, JSON.stringify({operation}));
+      storageAvailable ||= !memory.has(key);
+      return key;
+    },
+  };
+}

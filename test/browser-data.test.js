@@ -1141,3 +1141,84 @@ test("recovery that begins while Auth is resolving prevents an owner-bound uploa
   assert.deepEqual(await submit,{outcome:"password_completion_required"});
   assert.equal(submissions,0);
 });
+
+test('a late coordination 401 retries once with a replacement session for the same Student', async () => {
+  const user = {id:'student-a'}, client = fakeClient({user});
+  let access = 'first';
+  const headers = [];
+  client.auth.getSession = async () => ({data:{session:{user,access_token:access}}});
+  client.rpc = () => ({
+    setHeader(name,value) { headers.push(value); },
+    then(resolve) {
+      if (access === 'first') {
+        access = 'replacement';
+        resolve({status:401,error:{}});
+      } else resolve({status:200,data:{revision:7}});
+    },
+  });
+  const adapter = createData(client);
+  await adapter.validateCurrentUser();
+  const result = await adapter.coordinationProgress(user.id,'exercise');
+  assert.equal(result.data.revision,7);
+  assert.deepEqual(headers,['Bearer first','Bearer replacement']);
+});
+
+test('a coordination denial survives an unavailable session lookup', async () => {
+  const user = {id:'student-a'}, client = fakeClient({user});
+  client.auth.getSession = async () => ({data:{session:{user,access_token:'access'}}});
+  client.rpc = () => ({
+    setHeader() {},
+    then(resolve) {
+      client.auth.getSession = async () => { throw Error('offline'); };
+      resolve({status:403,error:{code:'42501'}});
+    },
+  });
+  const adapter = createData(client);
+  await adapter.validateCurrentUser();
+  assert.deepEqual(await adapter.coordinationProgress(user.id,'exercise'),{outcome:'assignment_unavailable'});
+});
+
+for (const error of [{status:401},{status:403},{code:'session_not_found'},{status:503}]) {
+  test('coordination blocks the private view after 401 and failed replacement lookup '+JSON.stringify(error), async () => {
+    const user = {id:'student-a'}, client = fakeClient({user});
+    client.auth.getSession = async () => ({data:{session:{user,access_token:'access'}}});
+    client.rpc = () => ({
+      setHeader() {},
+      then(resolve) {
+        client.auth.getSession = async () => ({error,data:{session:null}});
+        resolve({status:401,error:{}});
+      },
+    });
+    const adapter = createData(client);
+    await adapter.validateCurrentUser();
+    assert.deepEqual(await adapter.coordinationProgress(user.id,'exercise'),{outcome:'unauthenticated'});
+  });
+}
+
+test('cancelling a coordination 401 still invalidates the rejected credential after lookup', async () => {
+  const user = {id:'student-a'}, client = fakeClient({user});
+  const controller = new AbortController();
+  client.auth.getSession = async () => ({data:{session:{user,access_token:'denied'}}});
+  client.rpc = () => ({
+    setHeader() {},abortSignal() {},
+    then(resolve) { resolve({status:401,error:{}}); },
+  });
+  const adapter = createData(client);
+  await adapter.validateCurrentUser();
+  const response = await adapter.coordinationProgress(user.id,'exercise',null,controller.signal,() => controller.abort());
+  assert.equal(response.outcome,'unauthenticated');
+  assert.equal(controller.signal.aborted,true);
+  assert.equal((await adapter.readPracticeGeneration(user.id)).outcome,'unauthenticated');
+});
+
+test('coordination cannot restore a replacement session that disappeared before retry',async () => {
+  const user = {id:'student-a'}, client = fakeClient({user});
+  const adapter = createData(client);
+  await adapter.validateCurrentUser();
+  const tokens = ['original','replacement'];
+  client.auth.getSession = async () => tokens.length
+    ? {data:{session:{user,access_token:tokens.shift()}}}
+    : {error:{code:'session_not_found'},data:{session:null}};
+  client.rpc = () => ({setHeader() {}, then(resolve) { resolve({status:401,error:{}}); }});
+  assert.deepEqual(await adapter.coordinationProgress(user.id,'exercise'),{outcome:'unauthenticated'});
+});

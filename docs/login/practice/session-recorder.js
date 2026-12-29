@@ -1,6 +1,7 @@
 export const scopedPartition = userId => userId + ":slots-v2";
 
 const PAUSE_LIMIT_MS = 24 * 60 * 60 * 1000;
+export const pauseExpired = (pausedAt, instant) => pausedAt !== null && instant - pausedAt >= PAUSE_LIMIT_MS;
 const ACKNOWLEDGED = new Set(["accepted", "duplicate"]);
 const PERMANENT = new Set([
   "invalid_event", "unsupported_version", "assignment_not_found", "instruction_not_found",
@@ -21,6 +22,13 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
   let releaseActive = null;
   let syncing = null;
   let awaitingOwner = null;
+
+  async function releaseVisit() {
+    activeId = null;
+    const release = releaseActive;
+    releaseActive = null;
+    await release?.();
+  }
 
   function finalize(partition, id, endedAt, elapsedMs) {
     const marker = partition.open[id];
@@ -76,7 +84,7 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
           && (outcome.contractVersion === queued.event.eventVersion
             || (outcome.contractVersion === undefined
               && TRANSPORT_ACCESS_BLOCKED.has(outcome.outcome)))) {
-          onStatus(outcome.outcome);
+          onStatus(outcome.outcome, queued.event.credentialGeneration);
           return;
         } else {
           onStatus("retry");
@@ -152,15 +160,14 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
         throw error;
       }
     },
-    async pause(elapsedMs) {
+    async pause(elapsedMs, {lastActiveAt = now(), pausedAt = lastActiveAt} = {}) {
       if (!activeId) return;
-      const checkpointAt = now();
       await journal.change(partitionKey, (partition) => {
         const marker = partition.open[activeId];
         if (!marker) return;
         marker.elapsedMs = elapsedMs;
-        marker.lastActiveAt = checkpointAt;
-        marker.pausedAt = checkpointAt;
+        marker.lastActiveAt = lastActiveAt;
+        marker.pausedAt = pausedAt;
       });
     },
     async resume() {
@@ -169,7 +176,7 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
       const resumed = await journal.change(partitionKey, (partition) => {
         const marker = partition.open[activeId];
         if (!marker) return false;
-        if (marker.pausedAt !== null && resumedAt - marker.pausedAt >= PAUSE_LIMIT_MS) {
+        if (pauseExpired(marker.pausedAt, resumedAt)) {
           finalize(partition, activeId, marker.lastActiveAt, marker.elapsedMs);
           return false;
         }
@@ -177,41 +184,57 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
         return true;
       });
       if (!resumed) {
-        activeId = null;
-        await releaseActive?.();
-        releaseActive = null;
+        await releaseVisit();
         void sync().catch(() => onStatus("retry"));
       }
       return resumed;
     },
-    async finish(elapsedMs) {
+    async finish(elapsedMs, {closedSheet = false, endedAt} = {}) {
       if (!activeId) return;
       const id = activeId;
-      const finishedAt = now();
-      await journal.change(partitionKey, (partition) => {
+      const finishedAt = endedAt ?? now();
+      const commit = () => journal.change(partitionKey, (partition) => {
         const marker = partition.open[id];
         if (!marker) return;
-        finalize(partition, id, marker.pausedAt ?? finishedAt,
-          marker.pausedAt === null ? elapsedMs : marker.elapsedMs);
+        // An explicit end comes from the sheet's last active instant.
+        // Forced exits from ordinary practice still honor the pause marker.
+        const paused = endedAt === undefined && marker.pausedAt !== null;
+        finalize(partition, id, paused ? marker.pausedAt : finishedAt, paused ? marker.elapsedMs : elapsedMs);
       });
-      activeId = null;
-      await releaseActive?.();
-      releaseActive = null;
+      // A closed sheet has no retry button. Retry the same event once, then
+      // release ownership so another visit can recover the durable checkpoint.
+      if (closedSheet) {
+        try { await commit().catch(commit); }
+        finally { await releaseVisit(); }
+      } else {
+        await commit();
+        await releaseVisit();
+      }
       void sync().catch(() => onStatus("retry"));
     },
     async cancelOpen() {
       if (!activeId) return;
       const id = activeId;
-      await journal.change(partitionKey, (partition) => { delete partition.open[id]; });
-      activeId = null;
-      await releaseActive?.();
-      releaseActive = null;
+      try { await journal.change(partitionKey, (partition) => { delete partition.open[id]; }); }
+      finally { await releaseVisit(); }
     },
     sync,
-    async clear() {
-      activeId = null;
-      try { await journal.remove(partitionKey); }
-      finally { await releaseActive?.(); releaseActive = null; }
+    async clear(through) {
+      if (through === undefined) {
+        try { await journal.remove(partitionKey); }
+        finally { await releaseVisit(); }
+        return;
+      }
+      const removed = await journal.change(partitionKey, partition => {
+        for (const [id, marker] of Object.entries(partition.open)) {
+          if (marker.credentialGeneration <= through) delete partition.open[id];
+        }
+        for (const [id, item] of Object.entries(partition.queue)) {
+          if (item.event.credentialGeneration <= through) delete partition.queue[id];
+        }
+        return activeId && !partition.open[activeId] ? activeId : null;
+      });
+      if (removed && removed === activeId) await releaseVisit();
     },
   });
 }
