@@ -501,7 +501,7 @@ export function createBrowserData({
     const recoveryPending = () => validatedUserId === expectedUserId && pendingRecoveryProgress(expectedUserId);
     if (recoveryPending()) return {outcome:"password_completion_required"};
     const result = await read();
-    // A generation denial must block the visible exercise without waiting
+    // An explicit practice denial must block the visible exercise without waiting
     // for a second local session lookup. Successful reads still verify identity.
     if (immediateDenial && ['unauthenticated','account_denied'].includes(result.outcome)) return result;
     const identity = await sessionIdentity();
@@ -515,8 +515,8 @@ export function createBrowserData({
     return identity.userId === expectedUserId ? result : {outcome:"identity_changed"};
   }
 
-  async function readAssignments({practiceSlots = false, expectedUserId} = {}) {
-    if (practiceSlots) return forPracticeStudent(expectedUserId, readPracticeSlots);
+  async function readAssignments({practiceSlots = false, expectedUserId, signal} = {}) {
+    if (practiceSlots) return forPracticeStudent(expectedUserId, () => readPracticeSlots(signal), {immediateDenial:!!signal});
     return callProtectedRpc("student_active_assignments_v1", (data) => {
       if (data?.contractVersion !== 1 || data.outcome !== "assignments"
         || !Array.isArray(data.assignments)) return null;
@@ -530,16 +530,16 @@ export function createBrowserData({
         assignments.push(assignment);
       }
       return { outcome: "assignments_loaded", assignments };
-    });
+    }, undefined, signal);
   }
 
-  async function readPracticeSlots() {
-    const result = await callProtectedRpc("student_practice_slots_v1", decodeStudentSlots);
+  async function readPracticeSlots(signal) {
+    const result = await callProtectedRpc("student_practice_slots_v1", decodeStudentSlots, undefined, signal);
     // The slot API is additive. Only its explicit absence identifies an older deployment.
-    return result.outcome === "slot_api_missing" ? readAssignments() : result;
+    return result.outcome === "slot_api_missing" ? readAssignments({signal}) : result;
   }
 
-  async function readPracticeGeneration(expectedUserId) {
+  async function readPracticeGeneration(expectedUserId, signal) {
     // This protected read is an additive Sludge prerequisite. The current
     // Assignment response does not expose the server-owned generation.
     const read = () => callProtectedRpc("student_practice_generation_v1", (data) =>
@@ -547,7 +547,7 @@ export function createBrowserData({
         && Number.isSafeInteger(data.credentialGeneration)
         && data.credentialGeneration > 0
         ? { outcome: "generation_loaded", credentialGeneration: data.credentialGeneration }
-        : null);
+        : null, undefined, signal);
     return expectedUserId === undefined ? read() : forPracticeStudent(expectedUserId, read, {immediateDenial:true});
   }
 
@@ -618,14 +618,19 @@ export function createBrowserData({
     });
   }
 
-  async function callProtectedRpc(name, decode, args) {
+  async function callProtectedRpc(name, decode, args, signal) {
     if (!validatedUserId) {
       const auth = await getAuthenticatedUser();
       if (auth.outcome !== "authenticated") return auth;
     }
     if (pendingRecoveryProgress(validatedUserId)) return { outcome: "account_denied" };
     try {
-      const { data, error, status } = await client.rpc(name, args);
+      // A cancelled entry must not invalidate a later Student session.
+      signal?.throwIfAborted();
+      const request = client.rpc(name, args);
+      if (signal) request.abortSignal(signal);
+      const { data, error, status } = await request;
+      signal?.throwIfAborted();
       if (status === 401) { validatedUserId = null; return { outcome: "unauthenticated" }; }
       if (error) {
         if (name === "student_practice_slots_v1" && error.code === "PGRST202") return { outcome: "slot_api_missing" };

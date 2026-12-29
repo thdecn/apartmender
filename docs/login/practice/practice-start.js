@@ -20,7 +20,7 @@ export function createPracticeStart({ readAssignments, readGeneration,
 
   async function authorize(selected, signal) {
     const slot = typeof selected === "string" ? {assignmentId:selected} : selected;
-    const assignments = await readAssignments();
+    const assignments = await readAssignments(signal);
     if (signal?.aborted) return {outcome:'cancelled'};
     if (practiceAccessLost(assignments.outcome)) return { outcome: assignments.outcome };
     if (assignments.outcome === "assignments_loaded"
@@ -29,7 +29,7 @@ export function createPracticeStart({ readAssignments, readGeneration,
       return { outcome: "archived", ...(typeof selected === "string" ? {} : {assignments:assignments.assignments}) };
     }
 
-    const generation = await readGeneration();
+    const generation = await readGeneration(signal);
     if (signal?.aborted) return {outcome:'cancelled'};
     if (practiceAccessLost(generation.outcome)) return { outcome: generation.outcome };
     if (generation.outcome === "generation_loaded") {

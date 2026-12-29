@@ -283,7 +283,7 @@ async function initialize() {
     pieceStatus.textContent = "Practice storage is unavailable. Please reconnect later.";
     return;
   }
-  const readPlan = () => browserData.readAssignments({practiceSlots:true, expectedUserId:current.userId});
+  const readPlan = signal => browserData.readAssignments({practiceSlots:true, signal, expectedUserId:current.userId});
   const [assignmentRead, generationRead] = await Promise.all([
     readPlan(), browserData.readPracticeGeneration(current.userId),
   ]);
@@ -379,7 +379,7 @@ async function initialize() {
   retrySync.addEventListener("click", () => { void syncAll().catch(() => {}); });
   const authorizeStart = createPracticeStart({
     readAssignments: readPlan,
-    readGeneration: () => browserData.readPracticeGeneration(current.userId),
+    readGeneration: signal => browserData.readPracticeGeneration(current.userId, signal),
     initialGeneration: generationRead.credentialGeneration,
     durable: !memoryOnly,
   });

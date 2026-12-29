@@ -43,7 +43,7 @@ function checkAccess(result, signal, onAccessLost) {
 }
 
 export async function verifiedGeneration(browserData, student, signal, onAccessLost) {
-  const result = await browserData.readPracticeGeneration(student);
+  const result = await browserData.readPracticeGeneration(student, signal);
   checkAccess(result, signal, onAccessLost);
   return result.outcome === 'generation_loaded' ? result.credentialGeneration : null;
 }

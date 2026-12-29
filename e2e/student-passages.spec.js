@@ -19,6 +19,13 @@ test.beforeEach(async ({page}) => {
   await openStudent(page);
 });
 
+function delayedResponse(page) {
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  page.once('close',release);
+  return {held, release};
+}
+
 async function openStudent(page) {
   let visit;
   await page.route(/https:\/\/fonts\./, route => route.abort());
@@ -30,7 +37,11 @@ async function openStudent(page) {
     const client = {auth, rpc(name,args){
       const headers = {};
       return {
-        abortSignal(signal){this.signal=signal;return this;},
+        abortSignal(signal){
+          this.signal=signal;
+          signal.addEventListener('abort',()=>{ (window.cancelledReads ??= []).push(name); },{once:true});
+          return this;
+        },
         setHeader(key,value){headers[key]=value;return this;},
         then(resolve,reject){return fetch('/rpc/'+name,{method:'POST',headers,signal:this.signal,body:JSON.stringify(args??{})})
           .then(async r=>{const result=await r.json();return {status:r.status,data:r.ok?result:null,error:r.ok?null:result};})
@@ -39,7 +50,7 @@ async function openStudent(page) {
     }};
     const data=createBrowserData({config:{projectUrl:location.origin,publishableKey:'fixture'},createClient:()=>client,storage:localStorage,location,history});
     export const browserData={...data,acceptInvitation:async()=>({outcome:'no_invitation'}),
-      readPracticeGeneration:async id=>window.generationCheck ?? data.readPracticeGeneration(id),
+      readPracticeGeneration:async (...args)=>window.generationCheck ?? data.readPracticeGeneration(...args),
       readStudent:async()=>({outcome:'student_loaded',student:{name:'Student'}})};
   `}));
   await page.route('**/rpc/*', async route => {
@@ -318,8 +329,7 @@ test('Weekly Summary shows a scoped upload in flight alongside a quarantined leg
       Object.values(bucket.queue)[0].state='rejected';
     });
   },student);
-  let release;
-  const held = new Promise(resolve=>{release=resolve;});
+  const {held,release} = delayedResponse(page);
   await page.route('**/rpc/student_ingest_practice_session_v2', async route=>{
     await held;
     const event=route.request().postDataJSON().payload;
@@ -825,8 +835,7 @@ test('a legacy peer revocation saves the live Red timer and releases ownership',
 test('coordination keeps Home and score hidden while checking a denied rating', async ({page}) => {
   const {open,sheet} = await assignCoordination(page);
   await startSeededGroup(open,sheet);
-  let resume;
-  const held = new Promise(resolve => { resume = resolve; });
+  const {held,release} = delayedResponse(page);
   await page.route('**/rpc/apply_orange_progress_v1', route => route.fulfill({status:403,json:{code:'42501'}}));
   await page.route('**/rpc/student_practice_slots_v1', async route => {
     await held;
@@ -838,7 +847,7 @@ test('coordination keeps Home and score hidden while checking a denied rating', 
     await checking;
     await expect(sheet).toBeHidden();
     await expect(page.locator('#home')).toBeHidden();
-  } finally { resume(); }
+  } finally { release(); }
   await expect(page.locator('#home')).toBeVisible();
   await expect(page.locator('#name-display')).toBeEmpty();
 });
@@ -896,8 +905,7 @@ test('coordination retains an unsent rating when Weekly Summary navigation is ca
 for (const expired of [false,true]) test('coordination protects pending timing on Home with expired='+expired, async ({page}) => {
   await useMemoryTiming(page);
   const {open,sheet} = await assignCoordination(page,false);
-  let release;
-  const held = new Promise(resolve => { release = resolve; });
+  const {held,release} = delayedResponse(page);
   await page.route('**/rpc/student_ingest_practice_session_v2', async route => {
     if (expired) return route.fulfill({status:401,json:{}});
     await held;
@@ -936,8 +944,7 @@ test('coordination waits for memory-only timing before recovery when ratings are
 test('coordination Home cancels a stalled Ready check without opening a late recorder', async ({page}) => {
   const {open,sheet} = await assignCoordination(page,false);
   await open();
-  let release;
-  const held = new Promise(resolve => { release = resolve; });
+  const {held,release} = delayedResponse(page);
   await page.route('**/rpc/student_practice_slots_v1',async route => {
     await held;
     await route.fallback();
@@ -948,6 +955,7 @@ test('coordination Home cancels a stalled Ready check without opening a late rec
   try {
     await sheet.getByText('Home',{exact:true}).click();
     await expect(page.locator('#home')).toBeVisible();
+    expect(await page.evaluate(()=>window.cancelledReads)).toContain('student_practice_slots_v1');
   } finally { release(); }
   await startSeededGroup(open,sheet);
   expect(uploads).toHaveLength(0);
@@ -969,16 +977,21 @@ test('coordination can cancel the first generation read and immediately start Re
   slots[0] = red;
   await page.reload();
   await expect(page.getByRole('button',{name:'Red Segments Coordination'})).toBeVisible();
-  await page.evaluate(() => {
-    window.generationCheck = new Promise(resolve => { window.completeCheck = resolve; });
-  });
-  await open();
-  await expect(sheet).toContainText('Loading practice');
-  await sheet.getByText('Home',{exact:true}).click();
-  await page.evaluate(() => { delete window.generationCheck; });
-  await page.getByRole('button',{name:'Red Segments Coordination'}).click();
-  await expect(page.locator('#card-meta')).toContainText('m. 10');
-  await page.evaluate(() => window.completeCheck({outcome:'generation_loaded',credentialGeneration:1}));
+  const {held,release} = delayedResponse(page);
+  await page.route('**/rpc/student_practice_generation_v1',async route => {
+    await held;
+    await route.fulfill({status:401,json:{}});
+  },{times:1});
+  try {
+    const checking = page.waitForRequest('**/rpc/student_practice_generation_v1');
+    await open();
+    await checking;
+    await sheet.getByText('Home',{exact:true}).click();
+    expect(await page.evaluate(()=>window.cancelledReads)).toContain('student_practice_generation_v1');
+    await page.evaluate(()=>{window.testToken='replacement';});
+    await page.getByRole('button',{name:'Red Segments Coordination'}).click();
+    await expect(page.locator('#card-meta')).toContainText('m. 10');
+  } finally { release(); }
   await expect(sheet).toBeHidden();
   await expect(page.locator('#card-meta')).toContainText('m. 10');
 });
@@ -987,8 +1000,7 @@ test('coordination denial can be cancelled with a memory-only rating and a stall
   const {open,sheet} = await assignCoordination(page,false);
   await startSeededGroup(open,sheet);
   await fillAttemptStorage(page);
-  let release;
-  const held = new Promise(resolve => { release = resolve; });
+  const {held,release} = delayedResponse(page);
   await page.route('**/rpc/apply_orange_progress_v1', route => route.fulfill({status:403,json:{code:'42501'}}));
   await page.route('**/rpc/student_practice_slots_v1', async route => { await held; await route.fallback(); });
   try {
@@ -1052,19 +1064,20 @@ test('coordination preserves the final prompt during a portrait interruption', a
   await expect(sheet).toContainText('Round complete');
 });
 
-for (const status of [401,403]) test('coordination blocks a generation '+status+' before a stalled identity lookup', async ({page}) => {
+for (const check of ['slots','generation']) for (const status of [401,403]) test('coordination blocks '+check+' '+status+' before a stalled identity lookup', async ({page}) => {
   const {open,sheet} = await assignCoordination(page,false);
-  await startSeededGroup(open,sheet);
-  await page.route('**/rpc/student_practice_generation_v1',async route => {
+  if (check === 'slots') await open();
+  else await startSeededGroup(open,sheet);
+  await page.route('**/rpc/student_practice_'+check+'_v1',async route => {
     await page.evaluate(() => { window.heldAuth = new Promise(() => {}); });
     await route.fulfill({status,json:status === 403 ? {code:'42501'} : {}});
   });
-  await sheet.getByText('Correct',{exact:true}).click();
+  await sheet.getByText(check === 'slots' ? 'Ready' : 'Correct',{exact:true}).click();
   await expect(sheet).toBeHidden();
   await expect(page.locator('#name-display')).toBeEmpty();
   await expect(page.locator('#sync-status')).toBeVisible();
   await expect(page.locator('#sync-status')).toContainText('Sign in again');
-  await expect(page.locator('#pending-progress')).toBeVisible();
+  if (check === 'generation') await expect(page.locator('#pending-progress')).toBeVisible();
 });
 
 for (const status of [400,403,503]) test('coordination preserves the replacement response '+status,async ({page}) => {
