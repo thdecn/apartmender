@@ -378,3 +378,19 @@ test('obsolete cleanup retains later markers and events for a recovered Student'
   assert.deepEqual(Object.keys(saved.queue),['new']);
   await recorder.cancelOpen();
 });
+
+test('a paused coordination checkpoint retains its instant during interrupted Resume across midnight', async () => {
+  const journal = createMemorySessionJournal();
+  let time = Date.parse('2026-12-29T23:59:50Z');
+  const recorder = createSessionRecorder({userId:'student',journal,now:() => time,submit:async () => ({outcome:'retry'})});
+  await recorder.open(details);
+  const at = time += 3000;
+  await recorder.pause(3000,at);
+  time += 100000;
+  await recorder.resume();
+  await recorder.pause(3000,at);
+  time = at + 86400001;
+  assert.equal(await recorder.resume(),false);
+  const event = Object.values((await journal.read('student')).queue)[0].event;
+  assert.equal(event.clientEndedAt,new Date(at).toISOString());
+});

@@ -3,11 +3,11 @@ import { safeLocalStorage } from '../weekly-summary-cache.js';
 const memory = new Map();
 const studentPrefix = student => 'apartmender:attempt:' + student + ':';
 
-function keys(prefix) {
+function keys(prefix, failed = () => {}) {
   const all = new Set(memory.keys());
   try {
-    for (const key of Object.keys(safeLocalStorage() ?? {})) all.add(key);
-  } catch { /* Continue with this page's attempts. */ }
+    for (const key of Object.keys(typeof window === "undefined" ? {} : window.localStorage)) all.add(key);
+  } catch { failed(); }
   return [...all].filter(key => key.startsWith(prefix));
 }
 
@@ -20,16 +20,18 @@ function write(key, saved) {
 
 function forget(key) {
   memory.delete(key);
-  try { safeLocalStorage()?.removeItem(key); }
-  catch { /* A surviving receipt will be retried with its original UUID. */ }
+  try { if (typeof window !== "undefined") window.localStorage.removeItem(key); return true; }
+  catch { return false; }
 }
 
 export function clearAttempts(student, through = Infinity) {
   const owner = studentPrefix(student);
-  for (const key of keys(owner)) {
+  let cleared = true;
+  for (const key of keys(owner, () => { cleared = false; })) {
     const savedGeneration = Number(key.slice(owner.length).split(':',1)[0]);
-    if (Number.isSafeInteger(savedGeneration) && savedGeneration <= through) forget(key);
+    if (Number.isSafeInteger(savedGeneration) && savedGeneration <= through && !forget(key)) cleared = false;
   }
+  return cleared;
 }
 
 // Persist before sending. A second tab must never overwrite an attempt.

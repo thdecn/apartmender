@@ -20,9 +20,10 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
   }
   let checkpoints = Promise.resolve();
   function checkpoint(activeMs) {
+    if (activeMs > total || lastActive === undefined) lastActive = Date.now();
     total = activeMs;
-    lastActive = Date.now();
-    checkpoints = checkpoints.then(() => lifecycle.pause(activeMs)).catch(() => {
+    const at = lastActive;
+    checkpoints = checkpoints.then(() => lifecycle.pause(activeMs,at)).catch(() => {
       lifecycle.onUnavailable('Timing checkpoint failed. Return Home and check your connection.');
       leave();
     });

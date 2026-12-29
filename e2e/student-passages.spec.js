@@ -724,3 +724,20 @@ test('coordination releases a failed claim and Ready can retry in the same visit
   await sheet.getByText('Ready',{exact:true}).click();
   await expect(sheet).toContainText('2/5 correct');
 });
+
+test('coordination access notices hide Practice and Weekly Summary without deleting unverified newer attempts', async ({page,context}) => {
+  const summary = await context.newPage();
+  await openStudent(summary);
+  await summary.goto(site.origin+'/login/practice/weekly-summary/');
+  await expect(summary.locator('#summary-status')).not.toHaveText('Loading summary…');
+  const key = 'apartmender:attempt:'+student+':1:pending:1';
+  await page.evaluate(key => localStorage.setItem(key,'{}'),key);
+  await summary.evaluate(id => {
+    window.peer = new BroadcastChannel('apartmender-practice-access:'+id);
+    window.peer.postMessage({status:'hard_revoked'});
+  },student);
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  await expect(summary.locator('#summary-status')).toContainText('cannot view');
+  expect(await page.evaluate(key => localStorage.getItem(key),key)).toBe('{}');
+  await summary.close();
+});

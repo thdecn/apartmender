@@ -160,9 +160,8 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
         throw error;
       }
     },
-    async pause(elapsedMs) {
+    async pause(elapsedMs, checkpointAt = now()) {
       if (!activeId) return;
-      const checkpointAt = now();
       await journal.change(partitionKey, (partition) => {
         const marker = partition.open[activeId];
         if (!marker) return;

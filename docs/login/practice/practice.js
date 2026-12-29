@@ -454,7 +454,7 @@ async function initialize() {
     },
     canContinue: () => !accessBlocked && !leaving && !pageDeparted,
     cancel: () => { closeVisit(); return recorder.cancelOpen(); },
-    pause: (elapsedMs) => recorder.pause(elapsedMs),
+    pause: (elapsedMs, at) => recorder.pause(elapsedMs, at),
     resume: async () => {
       const resumed = await recorder.resume();
       if (!resumed) closeVisit();

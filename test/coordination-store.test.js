@@ -91,7 +91,8 @@ test('definitive revocation clears old queues once and leaves a new account alon
 test('a late revocation cannot purge or sign out a recovered generation', async () => {
   const recovered = attemptJournal('returned',2);
   recovered.save(exerciseVersion,{operation_id:'recent'});
-  const revoke = revocationHandler('returned',{},[],() => assert.fail('newer account hidden'),() => 2);
+  const revoke = revocationHandler('returned',{sessionIdentity:async () => ({userId:'returned'}),
+    readPracticeGeneration:async () => ({credentialGeneration:2})},[],() => assert.fail('newer account hidden'),() => 2);
   await revoke(1);
   assert.equal(recovered.pending(),true);
   clearAttempts('returned');
@@ -133,7 +134,44 @@ test('failed cleanup stays retryable and cached peers receive only non-destructi
     [{clear:async () => { if (++count < 3) throw Error('unavailable'); }}],() => {},() => 1,channel);
   await revoke(1);
   await revoke(1);
-  await revoke(1);
   assert.equal(count,3);
   assert.deepEqual(sent[0],{status:'account_denied',revokedThrough:1});
+});
+
+test('a current denial of an older event also revokes the active generation', async () => {
+  const actions = [];
+  let reads = 0;
+  const revoke = revocationHandler('old',{
+    sessionIdentity:async () => ({userId:++reads === 1 ? 'old' : 'different'}),
+    readPracticeGeneration:async () => ({outcome:'account_denied'}),
+  },[{clear:async through => actions.push(through)}],() => actions.push('hide'),() => 2);
+  await revoke(1);
+  assert.deepEqual(actions,['hide',2]);
+});
+
+test('legacy offline notice blocks access without erasing unverified attempts', async () => {
+  const actions = [];
+  let reads = 0;
+  const revoke = revocationHandler('old',{
+    sessionIdentity:async () => ({userId:++reads === 1 ? 'old' : 'different'}),
+    readPracticeGeneration:async () => ({outcome:'retry'}),
+  },[{clear:async through => actions.push(through)}],() => actions.push('hide'),() => 2);
+  await revoke(undefined,true);
+  assert.deepEqual(actions,['hide']);
+});
+
+test('revocation retries a blocked attempt removal', async () => {
+  const key = 'apartmender:attempt:blocked:1:pending:1';
+  let failed = false;
+  const storage = {[key]:'{}',removeItem(key) {
+    if (!failed) { failed = true; throw Error('unavailable'); }
+    delete this[key];
+  }};
+  globalThis.window = {localStorage:storage};
+  try {
+    const revoke = revocationHandler('blocked',{sessionIdentity:async () => ({userId:'other'})},[],() => {});
+    await revoke(1);
+    assert.equal(failed,true);
+    assert.equal(storage[key],undefined);
+  } finally { delete globalThis.window; }
 });
