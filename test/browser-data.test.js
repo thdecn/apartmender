@@ -1210,3 +1210,15 @@ test('cancelling a coordination 401 still invalidates the rejected credential af
   assert.equal(controller.signal.aborted,true);
   assert.equal((await adapter.readPracticeGeneration(user.id)).outcome,'unauthenticated');
 });
+
+test('coordination cannot restore a replacement session that disappeared before retry',async () => {
+  const user = {id:'student-a'}, client = fakeClient({user});
+  const adapter = createData(client);
+  await adapter.validateCurrentUser();
+  const tokens = ['original','replacement'];
+  client.auth.getSession = async () => tokens.length
+    ? {data:{session:{user,access_token:tokens.shift()}}}
+    : {error:{code:'session_not_found'},data:{session:null}};
+  client.rpc = () => ({setHeader() {}, then(resolve) { resolve({status:401,error:{}}); }});
+  assert.deepEqual(await adapter.coordinationProgress(user.id,'exercise'),{outcome:'unauthenticated'});
+});

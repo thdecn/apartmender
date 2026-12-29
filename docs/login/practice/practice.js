@@ -40,7 +40,7 @@ async function initialize() {
   let accessBlocked = false;
   let practiceHost;
   let currentUserId = null;
-  let warmUp, earTraining, coordination, attempts;
+  let warmUp, earTraining, coordination, slotCheck, attempts;
   let visitToken;
   let pageDeparted = false;
   let visitOpening = false;
@@ -55,6 +55,7 @@ async function initialize() {
     pageDeparted = true;
     restoreHome = Boolean(visitToken || visitOpening || coordination);
     coordination?.abort();
+    slotCheck?.abort();
     if (visitToken) fingeringCard.clear();
     closeVisit();
   });
@@ -111,6 +112,7 @@ async function initialize() {
     commentsList.replaceChildren();
     pieceList.replaceChildren();
     coordination?.abort();
+    slotCheck?.abort();
     closeVisit();
     activityMessage.textContent = "";
     warmUp?.dispose();
@@ -418,11 +420,17 @@ async function initialize() {
     return () => screen.remove();
   }
   async function checkDeniedSlot(piece) {
-    let dismiss;
+    if (leaving || accessBlocked || pageDeparted) return;
+    slotCheck = new AbortController();
+    const {signal} = slotCheck;
+    const dismiss = accessScreen(() => slotCheck.abort());
     const cancelled = new Promise(resolve => {
-      dismiss = accessScreen(() => resolve({outcome:'unauthenticated'}));
+      signal.addEventListener('abort', () => resolve({outcome:'unauthenticated'}), {once:true});
     });
-    const plan = await Promise.race([readPlan(),cancelled]).finally(dismiss);
+    const plan = await Promise.race([readPlan(signal),cancelled]).finally(() => {
+      dismiss();
+      slotCheck = undefined;
+    });
     if (leaving || accessBlocked || pageDeparted) return;
     if (plan.outcome === 'assignments_loaded' &&
         !stillAssigned(plan.assignments, piece)) {

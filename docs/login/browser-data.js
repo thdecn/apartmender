@@ -566,7 +566,7 @@ export function createBrowserData({
   async function sessionIdentity() {
     try {
       const { data, error } = await client.auth.getSession();
-      if (error) return { outcome: isUnavailable(error) ? "auth_unavailable" : "unauthenticated" };
+      if (error) return { outcome: transientSessionError(error) ? "auth_unavailable" : "unauthenticated" };
       const userId = data?.session?.user?.id;
       if (userId && pendingRecoveryProgress(userId)) return { outcome: "password_completion_required" };
       return typeof userId === "string" && userId
@@ -651,14 +651,20 @@ export function createBrowserData({
     try {
       let accessToken;
       if (expectedUserId !== undefined) {
-        const { data, error } = await client.auth.getSession();
-        if (error) return { outcome: isUnavailable(error) ? "retry" : "unauthenticated" };
+        // A replacement session must be confirmed before a masked sheet
+        // can recover. A later progress transport failure can still retry.
+        const unavailable = replacementRetries === 0 ? "auth_unavailable" : "retry";
+        let current;
+        try { current = await client.auth.getSession(); }
+        catch (error) { current = {error}; }
+        const { data, error } = current;
+        if (error) return { outcome: transientSessionError(error) ? unavailable : "unauthenticated" };
         if (!data?.session) return { outcome: "unauthenticated" };
         if (data.session.user?.id !== expectedUserId || validatedUserId !== expectedUserId)
           return { outcome: "identity_changed" };
         if (pendingRecoveryProgress(expectedUserId)) return { outcome: "password_completion_required" };
         accessToken = data.session.access_token;
-        if (!accessToken) return { outcome: "retry" };
+        if (!accessToken) return { outcome: unavailable };
       }
       if (signal?.aborted) return {outcome:"retry"};
       const request = client.rpc(name, args);
@@ -673,7 +679,7 @@ export function createBrowserData({
       let latest;
       try { latest = await client.auth.getSession(); }
       catch (error) { latest = {error}; }
-      if (latest.error && isUnavailable(latest.error) && latest.error.code !== 'session_not_found') {
+      if (latest.error && transientSessionError(latest.error)) {
         return {outcome:'unauthenticated'};
       }
       const session = latest.data?.session;
@@ -806,6 +812,10 @@ function waitForInitialSession(client, timeoutMs, redirect, onRecovery) {
       }
     });
   });
+}
+
+function transientSessionError(error) {
+  return error?.code !== 'session_not_found' && isUnavailable(error);
 }
 
 function isUnavailable(error) {

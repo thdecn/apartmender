@@ -1189,3 +1189,22 @@ test('coordination shows the uncounted rating even when the score fails to load'
   await expect(sheet).toContainText('Score unavailable');
   await expect(sheet).not.toContainText('Not counted');
 });
+
+test('coordination revocation clears the pending rating despite a stalled slot recheck',async ({page}) => {
+  const {open,sheet} = await assignCoordination(page,false);
+  await startSeededGroup(open,sheet);
+  await page.clock.fastForward(3000);
+  const {held,release} = delayedResponse(page);
+  await page.route('**/rpc/apply_orange_progress_v1',route=>route.fulfill({status:403,json:{code:'42501'}}));
+  await page.route('**/rpc/student_practice_slots_v1',async route=>{ await held; await route.fallback(); });
+  await page.route('**/rpc/student_ingest_practice_session_v2',route=>route.fulfill({json:{contractVersion:2,outcome:'hard_revoked'}}));
+  try {
+    const checking = page.waitForRequest('**/rpc/student_practice_slots_v1');
+    await sheet.getByText('Correct',{exact:true}).click();
+    await checking;
+    await expect(page.locator('#name-display')).toBeEmpty();
+    await expect.poll(()=>page.evaluate(id=>Object.keys(localStorage)
+      .filter(key=>key.startsWith('apartmender:attempt:'+id+':')),student)).toEqual([]);
+    await expect(page.getByText('Stop checking')).toBeHidden();
+  } finally { release(); }
+});

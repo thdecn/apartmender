@@ -91,8 +91,10 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
   }
   function enqueue(action, onApplied) {
     const setup = action === 'ready';
+    const finalAttempt = phase === 'final' && action !== 'graduate';
     pending = {onApplied, operation: {
-      expected_revision: progress.revision, operation_id: id(), performed_at: timestamp(),
+      expected_revision: progress.revision, operation_id: id(),
+      performed_at: finalAttempt ? new Date(lastActiveAt).toISOString() : timestamp(),
       action, group_first: setup ? null : order[index].first, tempo: setup ? bpm : null,
     }};
   }

@@ -259,7 +259,7 @@ test('pausing during a rating save starts a new pause without adding active time
 });
 
 test('a late callback after midnight retains the prior day at the actual cutoff', async () => {
-  const {store} = await fixture(18);
+  const {store} = await fixture(4,{stage:'retrieve',easyDays:['2026-12-28','2026-12-29']});
   let time = 0, checkpoint;
   const start = Date.parse('2026-12-29T23:57:59.950Z');
   const round = await openRound({student:scope.student,store,signal:new AbortController().signal,
@@ -269,4 +269,7 @@ test('a late callback after midnight retains the prior day at the actual cutoff'
   assert.equal(round.snapshot().phase,'final');
   assert.equal(checkpoint.ms,limitMs);
   assert.equal(new Date(checkpoint.lastActiveAt).toISOString(),'2026-12-29T23:59:59.950Z');
+  await round.rate('easy');
+  assert.equal(store.writes.at(-1).performed_at,'2026-12-29T23:59:59.950Z');
+  assert.deepEqual((await store.load(scope)).groups[4].easyDays,['2026-12-28','2026-12-29']);
 });
