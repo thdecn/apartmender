@@ -8,12 +8,12 @@ import { memoryStore } from '../e2e/coordination-store.js';
 test('revocation removes only that Student’s attempts and a new credential generation cannot replay them', () => {
   for (const student of ['first','other']) {
     attemptJournal(student,1).save(exerciseVersion,{operation_id:'pending'});
-    assert.equal(attemptJournal(student,2).pending(),false);
   }
-  clearAttempts('first');
+  assert.equal(attemptJournal('first',2).pending(),false);
   assert.equal(attemptJournal('first',1).pending(),false);
   assert.equal(attemptJournal('other',1).pending(),true);
   clearAttempts('other');
+  assert.equal(attemptJournal('other',1).pending(),false);
 });
 
 test('a stale attempt survives failed refresh and reopening until the conflict is acknowledged', async () => {
@@ -60,11 +60,15 @@ test('a later generation prevents replay before the progress RPC is issued', asy
 test('an incomplete receipt cannot drop a pending rating', async () => {
   const scope = {student:'receipt',exerciseVersion}, journal = attemptJournal(scope.student,1);
   const snapshot = await memoryStore().load(scope);
+  const receipt = {...snapshot,outcome:'applied',revision:1};
   const operation = {action:'correct',operation_id:'retry',group_first:18,expected_revision:0};
   const store = coordinationStore({journal,signal:new AbortController().signal,browserData:{
     async readPracticeGeneration() { return {outcome:'generation_loaded',credentialGeneration:1}; },
-    async coordinationProgress() { return {data:{...snapshot,outcome:'applied',revision:1}}; },
+    async coordinationProgress() { return {data:receipt}; },
   }});
+  await assert.rejects(store.apply(scope,operation),/Progress unavailable/);
+  receipt.appliedRevision = 1;
+  receipt.groups[18] = {};
   await assert.rejects(store.apply(scope,operation),/Progress unavailable/);
   assert.deepEqual(journal.entries(exerciseVersion)[0].operation,operation);
   clearAttempts(scope.student);

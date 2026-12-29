@@ -389,7 +389,9 @@ async function assignCoordination(page) {
   slots[1] = slot;
   const store = memoryStore(), scope = {student, exerciseVersion};
   const snapshot = await store.load(scope);
-  for (const [key, group] of Object.entries(snapshot.groups)) group.graduated = key !== '18';
+  for (const [key, group] of Object.entries(snapshot.groups)) {
+    if (key !== '18') Object.assign(group,{stage:'retrieve',graduated:true,graduationDay:'2026-02-01'});
+  }
   Object.assign(snapshot.groups[18], {start:20,streak:2});
   store.seed(scope, snapshot);
   return coordinationDevice(page,store,scope,true);

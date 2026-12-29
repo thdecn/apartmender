@@ -1,6 +1,34 @@
 import { ranges } from './progress.js';
 import { practiceAccessLost } from '../practice-start.js?passages=1';
 
+function practiceDay(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value);
+}
+
+function distinct(values, valid) {
+  return Array.isArray(values) && values.every(valid) && new Set(values).size === values.length;
+}
+
+function validGroup(group, {first, last}) {
+  const bar = value => Number.isInteger(value) && value >= first && value <= last;
+  const internal = value => bar(value) && value > first;
+  if (!group || !bar(group.start) || !Number.isInteger(group.streak) || group.streak < 0 || group.streak > 4 ||
+      !['chain','retrieve'].includes(group.stage) || !['full','internal'].includes(group.mode) ||
+      !distinct(group.pool,internal) || !distinct(group.covered,internal) || !distinct(group.easyDays,practiceDay) ||
+      typeof group.graduated !== 'boolean') return false;
+  if (group.graduated ? !practiceDay(group.graduationDay) : group.graduationDay !== undefined) return false;
+  if (group.pending === null) return true;
+  return group.stage === 'retrieve' && (group.mode === 'full' ? group.pending === first : internal(group.pending));
+}
+
+function validProgress(snapshot) {
+  return Number.isSafeInteger(snapshot?.revision) && snapshot.revision >= 0 &&
+    Number.isSafeInteger(snapshot.bpm) && snapshot.bpm > 0 && snapshot.bpm % 5 === 0 &&
+    !Array.isArray(snapshot.groups) && ranges.every(range => validGroup(snapshot.groups?.[range.first],range));
+}
+
 function acknowledged(snapshot, operation) {
   const {revision, appliedRevision, outcome} = snapshot;
   if (outcome === 'stale') return revision !== operation.expected_revision;
@@ -9,16 +37,21 @@ function acknowledged(snapshot, operation) {
     : outcome === 'replayed' && revision >= appliedRevision;
 }
 
+export async function verifiedGeneration(browserData, student, signal, onAccessLost) {
+  const result = await browserData.readPracticeGeneration(student);
+  signal.throwIfAborted();
+  if (practiceAccessLost(result.outcome)) onAccessLost(result.outcome);
+  return result.outcome === 'generation_loaded' ? result.credentialGeneration : null;
+}
+
 export function coordinationStore({browserData, journal, signal, onAccessLost, onUnavailable}) {
   const conflicts = new Map();
   async function request(scope, operation) {
     signal.throwIfAborted();
     if (operation) {
-      const current = await browserData.readPracticeGeneration(scope.student);
-      signal.throwIfAborted();
-      if (practiceAccessLost(current.outcome)) onAccessLost(current.outcome);
-      if (current.outcome !== 'generation_loaded') throw Error('Generation unavailable');
-      if (!journal.matches(current.credentialGeneration)) {
+      const generation = await verifiedGeneration(browserData, scope.student, signal, onAccessLost);
+      if (generation === null) throw Error('Generation unavailable');
+      if (journal.discardIfObsolete(generation)) {
         onAccessLost('unauthenticated');
         throw Error('Generation changed');
       }
@@ -29,9 +62,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
     if (result.outcome === 'assignment_unavailable') onUnavailable();
     if (result.outcome === 'rejected') return result;
     const {data} = result;
-    if (!Number.isSafeInteger(data?.revision) || !(data.bpm > 0) ||
-        !ranges.every(({first}) => data.groups?.[first]) ||
-        (operation && !acknowledged(data,operation))) {
+    if (!validProgress(data) || (operation && !acknowledged(data,operation))) {
       throw Error('Progress unavailable');
     }
     return data;

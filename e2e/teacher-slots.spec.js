@@ -139,15 +139,25 @@ test('fixed coordination deck preserves the other instructions and stays in slot
   const slugs = ['mozart-k545-1-red', deck, bach];
   for (const [index, slug] of slugs.entries()) {
     const select = slot(page,index+1).getByLabel('Piece');
-    if (slug !== deck) await expect(select.locator('option[value="'+deck+'"]')).toHaveCount(0);
+    if (slug === deck) continue;
+    await expect(select.locator('option[value="'+deck+'"]')).toHaveCount(0);
     await select.selectOption(slug);
   }
+  await slot(page,3).getByLabel('Hands').selectOption('left');
+  await slot(page,3).getByLabel('Start bar').fill('4');
+  await slot(page,3).getByLabel('End bar').fill('6');
+  await save(page).click();
+  await expect(message(page)).toHaveText('Practice slots saved.');
+  const before = await page.evaluate(() => teacherTest.slotPlan.slots);
+  await slot(page,2).getByLabel('Piece').selectOption(deck);
   for (const name of ['Hands','Start bar','End bar']) await expect(slot(page,2).getByLabel(name)).toBeDisabled();
   await save(page).click();
   await expect(save(page)).toBeDisabled();
   await expect(message(page)).toHaveText('Practice slots saved.');
   const saved = await page.evaluate(() => teacherTest.slotPlan);
-  expect(saved.slots[1]).toMatchObject({slug:deck,hands:'together',firstBar:null,lastBar:null});
+  const requested = await page.evaluate(() => teacherTest.slotWrites.at(-1).requested_slots);
+  expect(requested).toEqual([before[0],{slug:deck,hands:'together',firstBar:null,lastBar:null},before[2]]);
+  for (const index of [0,2]) expect(saved.slots[index]).toEqual(before[index]);
   await page.addInitScript(plan => { window.addEventListener('DOMContentLoaded', () => { teacherTest.slotPlan = plan; }); }, saved);
   await page.reload();
   for (const [index, slug] of slugs.entries()) await expect(slot(page,index+1).getByLabel('Piece')).toHaveValue(slug);

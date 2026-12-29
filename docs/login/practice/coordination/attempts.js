@@ -38,12 +38,17 @@ export function clearAttempts(student) {
 // Persist before sending. A second tab must never overwrite an attempt.
 // With storage blocked, keep the same UUID across visits on this page.
 export function attemptJournal(student, generation) {
-  const prefix = studentPrefix(student) + generation + ':';
+  const owner = studentPrefix(student);
+  const prefix = owner + generation + ':';
+  for (const key of keys(owner)) {
+    const savedGeneration = Number(key.slice(owner.length).split(':',1)[0]);
+    if (Number.isSafeInteger(savedGeneration) && savedGeneration < generation) forget(key);
+  }
   return {
-    matches(current) {
-      if (current === generation) return true;
-      keys(prefix).forEach(forget);
-      return false;
+    generation,
+    discardIfObsolete(current) {
+      if (current > generation) keys(prefix).forEach(forget);
+      return current !== generation;
     },
     entries(exercise) {
       return keys(prefix + exercise + ':').map(key => {

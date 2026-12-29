@@ -1,3 +1,4 @@
+import { verifiedGeneration } from './coordination/store.js';
 import { revocationHandler } from './revocation.js';
 import { attemptJournal, revokesPractice, practiceChannel } from './coordination/attempts.js';
 import { coordinationVisit } from './coordination/visit.js';
@@ -362,16 +363,12 @@ async function initialize() {
       if (leaving || accessBlocked || pageDeparted) return;
       coordination = new AbortController();
       try {
-        const fresh = await browserData.readPracticeGeneration(current.userId);
-        if (coordination.signal.aborted) return;
-        if (practiceAccessLost(fresh.outcome)) return onRecorderStatus(fresh.outcome);
-        if (fresh.outcome !== 'generation_loaded') {
-          pieceStatus.textContent = 'Reconnect to load progress.';
+        const fresh = await verifiedGeneration(browserData, current.userId, coordination.signal, onRecorderStatus);
+        if (fresh === null) {
+          if (!accessBlocked) pieceStatus.textContent = 'Reconnect to load progress.';
           return;
         }
-        if (!attempts.matches(fresh.credentialGeneration)) {
-          attempts = attemptJournal(current.userId, fresh.credentialGeneration);
-        }
+        if (fresh !== attempts.generation) attempts = attemptJournal(current.userId, fresh);
         const denied = await coordinationVisit({piece, lifecycle:this, browserData, student:current.userId,
           controller:coordination, journal:attempts, onAccessLost:onRecorderStatus});
         if (denied) await checkDeniedSlot(piece);
@@ -403,7 +400,7 @@ async function initialize() {
         pieceStatus.textContent = "The assigned hand is unavailable in this edition.";
         return false;
       }
-      if (piece.coordination && !attempts.matches(authority.credentialGeneration)) return false;
+      if (piece.coordination && attempts.discardIfObsolete(authority.credentialGeneration)) return false;
       recorder = piece.instructionId ? scopedRecorder : legacyRecorder;
       let entryFailure;
       const needsVisit = piece.instructionId && fingeringCard.supports(piece);
