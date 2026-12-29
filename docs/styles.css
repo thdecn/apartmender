@@ -661,5 +661,13 @@ button {
 
 .piece-btn[data-practice-piece="mozart-k545-1-red"] {
   color: #ff8982;
+}
+
+.piece-btn[data-practice-piece="mozart-k545-1-orange"] {
+  color: #ffab66;
+}
+
+.piece-btn[data-practice-piece="mozart-k545-1-red"],
+.piece-btn[data-practice-piece="mozart-k545-1-orange"] {
   border-inline-start: 4px solid currentColor;
 }

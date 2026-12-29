@@ -4,8 +4,8 @@ import { clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './rev
 import { attemptJournal, hasMemoryAttempts } from './coordination/attempts.js';
 import { coordinationVisit } from './coordination/visit.js';
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
-import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=1";
-import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1&focus=1&coordination=1";
+import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=2";
+import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1&focus=1&coordination=2";
 import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js?coordination=1";
 import { createSessionRecorder, scopedPartition } from "./session-recorder.js?coordination=1&passages=1&visits=1";
 import { createUploadStatus } from "./upload-status.js";

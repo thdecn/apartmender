@@ -50,7 +50,7 @@ function scopedPiece(piece, slot) {
   const passageCards = cardsForPassage(imagePassageEdition(piece), {firstBar, lastBar});
   if (piece.id === 'mozart-k545-1-red' && hands === 'together' && firstBar === null && lastBar === null) {
     return {...assigned, passageCards,
-      drill:redSegments, slotLabel:redSegments.title};
+      drill:redSegments, slotLabel:"Coordination"};
   }
   passageCards.reverse(); // The Practice host browses a reverse-chronological card list.
   const bars = firstBar === null ? "Whole piece" : firstBar === lastBar ? "Bar " + firstBar : "Bars " + firstBar + "–" + lastBar;

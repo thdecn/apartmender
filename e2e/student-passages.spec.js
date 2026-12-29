@@ -368,12 +368,13 @@ test('red slot runs three timed cards in order and uploads one scoped visit', as
   await page.reload();
   const buttons = page.locator('[data-practice-piece]');
   await expect(buttons).toHaveCount(3);
-  await expect(buttons.first()).toHaveText('Red Segments Coordination');
+  await expect(buttons.first()).toHaveText('Coordination');
   const requests = [];
   page.on('request', request => {
     if (request.url().includes('/cards/mozart-k545-1-red/')) requests.push(request.url());
   });
   await buttons.first().click();
+  await expect(page.locator('#piece-title')).toHaveText('Red Segments Coordination');
   const meta = page.locator('#card-meta');
   for (const n of [10,11,15]) {
     await expect(meta).toContainText('m. '+n+' ·');
@@ -819,7 +820,7 @@ for (const persistent of [false,true]) test('coordination peer denial hides Red 
   slots = [redSlot(),null,null];
   await page.clock.install();
   await page.reload();
-  await page.getByRole('button',{name:'Red Segments Coordination'}).click();
+  await page.getByRole('button',{name:'Coordination',exact:true}).click();
   await expect(page.locator('#card-meta')).toContainText('m. 10');
   await page.clock.fastForward(5000);
   await page.evaluate(persistent => {
@@ -852,7 +853,7 @@ test('a legacy peer revocation saves the live Red timer and releases ownership',
   slots = [red,null,null];
   await page.clock.install();
   await page.reload();
-  await page.getByRole('button',{name:'Red Segments Coordination'}).click();
+  await page.getByRole('button',{name:'Coordination',exact:true}).click();
   await expect(page.locator('#card-meta')).toContainText('m. 10');
   await page.clock.fastForward(5000);
   await peerDenial(page);
@@ -860,7 +861,7 @@ test('a legacy peer revocation saves the live Red timer and releases ownership',
   await peer.reload();
   await expect.poll(() => uploads.length).toBe(1);
   expect(uploads[0]).toMatchObject({instructionId:red.instructionId,durationSeconds:5});
-  await peer.getByRole('button',{name:'Red Segments Coordination'}).click();
+  await peer.getByRole('button',{name:'Coordination',exact:true}).click();
   await expect(peer.locator('#card-meta')).toContainText('m. 10');
   expect(uploads).toHaveLength(1);
   await peer.close();
@@ -1009,7 +1010,7 @@ test('coordination can cancel the first generation read and immediately start Re
   const red = redSlot();
   slots[0] = red;
   await page.reload();
-  await expect(page.getByRole('button',{name:'Red Segments Coordination'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Coordination',exact:true})).toBeVisible();
   const {held,release} = delayedResponse(page);
   await page.route('**/rpc/student_practice_generation_v1',async route => {
     await held;
@@ -1022,7 +1023,7 @@ test('coordination can cancel the first generation read and immediately start Re
     await sheet.getByText('Home',{exact:true}).click();
     expect(await page.evaluate(()=>window.cancelledReads)).toContain('student_practice_generation_v1');
     await page.evaluate(()=>{window.testToken='replacement';});
-    await page.getByRole('button',{name:'Red Segments Coordination'}).click();
+    await page.getByRole('button',{name:'Coordination',exact:true}).click();
     await expect(page.locator('#card-meta')).toContainText('m. 10');
   } finally { release(); }
   await expect(sheet).toBeHidden();
@@ -1234,8 +1235,8 @@ for (const fault of ['missing','wrong edition','wrong slug']) {
       await route.fulfill({json:[piece]});
     });
     await assignCoordination(page,false);
-    await expect(page.locator('[data-practice-piece]')).toHaveText(['Red Segments Coordination',/Slot 3/]);
-    await page.getByRole('button',{name:'Red Segments Coordination'}).click();
+    await expect(page.locator('[data-practice-piece]')).toHaveText(['Coordination',/Slot 3/]);
+    await page.getByRole('button',{name:'Coordination',exact:true}).click();
     await expect(page.locator('#card-meta')).toContainText('m. 10');
   });
 }
@@ -1248,4 +1249,18 @@ test('Weekly Summary resolves historical Coordination titles from the supplement
   }}));
   await page.goto(site.origin+'/login/practice/weekly-summary/');
   await expect(page.locator('#historical-table')).toContainText('Coordination & Continuity');
+});
+
+test('Student Home pairs the two Coordination accents and keeps the ordinary slot neutral', async ({page}) => {
+  slots[0] = redSlot();
+  await assignCoordination(page,false);
+  const buttons = page.locator('[data-practice-piece]');
+  await expect(buttons).toHaveText(['Coordination','Coordination & Continuity',/Slot 3/]);
+  const accents = ['rgb(255, 137, 130)', 'rgb(255, 171, 102)'];
+  for (const [index,color] of accents.entries()) {
+    await expect(buttons.nth(index)).toHaveCSS('color',color);
+    await expect(buttons.nth(index)).toHaveCSS('border-inline-start-color',color);
+    await expect(buttons.nth(index)).toHaveCSS('border-inline-start-width','4px');
+  }
+  await expect(buttons.last()).toHaveCSS('border-inline-start-width','1px');
 });
