@@ -190,28 +190,25 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
       }
       return resumed;
     },
-    async finish(elapsedMs, roundEnd) {
+    async finish(elapsedMs, {closedSheet = false, endedAt} = {}) {
       if (!activeId) return;
       const id = activeId;
-      const finishedAt = roundEnd ?? now();
+      const finishedAt = endedAt ?? now();
       const commit = () => journal.change(partitionKey, (partition) => {
         const marker = partition.open[id];
         if (!marker) return;
-        const paused = roundEnd === undefined && marker.pausedAt !== null;
+        const paused = !closedSheet && marker.pausedAt !== null;
         finalize(partition, id, paused ? marker.pausedAt : finishedAt, paused ? marker.elapsedMs : elapsedMs);
       });
       // A closed sheet has no retry button. Retry the same event once, then
       // release ownership so another visit can recover the durable checkpoint.
-      try {
-        try { await commit(); }
-        catch (error) {
-          if (roundEnd === undefined) throw error;
-          await commit();
-        }
-      } finally {
-        if (roundEnd !== undefined) await releaseVisit();
+      if (closedSheet) {
+        try { await commit().catch(commit); }
+        finally { await releaseVisit(); }
+      } else {
+        await commit();
+        await releaseVisit();
       }
-      if (roundEnd === undefined) await releaseVisit();
       void sync().catch(() => onStatus("retry"));
     },
     async cancelOpen() {

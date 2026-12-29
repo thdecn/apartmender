@@ -58,9 +58,6 @@ async function initialize() {
   const partitions = [userId, scopedPartition(userId)];
   const uploads = createUploadStatus();
   const accessChannel = practiceChannel(userId);
-  accessChannel?.addEventListener('message', ({data}) => {
-    if (revokesPractice(data?.status)) revoke(data.generation);
-  });
   const recorders = partitions.map(partitionKey => createSessionRecorder({ userId, partitionKey, journal,
     ownership: createSessionOwnership(locks, userId),
     syncWhenAnotherTabActive: true,
@@ -68,7 +65,6 @@ async function initialize() {
       ? browserData.ingestPractice(event, userId) : Promise.resolve({ outcome: "retry" }),
     onStatus: (state, generation) => {
       if (revokesPractice(state)) {
-        accessChannel?.postMessage({status:state, generation});
         return revoke(generation);
       }
       if (accessBlocked) return;
@@ -88,7 +84,7 @@ async function initialize() {
     },
   }));
 
-  const revoke = revocationHandler(userId, browserData, recorders, denyAccess);
+  const revoke = revocationHandler(userId, browserData, recorders, denyAccess, undefined, accessChannel);
 
   async function syncQueues() {
     for (const recorder of recorders) if (!accessBlocked) await recorder.sync();

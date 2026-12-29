@@ -353,13 +353,13 @@ test('a coordination finish retries with its final elapsed time and releases own
   time += 5000;
   fail = 2;
   await assert.rejects(recorder.pause(7000));
-  await recorder.finish(7000,time);
+  await recorder.finish(7000,{closedSheet:true,endedAt:time});
   const event = Object.values((await store.read('student')).queue)[0].event;
   assert.equal(event.durationSeconds,7);
   assert.equal(event.clientEndedAt,new Date(time).toISOString());
   assert.equal(await recorder.open(details),true);
   fail = 2;
-  await assert.rejects(recorder.finish(0,time));
+  await assert.rejects(recorder.finish(0,{closedSheet:true,endedAt:time}));
   assert.equal(await recorder.open(details),true);
   await recorder.cancelOpen();
 });

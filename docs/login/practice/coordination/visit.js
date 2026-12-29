@@ -29,7 +29,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
   }
   async function finalize() {
     await checkpoints;
-    if (await opening) await lifecycle.finish(total, lastActive ?? Date.now());
+    if (await opening) await lifecycle.finish(total, {closedSheet:true, endedAt:lastActive ?? Date.now()});
   }
   function finish() {
     finishing ??= finalize().catch(() => {

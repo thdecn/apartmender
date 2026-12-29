@@ -173,12 +173,12 @@ async function initialize() {
   const revoke = revocationHandler(current.userId, browserData, recorders, () => {
     blockPracticeAccess();
     void practiceHost?.stop();
-  }, () => attempts?.generation);
+  }, () => attempts?.generation, accessChannel);
   function onRecorderStatus(status, fromPeer = false, generation) {
+    if (revokesPractice(status)) return revoke(generation,fromPeer);
     if (!fromPeer && SHARED_ACCESS_BLOCKS.has(status)) {
       try { accessChannel?.postMessage({ status, generation }); } catch { /* Retry remains local. */ }
     }
-    if (revokesPractice(status)) return revoke(generation);
     if (leaving || accessBlocked) return;
     if (status === "disabled" || status === "password_change_required") {
       blockPracticeAccess();
@@ -217,7 +217,8 @@ async function initialize() {
     retrySync.hidden = status !== "retry";
   }
   accessChannel?.addEventListener("message", (event) => {
-    if (SHARED_ACCESS_BLOCKS.has(event.data?.status)) {
+    if (SHARED_ACCESS_BLOCKS.has(event.data?.status) && !revokesPractice(event.data.status)
+      && !Object.hasOwn(event.data, "revokedThrough")) {
       onRecorderStatus(event.data.status, true, event.data.generation);
     }
   });
@@ -459,8 +460,8 @@ async function initialize() {
       if (!resumed) closeVisit();
       return resumed;
     },
-    finish: async (elapsedMs, roundEnd) => {
-      await recorder.finish(elapsedMs, roundEnd);
+    finish: async (elapsedMs, policy) => {
+      await recorder.finish(elapsedMs, policy);
       closeVisit();
     },
     onUnavailable: (message) => { pieceStatus.textContent = message; },

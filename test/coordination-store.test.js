@@ -96,3 +96,44 @@ test('a late revocation cannot purge or sign out a recovered generation', async 
   assert.equal(recovered.pending(),true);
   clearAttempts('returned');
 });
+
+test('legacy status-only signals hide the page and revalidate before pruning', async () => {
+  const events = [];
+  let receive;
+  const channel = {addEventListener(_,fn) { receive = fn; }};
+  const data = {
+    sessionIdentity:async () => ({userId:'returning'}),
+    readPracticeGeneration:async () => ({credentialGeneration:3}),
+    signOut:async () => assert.fail('newer account signed out'),
+  };
+  revocationHandler('returning',data,[{clear:async cutoff => events.push(cutoff)}],
+    () => events.push('hidden'),() => 3,channel);
+  receive({data:{status:'hard_revoked'}});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events,['hidden',2]);
+});
+
+test('summary and startup reject stale revocation before blocking the recovered view or peers', async () => {
+  const erased = [];
+  const channel = {addEventListener() {},postMessage() { assert.fail('stale revocation sent'); }};
+  const revoke = revocationHandler('returning',{
+    sessionIdentity:async () => ({userId:'returning'}),
+    readPracticeGeneration:async () => ({credentialGeneration:2}),
+    signOut:async () => assert.fail('newer account signed out'),
+  },[{clear:async generation => erased.push(generation)}],() => assert.fail('summary hidden'),undefined,channel);
+  await revoke(1);
+  assert.deepEqual(erased,[1]);
+});
+
+test('failed cleanup stays retryable and cached peers receive only non-destructive blocks', async () => {
+  const sent = [];
+  const channel = {addEventListener() {},postMessage(data) { sent.push(data); }};
+  let count = 0;
+  const revoke = revocationHandler('old',{sessionIdentity:async () => ({userId:'other'})},
+    [{clear:async () => { if (++count < 3) throw Error('unavailable'); }}],() => {},() => 1,channel);
+  await revoke(1);
+  await revoke(1);
+  await revoke(1);
+  assert.equal(count,3);
+  assert.deepEqual(sent[0],{status:'account_denied',revokedThrough:1});
+});
