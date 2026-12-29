@@ -56,3 +56,30 @@ test('a later generation prevents replay before the progress RPC is issued', asy
   assert.equal(denied,'unauthenticated');
   assert.equal(journal.pending(),false);
 });
+
+test('an incomplete receipt cannot drop a pending rating', async () => {
+  const scope = {student:'receipt',exerciseVersion}, journal = attemptJournal(scope.student,1);
+  const snapshot = await memoryStore().load(scope);
+  const operation = {action:'correct',operation_id:'retry',group_first:18,expected_revision:0};
+  const store = coordinationStore({journal,signal:new AbortController().signal,browserData:{
+    async readPracticeGeneration() { return {outcome:'generation_loaded',credentialGeneration:1}; },
+    async coordinationProgress() { return {data:{...snapshot,outcome:'applied',revision:1}}; },
+  }});
+  await assert.rejects(store.apply(scope,operation),/Progress unavailable/);
+  assert.deepEqual(journal.entries(exerciseVersion)[0].operation,operation);
+  clearAttempts(scope.student);
+});
+
+test('definitive revocation clears old queues once and leaves a new account alone', async () => {
+  const {revocationHandler} = await import('../docs/login/practice/revocation.js');
+  const journal = attemptJournal('old',1);
+  journal.save(exerciseVersion,{operation_id:'old-attempt'});
+  const calls = [];
+  const revoke = revocationHandler('old', {
+    sessionIdentity:async () => ({userId:'new'}),
+    signOut:async () => assert.fail('new account signed out'),
+  },[{clear:async () => calls.push('clear')}],() => calls.push('hide'));
+  await Promise.all([revoke(),revoke()]);
+  assert.deepEqual(calls,['hide','clear']);
+  assert.equal(journal.pending(),false);
+});

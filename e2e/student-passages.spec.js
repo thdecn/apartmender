@@ -628,11 +628,7 @@ test('two isolated coordination installations share the saved chain and tempo', 
   await first.sheet.getByText('Retry save',{exact:true}).click();
   await expect(first.sheet).toContainText('2/5 correct');
   await first.sheet.getByText('Home',{exact:true}).click();
-  const context = await browser.newContext({viewport:{width:1024,height:768}});
-  try {
-    const other = await context.newPage();
-    await openStudent(other);
-    const second = await coordinationDevice(other,first.store,first.scope);
+  await withSecondDevice(browser,first,async second => {
     await second.open();
     await second.sheet.getByText('Faster').click();
     await second.sheet.getByText('Faster').click();
@@ -645,7 +641,42 @@ test('two isolated coordination installations share the saved chain and tempo', 
     await expect(first.sheet).toContainText('60 BPM');
     await first.sheet.getByText('Ready',{exact:true}).click();
     await expect(first.sheet).toContainText('Play bars 20–21 · 3/5');
+  });
+});
+
+async function withSecondDevice(browser, first, run) {
+  const context = await browser.newContext({viewport:{width:1024,height:768}});
+  try {
+    const other = await context.newPage();
+    await openStudent(other);
+    await run(await coordinationDevice(other,first.store,first.scope));
   } finally { await context.close(); }
+}
+
+test('coordination carries an unrated internal start, pool and earned readiness to another installation', async ({page,browser}) => {
+  const first = await assignCoordination(page);
+  const snapshot = await first.store.load(first.scope);
+  Object.assign(snapshot.groups[18], {stage:'retrieve', mode:'internal', pending:null, pool:[20,21,19],
+    covered:[19,21], easyDays:['2026-02-01','2026-02-03','2026-02-05']});
+  first.store.seed(first.scope,snapshot);
+  await first.open();
+  await first.sheet.getByText('Ready',{exact:true}).click();
+  await expect(first.sheet).toContainText('Play bars 20–21');
+  await first.sheet.getByText('Home',{exact:true}).click();
+  await withSecondDevice(browser,first,async second => {
+    await second.open();
+    await second.sheet.getByText('Ready',{exact:true}).click();
+    await expect(second.sheet).toContainText('Play bars 20–21');
+    await expect(second.sheet.getByText('Graduate',{exact:true})).toBeHidden();
+    await second.sheet.getByText('Easy',{exact:true}).click();
+    await expect(second.sheet).toContainText('Round complete');
+    expect((await first.store.load(first.scope)).groups[18].pool).toEqual([21,19]);
+    await first.open();
+    await first.sheet.getByText('Ready',{exact:true}).click();
+    await expect(first.sheet).toContainText('Play bars 18–21');
+    await expect(first.sheet.getByText('Graduate',{exact:true})).toBeVisible();
+  });
+
 });
 
 test('logout removes the coordination retry notice before navigation', async ({page}) => {

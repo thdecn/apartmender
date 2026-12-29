@@ -40,8 +40,11 @@ export function clearAttempts(student) {
 export function attemptJournal(student, generation) {
   const prefix = studentPrefix(student) + generation + ':';
   return {
-    generation,
-    clear() { keys(prefix).forEach(forget); },
+    matches(current) {
+      if (current === generation) return true;
+      keys(prefix).forEach(forget);
+      return false;
+    },
     entries(exercise) {
       return keys(prefix + exercise + ':').map(key => {
         const saved = memory.get(key) ?? safeLocalStorage()?.getItem(key);

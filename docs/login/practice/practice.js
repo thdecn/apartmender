@@ -1,4 +1,5 @@
-import { attemptJournal, clearAttempts, revokesPractice, practiceChannel } from './coordination/attempts.js';
+import { revocationHandler } from './revocation.js';
+import { attemptJournal, revokesPractice, practiceChannel } from './coordination/attempts.js';
 import { coordinationVisit } from './coordination/visit.js';
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
 import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=1";
@@ -168,26 +169,16 @@ async function initialize() {
     memoryOnly = true;
   }
   const accessChannel = practiceChannel(current.userId);
+  const revoke = revocationHandler(current.userId, browserData, recorders, () => {
+    blockPracticeAccess();
+    void practiceHost?.stop();
+  });
   function onRecorderStatus(status, fromPeer = false) {
-    if (revokesPractice(status)) {
-      clearAttempts(current.userId);
-      pendingProgress();
-    }
     if (!fromPeer && SHARED_ACCESS_BLOCKS.has(status)) {
       try { accessChannel?.postMessage({ status }); } catch { /* Retry remains local. */ }
     }
+    if (revokesPractice(status)) return revoke();
     if (leaving || accessBlocked) return;
-    if (revokesPractice(status)) {
-      blockPracticeAccess();
-      void practiceHost?.stop();
-      commentsSection.hidden = true;
-      void (async () => {
-        await Promise.all(recorders.map((entry) => entry.clear()));
-        await browserData.signOut();
-        window.location.replace(new URL("../", practiceDirectory()).href);
-      })();
-      return;
-    }
     if (status === "disabled" || status === "password_change_required") {
       blockPracticeAccess();
       void practiceHost?.finish();
@@ -378,8 +369,7 @@ async function initialize() {
           pieceStatus.textContent = 'Reconnect to load progress.';
           return;
         }
-        if (attempts.generation !== fresh.credentialGeneration) {
-          attempts.clear();
+        if (!attempts.matches(fresh.credentialGeneration)) {
           attempts = attemptJournal(current.userId, fresh.credentialGeneration);
         }
         const denied = await coordinationVisit({piece, lifecycle:this, browserData, student:current.userId,
@@ -413,10 +403,7 @@ async function initialize() {
         pieceStatus.textContent = "The assigned hand is unavailable in this edition.";
         return false;
       }
-      if (piece.coordination && authority.credentialGeneration !== attempts.generation) {
-        attempts.clear();
-        return false;
-      }
+      if (piece.coordination && !attempts.matches(authority.credentialGeneration)) return false;
       recorder = piece.instructionId ? scopedRecorder : legacyRecorder;
       let entryFailure;
       const needsVisit = piece.instructionId && fingeringCard.supports(piece);

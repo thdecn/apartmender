@@ -1,4 +1,5 @@
-import { clearAttempts, revokesPractice, practiceChannel } from '../coordination/attempts.js';
+import { revocationHandler } from '../revocation.js';
+import { revokesPractice, practiceChannel } from '../coordination/attempts.js';
 import { browserData } from "../../supabase.js?auth=operator-onboarding-v1&passages=1";
 import { createSessionJournal } from "../session-journal.js";
 import { createSessionRecorder, scopedPartition } from "../session-recorder.js?passages=1";
@@ -59,10 +60,7 @@ async function initialize() {
   const uploads = createUploadStatus();
   const accessChannel = practiceChannel(userId);
   accessChannel?.addEventListener('message', ({data}) => {
-    if (revokesPractice(data?.status)) {
-      clearAttempts(userId);
-      denyAccess();
-    }
+    if (revokesPractice(data?.status)) revoke();
   });
   const recorders = partitions.map(partitionKey => createSessionRecorder({ userId, partitionKey, journal,
     ownership: createSessionOwnership(locks, userId),
@@ -71,8 +69,8 @@ async function initialize() {
       ? browserData.ingestPractice(event, userId) : Promise.resolve({ outcome: "retry" }),
     onStatus: (state) => {
       if (revokesPractice(state)) {
-        clearAttempts(userId);
         accessChannel?.postMessage({status:state});
+        return revoke();
       }
       if (accessBlocked) return;
       if (state === "password_completion_required") {
@@ -90,6 +88,8 @@ async function initialize() {
       void showQueue();
     },
   }));
+
+  const revoke = revocationHandler(userId, browserData, recorders, denyAccess);
 
   async function syncQueues() {
     for (const recorder of recorders) if (!accessBlocked) await recorder.sync();

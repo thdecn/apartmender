@@ -98,16 +98,11 @@ export function createBrowserData({
     },
     async coordinationProgress(student, exercise, operation, signal) {
       const name = operation ? 'apply_orange_progress_v1' : 'student_orange_progress_v1';
-      const result = await practiceRpc(student, name, {...operation, expected_student:student, exercise}, signal);
+      const result = await practiceRpc(student, name, {...operation, expected_student:student, exercise}, signal, 1);
       if (result.outcome) return result;
       const identity = await sessionIdentity();
       if (identity.outcome !== 'authenticated') return identity;
       if (identity.userId !== student) return {outcome:'identity_changed'};
-      if (result.status === 401) {
-        validatedUserId = null;
-        try { storage.removeItem(storageKey); } catch { /* Storage may be blocked. */ }
-        return {outcome:'unauthenticated'};
-      }
       if (result.error?.code === '42501') return {outcome:'assignment_unavailable'};
       if (operation && result.error?.code === '22023') return {outcome:'rejected'};
       if (result.error) return {outcome:'retry'};
@@ -639,7 +634,7 @@ export function createBrowserData({
     }
   }
 
-  async function practiceRpc(expectedUserId, name, args, signal) {
+  async function practiceRpc(expectedUserId, name, args, signal, replacementRetries) {
     if (!validatedUserId) return { outcome: "unauthenticated" };
     if (pendingRecoveryProgress(validatedUserId))
       return { outcome: expectedUserId === undefined ? "account_denied" : "password_completion_required" };
@@ -660,7 +655,18 @@ export function createBrowserData({
       if (signal) request.abortSignal(signal);
       // Bind the request to the session checked above, even if Auth switches in flight.
       if (accessToken) request.setHeader("Authorization", `Bearer ${accessToken}`);
-      return await request;
+      const result = await request;
+      if (replacementRetries === undefined || result.status !== 401) return result;
+      const latest = await client.auth.getSession();
+      if (latest.error || signal?.aborted) return {outcome:'retry'};
+      const session = latest.data?.session;
+      if (session && session.user?.id !== expectedUserId) return {outcome:'identity_changed'};
+      if (session && session.access_token !== accessToken) {
+        return replacementRetries ? practiceRpc(expectedUserId, name, args, signal, 0) : {outcome:'retry'};
+      }
+      validatedUserId = null;
+      try { storage.removeItem(storageKey); } catch { /* Storage may be blocked. */ }
+      return {outcome:'unauthenticated'};
     } catch {
       return { outcome: "retry" };
     }

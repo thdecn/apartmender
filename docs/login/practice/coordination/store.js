@@ -1,6 +1,14 @@
 import { ranges } from './progress.js';
 import { practiceAccessLost } from '../practice-start.js?passages=1';
 
+function acknowledged(snapshot, operation) {
+  const {revision, appliedRevision, outcome} = snapshot;
+  if (outcome === 'stale') return revision !== operation.expected_revision;
+  if (!Number.isSafeInteger(appliedRevision) || appliedRevision !== operation.expected_revision + 1) return false;
+  return outcome === 'applied' ? revision === appliedRevision
+    : outcome === 'replayed' && revision >= appliedRevision;
+}
+
 export function coordinationStore({browserData, journal, signal, onAccessLost, onUnavailable}) {
   const conflicts = new Map();
   async function request(scope, operation) {
@@ -10,8 +18,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
       signal.throwIfAborted();
       if (practiceAccessLost(current.outcome)) onAccessLost(current.outcome);
       if (current.outcome !== 'generation_loaded') throw Error('Generation unavailable');
-      if (current.credentialGeneration !== journal.generation) {
-        journal.clear();
+      if (!journal.matches(current.credentialGeneration)) {
         onAccessLost('unauthenticated');
         throw Error('Generation changed');
       }
@@ -24,7 +31,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
     const {data} = result;
     if (!Number.isSafeInteger(data?.revision) || !(data.bpm > 0) ||
         !ranges.every(({first}) => data.groups?.[first]) ||
-        (operation && !['applied','replayed','stale'].includes(data.outcome))) {
+        (operation && !acknowledged(data,operation))) {
       throw Error('Progress unavailable');
     }
     return data;

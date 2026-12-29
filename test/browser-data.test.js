@@ -1141,3 +1141,24 @@ test("recovery that begins while Auth is resolving prevents an owner-bound uploa
   assert.deepEqual(await submit,{outcome:"password_completion_required"});
   assert.equal(submissions,0);
 });
+
+test('a late coordination 401 retries once with a replacement session for the same Student', async () => {
+  const user = {id:'student-a'}, client = fakeClient({user});
+  let access = 'first';
+  const headers = [];
+  client.auth.getSession = async () => ({data:{session:{user,access_token:access}}});
+  client.rpc = () => ({
+    setHeader(name,value) { headers.push(value); },
+    then(resolve) {
+      if (access === 'first') {
+        access = 'replacement';
+        resolve({status:401,error:{}});
+      } else resolve({status:200,data:{revision:7}});
+    },
+  });
+  const adapter = createData(client);
+  await adapter.validateCurrentUser();
+  const result = await adapter.coordinationProgress(user.id,'exercise');
+  assert.equal(result.data.revision,7);
+  assert.deepEqual(headers,['Bearer first','Bearer replacement']);
+});
