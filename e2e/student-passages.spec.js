@@ -513,7 +513,7 @@ test('coordination clears private Home content on a definitive expired session',
   for (const id of ['name-display','comments-list','piece-list']) await expect(page.locator('#'+id)).toBeEmpty();
 });
 
-test('coordination finishes one session before leaving the completion screen', async ({page}) => {
+async function finishCoordinationRound(page) {
   const {open,store,scope,sheet} = await assignCoordination(page);
   const snapshot = await store.load(scope);
   Object.assign(snapshot.groups[18], {start:18,streak:4});
@@ -525,6 +525,11 @@ test('coordination finishes one session before leaving the completion screen', a
   await sheet.getByText('Correct',{exact:true}).click();
   await sheet.getByText('Retry save',{exact:true}).click();
   await expect(sheet).toContainText('Round complete');
+  return {open,sheet};
+}
+
+test('coordination finishes one session before leaving the completion screen', async ({page}) => {
+  const {open,sheet} = await finishCoordinationRound(page);
   await expect.poll(() => uploads.length).toBe(1);
   expect(uploads[0].durationSeconds).toBe(2);
   const event = uploads[0];
@@ -856,18 +861,8 @@ test('coordination requires acknowledgement before recovery discards a memory-on
 
 test('coordination reports a memory-only time upload failure on completion and clears it after retry', async ({page}) => {
   await page.addInitScript(() => Object.defineProperty(navigator,'locks',{value:undefined}));
-  const {open,store,scope,sheet} = await assignCoordination(page);
-  const snapshot = await store.load(scope);
-  Object.assign(snapshot.groups[18], {start:18,streak:4});
-  store.seed(scope,snapshot);
   holdUploads = true;
-  await open();
-  await sheet.getByText('Ready',{exact:true}).click();
-  await expect(sheet).toContainText('4/5 correct');
-  await page.clock.fastForward(2500);
-  await sheet.getByText('Correct',{exact:true}).click();
-  await sheet.getByText('Retry save',{exact:true}).click();
-  await expect(sheet).toContainText('Round complete');
+  const {sheet} = await finishCoordinationRound(page);
   await expect(sheet.getByRole('alert')).toContainText('Practice time is unsaved');
   holdUploads = false;
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -923,4 +918,20 @@ for (const expired of [false,true]) test('coordination protects pending timing o
     await expect(page).toHaveURL(site.origin+'/login/practice/');
   } finally { release(); }
   if (!expired) await expect(page.locator('#sync-status')).not.toContainText('unsaved');
+});
+
+test('coordination waits for memory-only timing before recovery when ratings are durable', async ({page}) => {
+  await page.addInitScript(() => Object.defineProperty(navigator,'locks',{value:undefined}));
+  const {open,sheet} = await assignCoordination(page,false);
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('2/5 correct');
+  await page.clock.fastForward(3000);
+  await page.evaluate(() => { window.generationCheck = {outcome:'password_completion_required'}; });
+  await page.route(site.origin+'/login/',route=>route.fulfill({contentType:'text/html',body:'<main>Login</main>'}));
+  await sheet.getByText('Correct',{exact:true}).click();
+  await expect(page.locator('#pending-progress')).toContainText('Practice time is unsaved',{timeout:2000});
+  await expect(page.getByRole('link',{name:'Discard unsaved progress and continue'})).toBeVisible();
+  await expect(page).toHaveURL(site.origin+'/login/practice/');
+  expect(uploads).toHaveLength(0);
 });

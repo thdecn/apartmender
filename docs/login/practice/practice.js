@@ -91,6 +91,10 @@ async function initialize() {
     notice.textContent = legacyFingeringNotice;
     document.querySelector('#practice .practice-top').append(notice);
   }
+  // Orange owns its timer until the sheet has closed. The generic host
+  // has no active flow to finalize while that visit is running.
+  let activeCoordination;
+  const finishActiveVisit = () => activeCoordination ?? practiceHost?.finish();
   function blockPracticeAccess() {
     accessBlocked = true;
     pendingProgress();
@@ -208,7 +212,7 @@ async function initialize() {
       // than the rejected upload, or the peer may not know a cutoff at all.
       document.querySelector('#practice').hidden = true;
       uploadMessage.textContent = "Practice access has changed. Sign in again.";
-      void Promise.resolve(practiceHost?.finish()).finally(() => {
+      void Promise.resolve(finishActiveVisit()).finally(() => {
         if (!fromPeer) return clearRevokedPractice(current.userId, generation, recorders, browserData, hasVolatileWork).finally(pendingProgress);
       });
       return;
@@ -216,7 +220,7 @@ async function initialize() {
     if (leaving || accessBlocked) return;
     if (status === "disabled" || status === "password_change_required") {
       blockPracticeAccess();
-      void practiceHost?.finish();
+      void finishActiveVisit();
       uploadMessage.textContent = "Account access has changed. Please contact your teacher.";
       return;
     }
@@ -226,12 +230,12 @@ async function initialize() {
       commentsSection.hidden = true;
       const login = new URL("../", practiceDirectory());
       login.hash = location.hash;
-      void Promise.resolve(practiceHost?.finish()).finally(() => leaveOrWarn(login.href));
+      void Promise.resolve(finishActiveVisit()).finally(() => leaveOrWarn(login.href));
       return;
     }
     if (practiceAccessLost(status)) {
       blockPracticeAccess();
-      void practiceHost?.finish();
+      void finishActiveVisit();
       uploadMessage.textContent = "Sign in again to sync Practice.";
       retrySync.hidden = true;
       return;
@@ -415,9 +419,14 @@ async function initialize() {
           return;
         }
         if (fresh !== attempts.generation) attempts = attemptJournal(current.userId, fresh);
-        await coordinationVisit({piece, lifecycle:this, browserData, student:current.userId,
+        activeCoordination = coordinationVisit({piece, lifecycle:this, browserData, student:current.userId,
           controller:coordination, journal:attempts, onAccessLost:onRecorderStatus, checkDeniedSlot});
-      } finally { coordination = undefined; pendingProgress(); }
+        await activeCoordination;
+      } finally {
+        activeCoordination = undefined;
+        coordination = undefined;
+        pendingProgress();
+      }
     },
     open: async (piece) => {
       if (accessBlocked) return false;
