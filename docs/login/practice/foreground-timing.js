@@ -79,10 +79,7 @@ export function foregroundTiming(locks, adviseSingleTab) {
       announce();
       if (!next.running) start();
     }
-    if (locks?.request) {
-      next.claim = clockRequest(locks, {start, pause, done:next.done, unavailable:limited});
-      next.claim(next.revision);
-    } else {
+    function useWorker() {
       try {
         const url = new URL('./clock-worker.js', import.meta.url);
         const worker = new Worker(url, {type:'module'});
@@ -99,6 +96,27 @@ export function foregroundTiming(locks, adviseSingleTab) {
         next.done.then(() => worker.terminate());
       } catch { limited(); }
     }
+    if (locks?.request) {
+      // A privacy setting can change after the initial probe. Drain the
+      // window claim before trying the same profile lock in a worker.
+      let retire;
+      const done = new Promise(resolve => { retire = resolve; });
+      next.done.then(retire);
+      async function unavailable() {
+        if (turn !== next || next.retiring) return;
+        next.retiring = true;
+        next.claim = undefined;
+        try {
+          if (next.running) {
+            next.running = false;
+            await onOwnershipChanged(false);
+          }
+        } finally { retire(); }
+        if (turn === next) useWorker();
+      }
+      next.claim = clockRequest(locks, {start, pause, done, unavailable});
+      next.claim(next.revision);
+    } else useWorker();
     return next.acquired;
   }
 
@@ -108,7 +126,6 @@ export function foregroundTiming(locks, adviseSingleTab) {
 
   return {
     owns,
-    limited: () => Boolean(turn?.limited),
     async enter(changed, signal) {
       onOwnershipChanged = changed;
       const abort = () => { if (turn) void relinquish(turn); };

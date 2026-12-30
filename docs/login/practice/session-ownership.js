@@ -26,6 +26,8 @@ export function createExclusiveSessionOwnership(locks, userId) {
   });
 }
 
+export class MarkerLocksUnavailable extends Error {}
+
 // Older clients still require exclusive access to sweep
 // the whole journal. New visits share that guard and pin their own marker.
 export function createSessionMarkerOwnership(locks, userId) {
@@ -35,13 +37,16 @@ export function createSessionMarkerOwnership(locks, userId) {
   const watching = new Set();
   return {
     async claim({eventId, wait = false} = {}) {
-      return new Promise(resolve => {
+      return new Promise((resolve,reject) => {
         const options = wait ? {} : {ifAvailable:true};
         const hold = () => new Promise(release => resolve(release));
-        locks.request(name, {...options, mode:'shared'}, lock => {
-          if (!lock) return resolve(null);
-          return eventId ? locks.request(marker(eventId), hold) : hold();
-        }).catch(() => resolve(null));
+        const denied = () => eventId ? reject(new MarkerLocksUnavailable()) : resolve(null);
+        try {
+          locks.request(name, {...options, mode:'shared'}, lock => {
+            if (!lock) return resolve(null);
+            return eventId ? locks.request(marker(eventId), hold) : hold();
+          }).catch(denied);
+        } catch { denied(); }
       });
     },
     async abandoned(ids, onExit) {

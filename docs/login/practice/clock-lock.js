@@ -61,7 +61,7 @@ export function clockRequest(locks, {start, pause, done, unavailable, worker = f
           requested = true;
           // Keep this non-stealable lock through the durable checkpoint.
           locks.request(name, () => {
-            start();
+            if (!closed) start();
             return done;
           }).catch(() => { if (!closed) unavailable(); });
         }

@@ -2172,10 +2172,14 @@ test('handoff: an invalidated personalized score explains how to return to editi
   await expect(page.locator('.fingering-card svg')).toHaveCount(0);
 });
 
+function blockStorageWrites(page) {
+  return page.addInitScript(()=>{ Storage.prototype.setItem = () => { throw new Error('restricted'); }; });
+}
+
 test('handoff: a restricted tab waits for the durable owner without localStorage writes',async({page})=>{
   const other = await practicePeer(page);
   await useMemoryTiming(other);
-  await other.addInitScript(()=>{ Storage.prototype.setItem = () => { throw new Error('restricted'); }; });
+  await blockStorageWrites(other);
   await delayedHandoff(page,other);
   await foreground(other);
   await pausedTab(other,false);
@@ -2361,7 +2365,7 @@ test('handoff: blurring a visible recipient during transfer leaves its claim int
 for (const restricted of [true,false]) test('handoff: delayed worker renewal respects focus order, restricted='+restricted,async({page})=>{
   const other = await practicePeer(page);
   await useMemoryTiming(page);
-  if (restricted) await page.addInitScript(()=>{ Storage.prototype.setItem = () => { throw new Error('restricted'); }; });
+  if (restricted) await blockStorageWrites(page);
   await holdWorkerMessage(page,'renew');
   await timedVisit(page);
   await page.evaluate(()=>{window.holdRenewal=true;});
@@ -2472,16 +2476,66 @@ test('handoff: a worker starting after renewed focus wins in the same tick',asyn
   await pausedTab(other,false);
 });
 
-for (const all of [false,true]) test('handoff: denial after Home allows guided online Practice, all='+all,async({page})=>{
-  const first = page.getByRole('button',{name:/Slot 1 .*Left hand/});
-  await expect(first).toBeVisible();
+async function denyLocks(page,all) {
   await page.evaluate(all=>{
     const request = navigator.locks.request.bind(navigator.locks);
     navigator.locks.request = (name,...args)=> all || name.endsWith(':foreground')
       ? Promise.reject(new DOMException('Denied','SecurityError')) : request(name,...args);
   },all);
+}
+
+for (const all of [false,true]) test('handoff: denial after Home allows guided online Practice, all='+all,async({page})=>{
+  const first = page.getByRole('button',{name:/Slot 1 .*Left hand/});
+  await expect(first).toBeVisible();
+  await page.evaluate(()=>{ window.Worker = undefined; });
+  await denyLocks(page,all);
   await first.click();
   await measure(page,4);
   await expect(page.locator('#practice')).toContainText('Use one practice tab');
   await page.locator('#home-btn').click();
+});
+
+test('handoff: successful memory upload preserves a rejection from before lock denial',async({page})=>{
+  await timedVisit(page);
+  await page.route('**/rpc/student_ingest_practice_session_v2',route=>{
+    const {eventId} = route.request().postDataJSON().payload;
+    return route.fulfill({json:{contractVersion:2,outcome:'instruction_not_found',eventId}});
+  },{times:1});
+  await page.locator('#home-btn').click();
+  const status = page.locator('#sync-status');
+  await expect(status).toContainText('was rejected');
+  await denyLocks(page,true);
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await measure(page,4);
+  await page.clock.fastForward(2500);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([2]);
+  await expect(status).toContainText('was rejected');
+});
+
+test('handoff: a worker coordinates late window denial without messaging',async({page})=>{
+  const other = await practicePeer(page);
+  await other.addInitScript(()=>{ window.BroadcastChannel = undefined; });
+  await timedVisit(page);
+  await reloadClockPeer(other);
+  const first = other.getByRole('button',{name:/Slot 1 .*Left hand/});
+  await expect(first).toBeVisible();
+  await denyLocks(other,true);
+  await first.click();
+  await measure(other,4);
+  await pausedTab(page,true);
+  await expect(other.locator('#practice')).not.toContainText('Use one practice tab');
+  await foreground(page);
+  await pausedTab(other,true);
+});
+
+test('handoff: marker denial while authorizing starts online without losing clock ownership',async({page})=>{
+  const endpoint = '**/rpc/student_practice_generation_v1';
+  const release = await holdRequest(page,endpoint);
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await expect.poll(()=>page.evaluate(async()=> (await navigator.locks.query()).held.some(lock=>lock.name==='apartmender-clock'))).toBe(true);
+  await denyLocks(page,true);
+  release();
+  await measure(page,4);
+  await expect(page.locator('#practice')).not.toContainText('Use one practice tab');
 });

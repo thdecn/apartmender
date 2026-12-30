@@ -11,7 +11,7 @@ import { buildAssignmentHome, studentComments } from "./student-home.js?passages
 import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js?coordination=1&handoff=1&recovery=1";
 import { createSessionRecorder, scopedPartition } from "./session-recorder.js?coordination=1&passages=1&visits=1&handoff=1&recovery=1";
 import { createUploadStatus } from "./upload-status.js";
-import { createExclusiveSessionOwnership, createSessionMarkerOwnership } from "./session-ownership.js?handoff=1";
+import { MarkerLocksUnavailable, createExclusiveSessionOwnership, createSessionMarkerOwnership } from "./session-ownership.js?handoff=1";
 import { foregroundTiming } from "./foreground-timing.js";
 import { createPracticeStart, practiceAccessLost, readUntilCancelled, stillAssigned } from "./practice-start.js?passages=1&coordination=1";
 import { safeLocalStorage, summarySnapshot } from "./weekly-summary-cache.js";
@@ -316,7 +316,9 @@ async function initialize() {
       // Both versions still share the same Student-wide ownership lock.
       const options = {userId: current.userId, partitionKey, submit: event => accessBlocked || leaving
         ? Promise.resolve({outcome:"retry"}) : browserData.ingestPractice(event, current.userId)};
-      const currentRecorder = createSessionRecorder({...options, journal, onStatus:(state,generation) => queueStatus(partitionKey,state,generation),
+      // A late downgrade can leave two journals for the same partition.
+      const statusKey = Symbol(partitionKey);
+      const currentRecorder = createSessionRecorder({...options, journal, onStatus:(state,generation) => queueStatus(statusKey,state,generation),
         ownership: memoryOnly ? undefined : createSessionMarkerOwnership(locks, current.userId),
         syncWhenAnotherTabActive: Boolean(accessChannel)});
       recorders.push(currentRecorder);
@@ -544,7 +546,7 @@ async function initialize() {
         homeRead++;
         // Authorization may run during handoff, but mutation of the login's
         // single editing grant must wait for the previous request to settle.
-        let [acquired, authority, prepared] = await Promise.all([
+        const [acquired, authority, prepared] = await Promise.all([
           timing.enter(async owns => {
             await changed(owns);
             if (!owns) await previousVisitStart;
@@ -564,15 +566,21 @@ async function initialize() {
           pieceStatus.textContent = "Practice timing unavailable. Return to this tab and reopen the Piece.";
           return false;
         }
-        if (!memoryOnly && timing.limited() && authority.outcome === 'ready' && !await availableLocks()) {
-          if (signal.aborted || !canContinue() || !timing.owns()) return false;
+        try {
+          opened = await lifecycle.openVisit(piece, signal, authority);
+        } catch (error) {
+          // A denied marker API is distinct from a busy cached client.
+          // Revalidate online before opening without a durable journal.
+          if (!(error instanceof MarkerLocksUnavailable) || memoryOnly) throw error;
+          const interrupted = () => signal.aborted || !canContinue() || !timing.owns();
+          if (interrupted()) return false;
           switchToMemory();
           authorizeStart = authorization();
-          authority = await authorizeStart(piece, signal);
-          if (practiceAccessLost(authority.outcome)) onRecorderStatus(authority.outcome);
-          if (signal.aborted || !canContinue() || !timing.owns()) return false;
+          const fresh = await authorizeStart(piece, signal);
+          if (practiceAccessLost(fresh.outcome)) onRecorderStatus(fresh.outcome);
+          if (interrupted()) return false;
+          opened = await lifecycle.openVisit(piece, signal, fresh);
         }
-        opened = await lifecycle.openVisit(piece, signal, authority);
         if (opened && !timing.owns()) {
           opened = false;
           await lifecycle.cancel();
