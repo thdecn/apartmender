@@ -45,8 +45,8 @@ async function initialize() {
   let visitToken;
   let pageDeparted = false;
   let visitOpening = false;
-  let restoreHome = false;
-  let restoringHome = false;
+  let departedDuringVisit = false;
+  let recheckAssignments;
   const canContinue = () => !leaving && !accessBlocked && !pageDeparted;
   const fingeringCard = createFingeringCard({ browserData, visitContext: () => ({visitToken, expectedActorId:currentUserId}) });
   function closeVisit() {
@@ -56,7 +56,7 @@ async function initialize() {
   }
   window.addEventListener("pagehide", () => {
     pageDeparted = true;
-    restoreHome = Boolean(visitToken || visitOpening || coordination || (practiceHost && !practiceHost.isHome()));
+    departedDuringVisit = Boolean(visitToken || visitOpening || coordination || (practiceHost && !practiceHost.isHome()));
     coordination?.abort();
     slotCheck?.abort();
     if (visitToken) fingeringCard.clear();
@@ -83,42 +83,33 @@ async function initialize() {
     logout.before(proceed);
   }
   window.addEventListener("pageshow", async event => {
-    if (!event.persisted || !restoreHome) {
+    if (!event.persisted || !departedDuringVisit) {
       pageDeparted = false;
       return;
     }
     // A memory-only open marker isn't queued yet. End the visit before
     // deciding whether a reload would discard work. Keep uploads enabled.
-    hideStudentPractice();
+    maskPractice();
+    display.hidden = commentsSection.hidden = piecesSection.hidden = true;
+    modePicker.hidden = summaryLink.hidden = true;
     piecesSection.before(retrySync);
     await finishActiveVisit();
     if (accessBlocked || leaving) return;
+    if (!hasVolatileWork() && !journal.hasRejected?.()) return window.location.reload();
+
+    // Preserve this page while uploads or ratings need it. Only a fresh
+    // identity-scoped assignment read can reveal the existing Home again.
     pageDeparted = false;
-    restoringHome = true;
-    if (reloadRestoredHome()) return;
-    // Keep verified assignments available while memory-only work retries.
     coordinationAvailable = false;
     pendingProgress();
-    pieceStatus.textContent = "Reconnect to reload your assignments.";
-    piecesSection.hidden = false;
-    const retryPlan = document.createElement("button");
-    retryPlan.className = "text-btn";
-    retryPlan.textContent = "Recheck assignments";
-    retryPlan.onclick = () => void refreshHome();
-    pieceList.replaceChildren(retryPlan);
+    recheckAssignments?.remove();
+    recheckAssignments = document.createElement("button");
+    recheckAssignments.className = "text-btn";
+    recheckAssignments.textContent = "Recheck assignments";
+    recheckAssignments.onclick = () => void refreshHome();
+    piecesSection.before(recheckAssignments);
     void refreshHome();
   });
-  function reloadRestoredHome() {
-    // An acknowledgement may arrive during a later Session. Wait until
-    // Home, and preserve any rejection even if another upload succeeded.
-    if (!restoringHome || !canRefreshHome() || hasVolatileWork() || journal.hasRejected?.()) return false;
-    restoringHome = false;
-    pageDeparted = true;
-    piecesSection.hidden = true;
-    pieceList.replaceChildren();
-    window.location.reload();
-    return true;
-  }
   if (!notationPilot.student) {
     const notice = document.createElement('p');
     notice.className = 'notation-pilot-notice'; notice.setAttribute('role', 'status');
@@ -131,18 +122,20 @@ async function initialize() {
   const finishActiveVisit = () => activeCoordination ?? practiceHost?.finish();
   function blockPracticeAccess() {
     accessBlocked = true;
-    hideStudentPractice();
+    maskPractice();
+    clearStudentView();
   }
-  function hideStudentPractice() {
+  function maskPractice() {
     // A failed timing write must never keep the score on screen.
     document.querySelector('#practice').hidden = true;
     document.querySelector('#rotate-hint').hidden = true;
-    clearStudentView();
     document.querySelector('#home').hidden = false;
     // Keep recovery guidance visible outside the hidden assignment list.
     piecesSection.before(syncStatus);
   }
   function clearStudentView() {
+    recheckAssignments?.remove();
+    display.hidden = false;
     pendingProgress();
     display.textContent = "";
     commentsSection.hidden = true;
@@ -273,19 +266,19 @@ async function initialize() {
       retrySync.hidden = true;
       return;
     }
-    if (reloadRestoredHome()) return;
     if (timeUnsaved()) {
       uploadMessage.textContent = "Practice time is unsaved on this device. Keep this page open until it syncs.";
       retrySync.hidden = status !== "retry" && status !== "practice_not_ready";
       return;
     }
-    if (status === "practice_not_ready") {
-      uploadMessage.textContent = "Practice upload is not ready yet. Your session remains saved.";
-      retrySync.hidden = true;
+    const canRetry = status === "retry" || status === "practice_not_ready";
+    if (journal.hasRejected?.() && canRetry) {
+      uploadMessage.textContent = "A Practice Session was rejected. Other Practice is waiting to sync.";
+      retrySync.hidden = false;
       return;
     }
-    if (journal.hasRejected?.() && status === "retry") {
-      uploadMessage.textContent = "A Practice Session was rejected. Other Practice is waiting to sync.";
+    if (status === "practice_not_ready") {
+      uploadMessage.textContent = "Practice upload is not ready yet. Your session remains saved.";
       retrySync.hidden = false;
       return;
     }
@@ -417,12 +410,20 @@ async function initialize() {
   let homeRead = 0;
   const canRefreshHome = () => canContinue() && practiceHost?.isHome();
   async function refreshHome() {
-    if (!canRefreshHome() || reloadRestoredHome()) return;
+    if (!canRefreshHome()) return;
     const request = ++homeRead;
     const latest = await readPlan();
     if (request !== homeRead || !canRefreshHome()) return;
     if (latest.outcome === "assignments_loaded") {
       practiceHost.updatePieces(assignmentHome(latest.assignments));
+      if (recheckAssignments) {
+        display.hidden = piecesSection.hidden = modePicker.hidden = summaryLink.hidden = false;
+        commentsSection.hidden = comments.length === 0;
+        if (!hasMemoryAttempts(currentUserId)) {
+          recheckAssignments.remove();
+          recheckAssignments = undefined;
+        }
+      }
     }
     if (practiceAccessLost(latest.outcome)) onRecorderStatus(latest.outcome);
   }
@@ -489,7 +490,7 @@ async function initialize() {
     loadingNotice: () => hasVolatileWork() ? 'Unsaved practice. Keep this tab open.' : uploadMessage.textContent,
     accessScreen,
     onCoordinationHome() {
-      if (restoringHome || !pieceStatus.textContent) void refreshHome();
+      if (recheckAssignments || !pieceStatus.textContent) void refreshHome();
     },
     async coordination(piece) {
       pieceStatus.textContent = '';

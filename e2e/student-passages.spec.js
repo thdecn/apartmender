@@ -1483,7 +1483,7 @@ for (const {name,backlog,reject,notReady} of [
   await page.setViewportSize({width:640,height:960});
   await expect(page.locator('#rotate-hint')).toBeVisible();
   if (notReady) await page.route('**/rpc/student_ingest_practice_session_v2',route=>route.fulfill({
-    json:{contractVersion:2,outcome:'practice_not_ready'}
+    status:400,json:{code:'55000'}
   }),{times:1});
   await restoreFromHistory(page);
   await expect(page.locator('#rotate-hint')).toBeHidden();
@@ -1507,6 +1507,7 @@ for (const {name,backlog,reject,notReady} of [
   }
   holdUploads = false;
   await page.locator('#retry-sync').click();
+  await expect(page.locator('#sync-status')).not.toContainText('unsaved');
   await expect(page.locator('#weekly-summary-link')).toBeVisible();
   expect(new Set(uploads.map(event=>event.eventId)).size).toBe(backlog ? 2 : 1);
 });
@@ -1665,12 +1666,12 @@ for (const outcome of ['accepted','instruction_not_found']) test('lifecycle: dur
   await page.clock.fastForward(2500);
   await page.route('**/rpc/student_ingest_practice_session_v2',route=>{
     const {eventId} = route.request().postDataJSON().payload;
-    if (eventId===durableId) return route.abort();
+    if (eventId===durableId) return route.fulfill({status:400,json:{code:'55000'}});
     return route.fulfill({json:{contractVersion:2,outcome,eventId}});
   });
   await restoreFromHistory(page);
   await expect(page.getByRole('button',{name:/Slot 1 .*Left hand/})).toBeVisible();
   await expect(page.getByText('Discard unsaved progress and continue')).toHaveCount(0);
-  if (outcome==='accepted') await expect(page.locator('#weekly-summary-link')).toBeVisible();
-  else await expect(page.locator('#sync-status')).toContainText('was rejected');
+  await expect(page.locator('#weekly-summary-link')).toBeVisible();
+  if (outcome!=='accepted') await expect(page.locator('#sync-status')).toContainText('was rejected');
 });
