@@ -314,9 +314,9 @@ async function initialize() {
     retrySync.hidden = status !== "retry";
   }
   watchPracticeTabs(accessChannel,current.userId,notice=>{
-    if (Number.isSafeInteger(notice?.revokedThrough)) {
-      invalidateMaterial(notice.revokedThrough);
-    } else if (blocksPracticeTabs(notice?.status)) onRecorderStatus(notice.status,true);
+    // A rejection blocks access even if only an older queue can be cleared.
+    invalidateMaterial(notice?.revokedThrough);
+    if (!accessBlocked && blocksPracticeTabs(notice?.status)) onRecorderStatus(notice.status,true);
   });
   let switchToMemory;
   try {

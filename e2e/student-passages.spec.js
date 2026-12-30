@@ -1611,7 +1611,7 @@ test('New Material keeps an unsaved timing warning through the chooser until ret
   await expect(root).not.toContainText('Practice time is unsaved');
 });
 
-for (const [outcome,messaging] of [['hard_revoked',true],['hard_revoked',false],['missing_identity',false],['disabled',true],['account_denied',true]]) {
+for (const [outcome,messaging] of [['hard_revoked',true],['hard_revoked',false],['missing_identity',false],['disabled',true],['disabled',false],['account_denied',true],['account_denied',false],['password_change_required',false]]) {
 test('Weekly Summary '+outcome+' stops New Material in another tab without clearing newer progress, messaging='+messaging,async ({page,context})=>{
   if (!messaging) await page.addInitScript(()=>{ window.BroadcastChannel = undefined; });
   const summary = await context.newPage();
@@ -2981,4 +2981,22 @@ test('New Material stops an outdated chooser when Start learns of a newer genera
   await expect(page.locator('#pieces-section')).toBeHidden();
   expect(await page.evaluate(student=>Object.keys(localStorage).filter(key=>key.startsWith('apartmender.material.v1.'+student+'.1.')),student)).toEqual([]);
   expect(uploads).toEqual([]);
+});
+
+test('New Material blocks an account denial even when the rejected upload predates the active generation',async({page})=>{
+  const peer = await practicePeer(page);
+  await page.route('**/rpc/student_practice_generation_v1',route=>route.fulfill({json:{
+    contractVersion:1,outcome:'generation',credentialGeneration:2,
+  }}));
+  const {root,open} = await assignMaterial(page);
+  await open();
+  await root.getByLabel('Bars 46–49 direction').selectOption('backward');
+  await peer.evaluate(async student=>{
+    const {notifyPracticeTabs} = await import('/login/practice/revocation.js?material=1');
+    notifyPracticeTabs(null,student,'hard_revoked',1);
+  },student);
+  await expect(root).toBeHidden();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  const key = 'apartmender.material.v1.'+student+'.2.'+slots[2].instructionId+'.46.direction';
+  expect(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).value,key)).toBe('backward');
 });

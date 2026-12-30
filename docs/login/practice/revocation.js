@@ -6,16 +6,19 @@ export const revokesPractice = status => status === 'hard_revoked' || status ===
 export const blocksPracticeTabs = status => revokesPractice(status) ||
   ['account_denied','disabled','password_change_required'].includes(status);
 
-const cutoffKey = student => 'apartmender.material-cutoff.' + student;
+const noticeKey = student => 'apartmender.practice-notice.' + student;
 
 // Both a verified generation advance and a definitive rejection invalidate
 // earlier progress. A storage event reaches tabs without BroadcastChannel.
 export function notifyCutoff(channel, student, through, status) {
   if (!Number.isSafeInteger(through) || through < 1) return;
-  const notice = {revokedThrough:through,status};
+  sendNotice(channel,student,{revokedThrough:through,status});
+}
+
+function sendNotice(channel, student, notice) {
   try { channel?.postMessage(notice); } catch {}
   try {
-    const key = cutoffKey(student);
+    const key = noticeKey(student);
     localStorage.setItem(key,JSON.stringify(notice));
     localStorage.removeItem(key);
   } catch { /* No persistent storage is required for channel delivery. */ }
@@ -24,7 +27,7 @@ export function notifyCutoff(channel, student, through, status) {
 export function watchPracticeTabs(channel, student, receive) {
   channel?.addEventListener('message', ({data}) => receive(data));
   window.addEventListener('storage',event=>{
-    if (event.key !== cutoffKey(student) || !event.newValue) return;
+    if (event.key !== noticeKey(student) || !event.newValue) return;
     let notice;
     try { notice = JSON.parse(event.newValue); } catch { return; }
     receive(notice);
@@ -39,8 +42,7 @@ export function notifyPracticeTabs(channel, student, status, generation) {
     notifyCutoff(channel,student,generation,'account_denied');
     return;
   }
-  try { channel?.postMessage({status:revokesPractice(status) ? 'account_denied' : status}); }
-  catch { /* Peer notification is optional. */ }
+  sendNotice(channel,student,{status:revokesPractice(status) ? 'account_denied' : status});
 }
 
 async function erase(recorders, student, through) {
