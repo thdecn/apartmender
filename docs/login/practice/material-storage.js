@@ -4,23 +4,22 @@ const pending = new Map();
 const lastRead = new Map();
 const prefix = student => 'apartmender.material.v1.' + student + '.';
 
-// A changed durable value wins over an older failed write. Unknown disk
-// state must never be overwritten by a fallback session.
+// Replay dated completions against current storage, never a stale snapshot.
+// Retain operations until a read and write both succeed.
 function flush(key) {
-  const change = pending.get(key);
-  if (!change || change.before === undefined) return;
+  const changes = pending.get(key);
+  if (!changes) return;
   try {
     const disk = safeLocalStorage();
     const current = disk.getItem(key);
-    if (current === change.before) {
-      disk.setItem(key, change.value);
-      lastRead.set(key, change.value);
-    } else lastRead.set(key, current);
+    const value = changes.reduce((previous, apply) => apply(previous), current);
+    if (value !== current) disk.setItem(key, value);
+    lastRead.set(key, value);
     pending.delete(key);
   } catch { /* Retry on the next read, visit or departure. */ }
 }
 
-export function unsavedMaterial(student) {
+export function retryMaterialWrites(student) {
   let unsaved = false;
   for (const key of pending.keys()) {
     if (!key.startsWith(prefix(student))) continue;
@@ -36,28 +35,36 @@ export function materialStorage(student, generation) {
     getItem(name) {
       const key = scope + name;
       flush(key);
-      if (pending.has(key)) return pending.get(key).value;
-      const disk = safeLocalStorage();
-      if (!disk) return lastRead.get(key) ?? null;
-      const value = disk.getItem(key); // On a failed read require a retry.
-      lastRead.set(key, value);
-      return value;
+      if (!pending.has(key)) {
+        const disk = safeLocalStorage();
+        if (disk) lastRead.set(key, disk.getItem(key));
+      }
+      return (pending.get(key) ?? []).reduce((value, apply) => apply(value), lastRead.get(key) ?? null);
     },
     setItem(name, value) {
+      this.update(name, () => value);
+    },
+    update(name, apply) {
       const key = scope + name;
-      if (!lastRead.has(key) && !pending.has(key)) this.getItem(name);
-      pending.set(key, {before:lastRead.get(key), value});
+      const changes = pending.get(key) ?? [];
+      changes.push(apply);
+      pending.set(key, changes);
       flush(key);
     },
   };
 }
 
-export function clearMaterial(student, through) {
+export function forgetMaterialMemory(student, through) {
   const start = prefix(student);
   const expired = key => key.startsWith(start) && Number(key.slice(start.length).split('.')[0]) <= through;
   for (const cache of [pending, lastRead]) {
     for (const key of cache.keys()) if (expired(key)) cache.delete(key);
   }
+  return expired;
+}
+
+export function clearMaterial(student, through) {
+  const expired = forgetMaterialMemory(student, through);
   try {
     if (typeof window === 'undefined') return true;
     const storage = window.localStorage;

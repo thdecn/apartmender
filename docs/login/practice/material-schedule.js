@@ -29,9 +29,12 @@ export function passageState(storage, instruction, first) {
     backward: () => storage.getItem(key + '.direction') === 'backward',
     setDirection: value => storage.setItem(key + '.direction', value),
     complete(date) {
-      const current = read(date);
-      if (current.complete || current.rest) return;
-      storage.setItem(key, JSON.stringify({day:current.day, date, visits:current.visits + 1}));
+      storage.update(key, previous => {
+        const last = JSON.parse(previous);
+        const current = schedule(last, date);
+        if (current.complete || current.rest || last?.date > date) return previous;
+        return JSON.stringify({day:current.day, date, visits:current.visits + 1});
+      });
     }
   };
 }

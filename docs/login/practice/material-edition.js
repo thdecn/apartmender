@@ -1,3 +1,5 @@
+import { pieceManifest } from '../../piece-manifest.js';
+
 // Verify the entire pinned edition before allowing a timed visit. Display the
 // checked bytes directly so a second fetch cannot substitute a different card.
 async function hash(bytes) {
@@ -6,8 +8,7 @@ async function hash(bytes) {
 }
 
 export async function materialEdition(piece, signal) {
-  const manifest = JSON.stringify({id:piece.id, label:piece.label,
-    cards:piece.cards.map((name,i) => [name, piece.cardAssets[i].sha256])});
+  const manifest = pieceManifest(piece);
   if ('sha256:' + await hash(new TextEncoder().encode(manifest)) !== piece.version) {
     throw Error('Wrong material manifest');
   }

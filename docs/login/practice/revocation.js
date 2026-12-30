@@ -8,9 +8,11 @@ export const blocksPracticeTabs = status => revokesPractice(status) ||
 
 // Cached listeners clear every queue on hard_revoked. Only the uploader
 // knows which generation was refused, so peers receive a non-destructive block.
-export function notifyPracticeTabs(channel, status) {
+export function notifyPracticeTabs(channel, status, generation) {
   if (!blocksPracticeTabs(status)) return;
-  try { channel?.postMessage({status:revokesPractice(status) ? 'account_denied' : status}); }
+  const notice = {status:revokesPractice(status) ? 'account_denied' : status};
+  if (revokesPractice(status) && Number.isSafeInteger(generation)) notice.revokedThrough = generation;
+  try { channel?.postMessage(notice); }
   catch { /* Peer notification is optional. */ }
 }
 

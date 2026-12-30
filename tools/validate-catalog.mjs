@@ -1,3 +1,4 @@
+import { pieceManifest } from '../docs/piece-manifest.js';
 import { coordinationFile, validateCoordination, materialFile, materialDeck, validateMaterial } from '../docs/login/assigned-catalog.js';
 import { coordinationDeck } from '../docs/login/practice/coordination/progress.js';
 import { readFile } from 'node:fs/promises';
@@ -10,8 +11,7 @@ import { imagePassageEdition, scorePassageEdition } from '../docs/passage-catalo
 import { validateNotationFiles } from './notation-edition.mjs';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
-export const pieceVersion = piece => `sha256:${sha256(JSON.stringify({ id: piece.id, label: piece.label,
-  cards: piece.cards.map((name, index) => [name, piece.cardAssets[index].sha256]) }))}`;
+export const pieceVersion = piece => `sha256:${sha256(pieceManifest(piece))}`;
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 export async function validateCatalogFiles(root = resolve(projectRoot, 'docs'), { previousCatalog = [] } = {}) {

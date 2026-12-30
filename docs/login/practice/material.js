@@ -100,7 +100,7 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
   const unwatch = browserData.watchPracticeIdentity(student, () => onAccessLost('identity_changed'));
   const clock = element('output');
   const start = button('Start', begin);
-  const finish = button('Finish visit', () => close(runningSince !== undefined || !pauseExpired(endedAt, Date.now())));
+  const finish = button('Finish visit', () => exitVisit(true));
   finish.disabled = true;
 
   function stop() {
@@ -112,6 +112,13 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
     endedAt = now - Math.floor(late);
     runningSince = undefined;
     awake.setActive(false);
+  }
+  function exitVisit(credit = false) {
+    if (runningSince === undefined && endedAt) {
+      if (pauseExpired(endedAt, Date.now())) return close();
+      endedAt = Date.now();
+    }
+    close(credit);
   }
   function close(credit = false) {
     if (closed) return;
@@ -180,7 +187,7 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
     try {
       const cards = passage.cards.slice();
       if (passage.state.backward()) cards.reverse();
-      root.replaceChildren(element('p','Loading cards…'), button('Home', () => close()));
+      root.replaceChildren(element('p','Loading cards…'), button('Home', () => exitVisit()));
       const edition = await materialEdition(piece, signal);
       const images = cards.map(({cardId, number}) => {
         const image = edition.get('cards/' + piece.id + '/' + cardId);
@@ -188,7 +195,7 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
         return image;
       });
       if (closed) return;
-      mountCards(root, passage, cards, images, clock, [start, finish, button('Home', () => close())], signal);
+      mountCards(root, passage, cards, images, clock, [start, finish, button('Home', () => exitVisit())], signal);
       visibility();
       tick();
     } catch { if (!closed) fail(); }

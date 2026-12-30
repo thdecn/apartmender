@@ -73,7 +73,7 @@ async function initialize() {
     submit: (event) => authorizedOnline && navigator.onLine
       ? browserData.ingestPractice(event, userId) : Promise.resolve({ outcome: "retry" }),
     onStatus: (state, generation) => {
-      notifyPracticeTabs(channel, state);
+      notifyPracticeTabs(channel, state, generation);
       if (revokesPractice(state)) {
         denyAccess();
         void clearRevokedPractice(userId, generation, recorders, browserData);

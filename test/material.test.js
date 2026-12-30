@@ -4,7 +4,8 @@ import {schedule, passageState, studentCalendar} from '../docs/login/practice/ma
 
 test('missed days stay due, rests advance, day nine retires each passage independently', () => {
   const values = new Map();
-  const storage = {getItem:k => values.get(k) ?? null, setItem:(k,v) => values.set(k,v)};
+  const storage = {getItem:k => values.get(k) ?? null, setItem:(k,v) => values.set(k,v),
+    update:(k,apply)=>values.set(k,apply(values.get(k) ?? null))};
   const passage = passageState(storage,'slot',46);
   passage.setDirection('backward');
   assert.equal(passageState(storage,'slot',46).backward(),true);
@@ -31,7 +32,7 @@ test('missed days stay due, rests advance, day nine retires each passage indepen
   assert.equal(day(Date.parse('2026-03-29T22:00Z')) - day(Date.parse('2026-03-28T23:00Z')),1);
 });
 
-import {clearMaterial,materialStorage,unsavedMaterial} from '../docs/login/practice/material-storage.js';
+import {clearMaterial,materialStorage,retryMaterialWrites} from '../docs/login/practice/material-storage.js';
 
 function withStorage(run) {
   const faults = {};
@@ -64,9 +65,11 @@ test('a transient failed schedule read cannot overwrite a completed passage',()=
   const state = passageState(store,'instruction',46);
   store.setItem('instruction.46',JSON.stringify({day:9,date:50,visits:1}));
   faults.read = true;
-  assert.throws(()=>state.complete(51),/retry/);
+  state.complete(51);
+  assert.equal(retryMaterialWrites("student"),true);
   faults.read = false;
   assert.equal(state.read(51).complete,true);
+  assert.equal(retryMaterialWrites('student'),false);
 }));
 
 test('a failed local write cannot roll back a later graduation in another tab',()=>withStorage((store,disk,faults)=>{
@@ -90,10 +93,38 @@ test('quota recovery persists zone, direction and graduation when disk has not c
   state.setDirection('backward');
   state.complete(9);
   assert.equal(store.getItem('zone'),'Europe/Brussels');
-  assert.equal(unsavedMaterial('student'),true);
+  assert.equal(retryMaterialWrites('student'),true);
   faults.full = false;
-  assert.equal(unsavedMaterial('student'),false);
+  assert.equal(retryMaterialWrites('student'),false);
   assert.equal(disk.getItem(key+'zone'),'Europe/Brussels');
   assert.equal(disk.getItem(key+'instruction.46.direction'),'backward');
   assert.equal(JSON.parse(disk.getItem(key+'instruction.46')).day,9);
 }));
+
+test('recovering denied storage preserves graduation and retries a missed completion',()=>withStorage((store,disk,faults)=>{
+  disk.setItem('apartmender.material.v1.student.1.instruction.46',JSON.stringify({day:9,date:9,visits:1}));
+  const done = passageState(store,'instruction',46);
+  const due = passageState(store,'instruction',50);
+  faults.denied = true;
+  done.complete(11);
+  faults.denied = false;
+  faults.read = true;
+  due.complete(11);
+  faults.read = false;
+  assert.equal(done.read(11).complete,true);
+  assert.equal(due.read(11).visits,1);
+}));
+
+test('a peer cannot restore revoked writes after quota recovers',async ()=>{
+  const {forgetMaterialMemory} = await import('../docs/login/practice/material-storage.js');
+  withStorage((store,disk,faults)=>{
+    faults.full = true;
+    store.setItem('direction','forward');
+    materialStorage('student',2).setItem('direction','backward');
+    forgetMaterialMemory('student',1);
+    faults.full = false;
+    assert.equal(retryMaterialWrites('student'),false);
+    assert.equal(store.getItem('direction'),null);
+    assert.equal(materialStorage('student',2).getItem('direction'),'backward');
+  });
+});

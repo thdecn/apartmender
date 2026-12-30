@@ -1494,3 +1494,20 @@ for (const outcome of ['hard_revoked','disabled','account_denied']) test('Weekly
   else expect(await progress()).toContain(key+'1.'+slots[2].instructionId+'.46.direction');
   await summary.close();
 });
+
+test('New Material explicit finish after a pause uses the end date without counting paused time',async ({page})=>{
+  const {open,click,root} = await assignMaterial(page,new Date('2026-12-20T23:59:40Z'));
+  await open();
+  await click(/Bars 46/);
+  await click('Start');
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(5000);
+  await click('Pause');
+  await page.clock.fastForward(30000);
+  await click('Finish visit');
+  await expect.poll(()=>uploads.length).toBe(1);
+  expect(uploads[0].durationSeconds).toBe(5);
+  expect(uploads[0].clientEndedAt).toMatch(/^2026-12-21/);
+  await open();
+  await expect(root.getByRole('button',{name:/Bars 46/})).toContainText('Day 1 of 9 · 1 of 3');
+});
