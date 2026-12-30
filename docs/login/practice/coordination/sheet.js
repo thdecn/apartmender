@@ -69,7 +69,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   function button(label, action, {allowPortrait = false, allowSaving = false} = {}) {
     const control = document.createElement('button'); control.type = 'button'; control.textContent = label;
     control.onclick = async () => {
-      if (!allowPortrait && !eligible()) { interrupt(); return; }
+      if (!availableNow(allowPortrait)) { interrupt(); return; }
       notice.textContent = '';
       try {
         const result = action(); if (life.signal.aborted) return; render(); await result;
@@ -177,7 +177,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
     for (const [label,{control,allowPortrait,allowSaving}] of buttons) {
       control.hidden = !available.has(label);
       const rating = Object.values(ratingLabels).includes(label);
-      control.disabled = (inPortrait() && !allowPortrait) || (saving && !allowSaving) || (rating && !state.canRate);
+      control.disabled = !availableNow(allowPortrait) || (saving && !allowSaving) || (rating && !state.canRate);
     }
     buttons.get('Metronome').control.setAttribute('aria-pressed',String(clickWanted));
   }
@@ -185,7 +185,8 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   // WebKit can deliver the previous MediaQueryList state until the change
   // event runs. Read the current viewport again before touching the recorder.
   const inPortrait = () => start && window.matchMedia('(orientation: portrait)').matches;
-  const eligible = () => !document.hidden && !inPortrait();
+  const availableNow = allowPortrait => !document.hidden && (allowPortrait || !inPortrait());
+  const eligible = () => availableNow(false);
   function visibilityChanged() {
     if (eligible()) render();
     else interrupt(interruptionReason());

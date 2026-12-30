@@ -81,6 +81,11 @@ export function createFingeringCard({ browserData, visitContext, loadEdition = l
     }
     if (!stale()) reload.disabled = false;
   }
-  return { supports: piece => notationPilot.student && (piece.id === 'bach-bwv-779-invention-no-8'
-    || (['chopin-op28-no4-prelude','burgmuller-op-100-no-2-arabesque'].includes(piece.id) && ['left','right'].includes(piece.hands))), show, clear:() => reset(true) };
+  // Move only status and reload. The score and editing controls stay inert.
+  function placeNotice(overlay) {
+    const target = active && overlay ? overlay : panel;
+    if (footer.parentNode !== target) target.append(footer);
+  }
+  return { placeNotice, supports: piece => notationPilot.student && (piece.id === 'bach-bwv-779-invention-no-8'
+    || (['chopin-op28-no4-prelude','burgmuller-op-100-no-2-arabesque'].includes(piece.id) && ['left','right'].includes(piece.hands))), show, clear:() => { reset(true); placeNotice(null); } };
 }

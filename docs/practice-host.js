@@ -173,6 +173,7 @@ function updatePracticeAvailability() {
   ).matches;
   const portrait = lifecycle ? !isLandscape() : portraitPhone;
   rotateHintEl.hidden = !portrait || practiceEl.hidden;
+  cardPresentation?.placeNotice?.(rotateHintEl.hidden ? null : rotateHintEl);
   practiceEl.inert = Boolean(lifecycle && (portrait || paused || finishing));
 }
 
@@ -626,6 +627,12 @@ export function mountPractice({ pieces: availablePieces, lifecycle: visitLifecyc
     style.id = "assigned-rotation-style";
     style.textContent = "#rotate-hint:not([hidden]) { display: grid !important; }";
     document.head?.append(style);
+    const home = document.createElement("button");
+    home.type = "button";
+    home.className = "text-btn";
+    home.textContent = "Home";
+    home.addEventListener("click", () => goHome());
+    rotateHintEl.append(home);
   }
   cardPresentation = presentation;
   renderHome();

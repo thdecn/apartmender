@@ -221,14 +221,21 @@ test('a cached pre-visit host can display an assigned card with its active-assig
   expect(displayed).toBe(true);
 });
 
-test('a failed private card cannot be scored until its reload displays the music',async({page})=>{
+test('lifecycle: a failed private card cannot be scored until its reload displays the music',async({page})=>{
   const endpoint = '**/rpc/student_fingering_visit_card_v1';
   await page.route(endpoint, route => route.abort());
   await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
   await expect(page.locator('.fingering-status')).toContainText('unavailable');
   for (const id of ['good-btn','mistake-btn','advance-btn']) await expect(page.locator('#'+id)).toBeDisabled();
+  await page.setViewportSize({width:640,height:960});
+  const hint = page.locator('#rotate-hint');
+  await expect(hint).toContainText('Latest fingerings unavailable');
   await page.unroute(endpoint);
-  await page.getByRole('button',{name:'Reload fingerings'}).click();
+  await hint.getByRole('button',{name:'Reload fingerings'}).click();
+  await expect(hint).toContainText('Fingerings saved');
+  await expect(page.locator('#practice')).toHaveJSProperty('inert',true);
+  await page.setViewportSize({width:1024,height:768});
+  await expect(hint).toBeHidden();
   await measure(page,4);
   await expect(page.locator('#good-btn')).toBeEnabled();
 });
