@@ -2,7 +2,7 @@ import { loadAssignedCatalog } from "../assigned-catalog.js";
 import { verifiedGeneration } from './coordination/store.js';
 import { clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './revocation.js';
 import { attemptJournal, hasMemoryAttempts } from './coordination/attempts.js';
-import { coordinationVisit } from './coordination/visit.js';
+import { coordinationVisit } from './coordination/visit.js?recovery=1';
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
 import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=2&recovery=1";
 import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1&focus=1&coordination=2";

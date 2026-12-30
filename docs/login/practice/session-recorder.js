@@ -1,4 +1,4 @@
-import { pauseRemaining } from "../../practice-pause.js";
+import { pauseRemaining, retryOnce } from "../../practice-pause.js";
 
 export const scopedPartition = userId => userId + ":slots-v2";
 
@@ -207,7 +207,7 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
       // Without a retry button, retry the same event once, then
       // release ownership so another visit can recover the durable checkpoint.
       if (retryUnavailable) {
-        try { await commit().catch(commit); }
+        try { await retryOnce(commit); }
         finally { await releaseVisit(); }
       } else {
         await commit();

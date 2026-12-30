@@ -1505,14 +1505,25 @@ test('lifecycle: previous Student callback signatures support pause, resume and 
   await expectRecoveredVisit(4,'2026-03-03T00:00:01.501Z');
 });
 
-test('lifecycle: coordination Resume just before cutoff survives a delayed acknowledgement',async({page})=>{
+for (const write of ['pause','resume']) test('lifecycle: coordination Resume just before cutoff survives delayed '+write,async({page})=>{
+  if (write==='pause') {
+    // The previous Student callback did not forward the Resume instant.
+    await page.route('**/coordination/visit.js?recovery=1',route=>route.fulfill({
+      contentType:'text/javascript',body:`
+        import {coordinationVisit as visit} from './visit.js';
+        export function coordinationVisit(options) {
+          const {lifecycle} = options;
+          return visit({...options,lifecycle:{...lifecycle,resume:()=>lifecycle.resume()}});
+        }`
+    }));
+  }
   const {open,sheet} = await assignCoordination(page,false);
   await expect(page.getByRole('button',{name:'Coordination & Continuity'})).toBeVisible();
   await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+60000)));
   await startSeededGroup(open,sheet);
   await page.clock.fastForward(2500);
+  await injectJournalFault(page,{write,fault:'delay'});
   await sheet.getByText('Pause',{exact:true}).click();
-  await injectJournalFault(page,{write:'resume',fault:'delay'});
   await page.clock.fastForward(dayMs-1);
   await sheet.getByText('Resume',{exact:true}).click();
   await releaseDelayedWrite(page,200);

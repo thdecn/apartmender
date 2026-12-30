@@ -1,4 +1,4 @@
-import { pauseRemaining } from "./practice-pause.js";
+import { pauseRemaining, resumeCheckpoint, retryOnce } from "./practice-pause.js";
 import { createPracticeFlow } from "./practice-flow.js?passages=1&focus=1";
 import { mountPracticeScreen } from "./practice-screen.js";
 import { attachCardSwipes } from "./card-swipes.js";
@@ -166,7 +166,7 @@ async function releaseWakeLock() {
 
 const isLandscape = () => window.matchMedia("(orientation: landscape)").matches;
 
-function updateRotateHint() {
+function updatePracticeAvailability() {
   const portraitPhone = window.matchMedia(
     "(orientation: portrait) and (hover: none) and (pointer: coarse)",
   ).matches;
@@ -220,7 +220,7 @@ function updateActiveTiming(departing = false) {
     startPracticeTimer();
     void requestWakeLock();
   }
-  updateRotateHint();
+  updatePracticeAvailability();
   if (paused) reconcilePause(paused);
 }
 
@@ -228,7 +228,7 @@ async function checkpoint(state) {
   const { lastActiveAt, reason, elapsed } = state;
   const save = () => lifecycle.pause(elapsed, { lastActiveAt, reason });
   try {
-    await save().catch(save);
+    await retryOnce(save);
   } catch {
     if (currentPause(state)) void goHome();
   }
@@ -257,17 +257,8 @@ function reconcilePause(state) {
 
 async function resumePractice(state, attempt) {
   if (!currentPause(state) || state.attempt !== attempt) return;
-  const resume = async () => {
-    // Older entries ignore the eligibility argument and sample time again.
-    // If a pending write crossed the cutoff, clear the pause via the existing
-    // checkpoint API, retaining the original active instant and duration.
-    if (pauseRemaining(state.lastActiveAt, Date.now()) <= 0) {
-      await lifecycle.pause(state.elapsed, { lastActiveAt: state.lastActiveAt, pausedAt: null });
-    }
-    return lifecycle.resume(attempt.eligibleAt);
-  };
   try {
-    if (!(await resume().catch(resume))) {
+    if (!(await resumeCheckpoint(lifecycle, attempt.eligibleAt, state))) {
       if (currentPause(state)) void goHome({ finalized: true });
       return;
     }
@@ -285,7 +276,7 @@ async function resumePractice(state, attempt) {
   }
   paused = undefined;
   startPracticeTimer();
-  updateRotateHint();
+  updatePracticeAvailability();
   void requestWakeLock();
 }
 
@@ -445,7 +436,7 @@ async function startPiece(piece) {
   practiceEl.hidden = false;
   showCard();
   startPracticeTimer();
-  updateRotateHint();
+  updatePracticeAvailability();
   await requestWakeLock();
 }
 
@@ -492,7 +483,7 @@ async function closePractice(finalized) {
   practiceEl.hidden = true;
   homeEl.hidden = false;
   cardImageEl.removeAttribute("src");
-  updateRotateHint();
+  updatePracticeAvailability();
   await releaseWakeLock();
   if (failed) lifecycle.onUnavailable?.("Practice could not be saved. Reopen Practice to recover the last checkpoint.");
   else if (resumeFailed) lifecycle.onUnavailable?.("Could not resume Practice. The visit ended at the last checkpoint.");
@@ -613,7 +604,7 @@ export function mountPractice({ pieces: availablePieces, lifecycle: visitLifecyc
   cardPresentation = presentation;
   renderHome();
   renderPracticeMode();
-  updateRotateHint();
+  updatePracticeAvailability();
   return Object.freeze({
     isHome: () => practiceEl.hidden && !opening,
     updatePieces(list) {

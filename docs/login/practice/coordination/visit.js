@@ -1,3 +1,4 @@
+import { resumeCheckpoint } from "../../../practice-pause.js";
 import { openCoordinationSheet } from './sheet.js?recovery=1';
 import { coordinationStore } from './store.js';
 
@@ -15,7 +16,9 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
   }
   let dismissAuth;
   let checkpoints = Promise.resolve();
+  let pauseStart;
   function checkpoint(activeMs, {lastActiveAt, pausedAt}) {
+    pauseStart = pausedAt;
     lastActive = lastActiveAt;
     total = activeMs;
     checkpoints = checkpoints.then(() => lifecycle.pause(activeMs,{lastActiveAt,pausedAt:pausedAt ?? lastActiveAt})).catch(() => {
@@ -36,7 +39,9 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
   }
   async function resume(eligibleAt) {
     await checkpoints;
-    if (signal.aborted || !await lifecycle.resume(eligibleAt)) { leave(); return false; }
+    if (signal.aborted || !await resumeCheckpoint(lifecycle, eligibleAt, {
+      elapsed:total, lastActiveAt:lastActive, pausedAt:pauseStart,
+    })) { leave(); return false; }
     return true;
   }
   signal.addEventListener('abort', leave, {once:true});
