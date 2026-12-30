@@ -46,9 +46,8 @@ async function initialize() {
   let pageDeparted = false;
   let visitOpening = false;
   let restoreHome = false;
-  let uploadExit;
-  const canContinue = () => !leaving && !accessBlocked && !pageDeparted && !uploadExit;
-  let recoveringRating = false;
+  let restoringHome = false;
+  const canContinue = () => !leaving && !accessBlocked && !pageDeparted;
   const fingeringCard = createFingeringCard({ browserData, visitContext: () => ({visitToken, expectedActorId:currentUserId}) });
   function closeVisit() {
     const token = visitToken;
@@ -82,7 +81,6 @@ async function initialize() {
     proceed.href = destination;
     proceed.textContent = 'Discard unsaved progress and continue';
     logout.before(proceed);
-    return proceed;
   }
   window.addEventListener("pageshow", async event => {
     if (!event.persisted || !restoreHome) {
@@ -95,17 +93,10 @@ async function initialize() {
     piecesSection.before(retrySync);
     await finishActiveVisit();
     if (accessBlocked || leaving) return;
-    if (hasMemoryAttempts(currentUserId)) {
-      // A reload would discard a pending rating. Recheck the signed-in
-      // Student's assignments before offering the sheet that can replay it.
-      recoveringRating = true;
-      showRecoveryAssignments();
-      return;
-    }
-    returnToStudentHome();
-  });
-  function showRecoveryAssignments() {
     pageDeparted = false;
+    restoringHome = true;
+    if (reloadRestoredHome()) return;
+    // Keep verified assignments available while memory-only work retries.
     coordinationAvailable = false;
     pendingProgress();
     pieceStatus.textContent = "Reconnect to reload your assignments.";
@@ -116,21 +107,17 @@ async function initialize() {
     retryPlan.onclick = () => void refreshHome();
     pieceList.replaceChildren(retryPlan);
     void refreshHome();
-  }
-  function returnToStudentHome() {
-    recoveringRating = false;
+  });
+  function reloadRestoredHome() {
+    // An acknowledgement may arrive during a later Session. Wait until
+    // Home, and preserve any rejection even if another upload succeeded.
+    if (!restoringHome || !canRefreshHome() || hasVolatileWork() || journal.hasRejected?.()) return false;
+    restoringHome = false;
+    pageDeparted = true;
     piecesSection.hidden = true;
     pieceList.replaceChildren();
-    // A final acceptance can report idle before the batch reports an
-    // earlier rejection. Check the memory queue before discarding the page.
-    if (hasVolatileWork()) {
-      uploadExit ??= leaveOrWarn(location.href);
-      return;
-    }
-    uploadExit?.remove();
-    uploadExit = undefined;
-    if (journal.hasRejected?.()) showRecoveryAssignments();
-    else window.location.reload();
+    window.location.reload();
+    return true;
   }
   if (!notationPilot.student) {
     const notice = document.createElement('p');
@@ -286,15 +273,20 @@ async function initialize() {
       retrySync.hidden = true;
       return;
     }
-    if (uploadExit && (status === "idle" || status === "rejected")) returnToStudentHome();
+    if (reloadRestoredHome()) return;
     if (timeUnsaved()) {
       uploadMessage.textContent = "Practice time is unsaved on this device. Keep this page open until it syncs.";
-      retrySync.hidden = status !== "retry";
+      retrySync.hidden = status !== "retry" && status !== "practice_not_ready";
       return;
     }
     if (status === "practice_not_ready") {
       uploadMessage.textContent = "Practice upload is not ready yet. Your session remains saved.";
       retrySync.hidden = true;
+      return;
+    }
+    if (journal.hasRejected?.() && status === "retry") {
+      uploadMessage.textContent = "A Practice Session was rejected. Other Practice is waiting to sync.";
+      retrySync.hidden = false;
       return;
     }
     uploadMessage.textContent = {
@@ -425,7 +417,7 @@ async function initialize() {
   let homeRead = 0;
   const canRefreshHome = () => canContinue() && practiceHost?.isHome();
   async function refreshHome() {
-    if (!canRefreshHome()) return;
+    if (!canRefreshHome() || reloadRestoredHome()) return;
     const request = ++homeRead;
     const latest = await readPlan();
     if (request !== homeRead || !canRefreshHome()) return;
@@ -497,11 +489,7 @@ async function initialize() {
     loadingNotice: () => hasVolatileWork() ? 'Unsaved practice. Keep this tab open.' : uploadMessage.textContent,
     accessScreen,
     onCoordinationHome() {
-      if (recoveringRating && !accessBlocked && !leaving && !hasMemoryAttempts(currentUserId)) {
-        returnToStudentHome();
-        return;
-      }
-      if (!pieceStatus.textContent) void refreshHome();
+      if (restoringHome || !pieceStatus.textContent) void refreshHome();
     },
     async coordination(piece) {
       pieceStatus.textContent = '';

@@ -1459,8 +1459,11 @@ async function restoreFromHistory(page) {
   });
 }
 
-for (const scenario of ['single','backlog','rejected','reject-first','reject-last']) test('lifecycle: portrait history restore keeps memory-only work, '+scenario,async({page})=>{
-  const backlog = scenario==='backlog' || scenario.startsWith('reject-');
+for (const {name,backlog,reject,notReady} of [
+  {name:'single'}, {name:'backlog',backlog:true}, {name:'rejected',reject:'first'},
+  {name:'first rejected',backlog:true,reject:'first'}, {name:'last rejected',backlog:true,reject:'last'},
+  {name:'backend not ready',notReady:true},
+]) test('lifecycle: portrait history restore keeps memory-only work, '+name,async({page})=>{
   await useMemoryTiming(page);
   slots = [redSlot(),null,null];
   holdUploads = true;
@@ -1479,20 +1482,22 @@ for (const scenario of ['single','backlog','rejected','reject-first','reject-las
   await open();
   await page.setViewportSize({width:640,height:960});
   await expect(page.locator('#rotate-hint')).toBeVisible();
+  if (notReady) await page.route('**/rpc/student_ingest_practice_session_v2',route=>route.fulfill({
+    json:{contractVersion:2,outcome:'practice_not_ready'}
+  }),{times:1});
   await restoreFromHistory(page);
   await expect(page.locator('#rotate-hint')).toBeHidden();
-  await page.getByRole('link',{name:'Discard unsaved progress and continue'}).click({trial:true});
+  await expect(redExerciseButton(page)).toBeVisible();
   await expect(page.locator('#sync-status')).toContainText('unsaved');
-  if (!backlog) {
+  if (!backlog && !notReady) {
     await expect.poll(()=>uploads.length).toBe(1);
     expect(uploads[0].durationSeconds).toBe(5);
   }
-  if (scenario.startsWith('reject')) {
-    const rejectedId = scenario==='reject-last' ? null : uploads[0].eventId;
+  if (reject) {
     await page.route('**/rpc/student_ingest_practice_session_v2',route=>{
       const {eventId} = route.request().postDataJSON().payload;
-      const reject = rejectedId ? eventId===rejectedId : eventId!==uploads[0].eventId;
-      return route.fulfill({json:{contractVersion:2,eventId,outcome:reject?'instruction_not_found':'accepted'}});
+      const rejected = reject==='first' ? eventId===uploads[0].eventId : eventId!==uploads[0].eventId;
+      return route.fulfill({json:{contractVersion:2,eventId,outcome:rejected?'instruction_not_found':'accepted'}});
     });
     await page.locator('#retry-sync').click();
     await expect(redExerciseButton(page)).toBeVisible();
@@ -1502,7 +1507,7 @@ for (const scenario of ['single','backlog','rejected','reject-first','reject-las
   }
   holdUploads = false;
   await page.locator('#retry-sync').click();
-  await expect(redExerciseButton(page)).toBeVisible();
+  await expect(page.locator('#weekly-summary-link')).toBeVisible();
   expect(new Set(uploads.map(event=>event.eventId)).size).toBe(backlog ? 2 : 1);
 });
 
@@ -1622,7 +1627,7 @@ for (const duringOpen of [false,true]) test('lifecycle: history restore preserve
   await expect(page.locator('#weekly-summary-link')).toBeVisible();
 });
 
-test('lifecycle: replaying a rating cannot open another session during a pending memory upload',async({page})=>{
+test('lifecycle: a pending memory upload cannot reload a new session after rating replay',async({page})=>{
   await useMemoryTiming(page);
   const {open,sheet} = await startRatingRecovery(page);
   const {held,release} = delayedResponse(page);
@@ -1636,10 +1641,36 @@ test('lifecycle: replaying a rating cannot open another session during a pending
   await restoreFromHistory(page);
   await replayRating(open,sheet);
   await sheet.getByText('Home',{exact:true}).click();
-  await expect(page.getByRole('link',{name:'Discard unsaved progress and continue'})).toBeVisible();
-  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
-  await expect(page.locator('#pieces-section')).toBeHidden();
+  await redExerciseButton(page).click();
+  await expect(page.locator('#practice')).toBeVisible();
   release();
+  await expect(page.locator('#sync-status')).not.toContainText('unsaved');
+  await page.clock.fastForward(2500);
+  await expect(page.locator('#practice')).toBeVisible();
+  await page.locator('#home-btn').click();
   await expect(page.locator('#weekly-summary-link')).toBeVisible();
   await expect(redExerciseButton(page)).toBeVisible();
+});
+
+for (const outcome of ['accepted','instruction_not_found']) test('lifecycle: durable retry does not block restored memory outcome '+outcome,async({page})=>{
+  holdUploads = true;
+  await timedVisit(page);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.length).toBeGreaterThan(0);
+  const durableId = uploads[0].eventId;
+  await useMemoryTiming(page);
+  await page.reload();
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await measure(page,4);
+  await page.clock.fastForward(2500);
+  await page.route('**/rpc/student_ingest_practice_session_v2',route=>{
+    const {eventId} = route.request().postDataJSON().payload;
+    if (eventId===durableId) return route.abort();
+    return route.fulfill({json:{contractVersion:2,outcome,eventId}});
+  });
+  await restoreFromHistory(page);
+  await expect(page.getByRole('button',{name:/Slot 1 .*Left hand/})).toBeVisible();
+  await expect(page.getByText('Discard unsaved progress and continue')).toHaveCount(0);
+  if (outcome==='accepted') await expect(page.locator('#weekly-summary-link')).toBeVisible();
+  else await expect(page.locator('#sync-status')).toContainText('was rejected');
 });
