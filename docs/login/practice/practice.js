@@ -3,17 +3,18 @@ import { verifiedGeneration } from './coordination/store.js';
 import { clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './revocation.js';
 import { attemptJournal, hasMemoryAttempts } from './coordination/attempts.js';
 import { manualRetryUnavailable } from "../../practice-pause.js";
-import { coordinationVisit } from './coordination/visit.js?recovery=1';
+import { coordinationVisit } from './coordination/visit.js?handoff=1&recovery=1';
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
-import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=2&recovery=1";
+import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=2&handoff=1&recovery=1";
 import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1&focus=1&coordination=2";
-import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js?coordination=1&recovery=1";
-import { createSessionRecorder, scopedPartition } from "./session-recorder.js?coordination=1&passages=1&visits=1&recovery=1";
+import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js?coordination=1&handoff=1&recovery=1";
+import { createSessionRecorder, scopedPartition } from "./session-recorder.js?coordination=1&passages=1&visits=1&handoff=1&recovery=1";
 import { createUploadStatus } from "./upload-status.js";
-import { createSessionOwnership } from "./session-ownership.js";
+import { createSessionOwnership, createVisitOwnership } from "./session-ownership.js?handoff=1";
+import { foregroundTiming } from "./foreground-timing.js";
 import { createPracticeStart, practiceAccessLost, readUntilCancelled, stillAssigned } from "./practice-start.js?passages=1&coordination=1";
 import { safeLocalStorage, summarySnapshot } from "./weekly-summary-cache.js";
-import { createFingeringCard } from './fingering-card.js?passages=1&visits=1&recovery=1';
+import { createFingeringCard } from './fingering-card.js?passages=1&visits=1&handoff=1&recovery=1';
 import { notationPilot, legacyFingeringNotice } from '../notation-pilot.js';
 import { mountStudentEarTraining } from "./ear-training-entry.js";
 import { mountStudentWarmUp } from "./warm-up-entry.js";
@@ -223,6 +224,7 @@ async function initialize() {
     journal = createMemorySessionJournal();
     memoryOnly = true;
   }
+  const timing = foregroundTiming(locks);
   let accessChannel = null;
   try {
     if (window.BroadcastChannel) {
@@ -309,7 +311,7 @@ async function initialize() {
       const options = {userId: current.userId, partitionKey, submit: event => accessBlocked || leaving
         ? Promise.resolve({outcome:"retry"}) : browserData.ingestPractice(event, current.userId)};
       const currentRecorder = createSessionRecorder({...options, journal, onStatus:(state,generation) => queueStatus(partitionKey,state,generation),
-        ownership: memoryOnly ? undefined : createSessionOwnership(locks, current.userId),
+        ownership: memoryOnly ? undefined : createVisitOwnership(locks, current.userId),
         syncWhenAnotherTabActive: Boolean(accessChannel)});
       recorders.push(currentRecorder);
       if (backlogJournal) recorders.push(createSessionRecorder({...options, journal:backlogJournal, onStatus:(state,generation) => queueStatus("backlog:"+partitionKey,state,generation),
@@ -492,7 +494,8 @@ async function initialize() {
       onRecorderStatus(practiceAccessLost(plan.outcome) ? plan.outcome : 'unauthenticated');
     }
   }
-  practiceHost = mountPractice({ pieces: initialPieces, presentation: fingeringCard, lifecycle: {
+  const lifecycle = {
+    ownsTiming: timing.owns,
     onHome: refreshHome,
     timeNotice: () => uploadMessage.textContent,
     loadingNotice: () => hasVolatileWork() ? 'Unsaved practice. Keep this tab open.' : uploadMessage.textContent,
@@ -514,7 +517,21 @@ async function initialize() {
         pendingProgress();
       }
     },
-    open: async (piece, signal) => {
+    async open(piece, signal, changed = practiceHost.timingChanged) {
+      let opened = false;
+      try {
+        if (!await timing.enter(changed, signal) || signal.aborted) return false;
+        opened = await lifecycle.openVisit(piece, signal);
+        if (opened && !timing.owns()) {
+          opened = false;
+          await lifecycle.cancel();
+        }
+        return opened;
+      } finally {
+        if (!opened) timing.leave();
+      }
+    },
+    openVisit: async (piece, signal) => {
       if (!canContinue()) return false;
       homeRead++;
       const authority = await authorizeStart(piece, signal);
@@ -601,27 +618,33 @@ async function initialize() {
       return opened;
     },
     canContinue,
-    cancel: () => { closeVisit(); return recorder.cancelOpen(); },
+    async cancel() {
+      closeVisit();
+      try { await recorder.cancelOpen(); }
+      finally { timing.leave(); }
+    },
     pause: (elapsedMs, checkpoint) => recorder.pause(elapsedMs, checkpoint),
     resume: async resumedAt => {
       const resumed = await recorder.resume(resumedAt);
-      if (!resumed) closeVisit();
+      if (!resumed) { closeVisit(); timing.leave(); }
       return resumed;
     },
     finish: async (elapsedMs, policy = {closedSheet:accessBlocked}) => {
       try {
         await recorder.finish(elapsedMs, policy);
       } catch (error) {
-        if (manualRetryUnavailable(policy)) closeVisit();
+        if (manualRetryUnavailable(policy)) { closeVisit(); timing.leave(); }
         throw error;
       }
       closeVisit();
+      timing.leave();
     },
     onUnavailable: (message) => {
       if (accessBlocked) activityMessage.textContent = 'Practice time could not be saved. Reopen Practice to recover the last checkpoint.';
       else pieceStatus.textContent = message;
     },
-  } });
+  };
+  practiceHost = mountPractice({ pieces: initialPieces, presentation: fingeringCard, lifecycle });
   piecesSection.hidden = false;
   modePicker.hidden = false;
   summaryLink.hidden = false;

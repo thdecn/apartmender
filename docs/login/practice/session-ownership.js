@@ -23,3 +23,36 @@ export function createSessionOwnership(locks, userId) {
     },
   });
 }
+
+// Older clients still require exclusive access to sweep
+// the whole journal. New visits share that guard and pin their own marker.
+export function createVisitOwnership(locks, userId) {
+  const name = 'apartmender-practice:' + userId;
+  if (!locks?.request) return createSessionOwnership(null, userId);
+  const marker = id => name + ':visit:' + id;
+  const watching = new Set();
+  return {
+    async claim({eventId, wait = false} = {}) {
+      return new Promise(resolve => {
+        const options = wait ? {} : {ifAvailable:true};
+        const hold = () => new Promise(release => resolve(release));
+        locks.request(name, {...options, mode:'shared'}, lock => {
+          if (!lock) return resolve(null);
+          return eventId ? locks.request(marker(eventId), hold) : hold();
+        }).catch(() => resolve(null));
+      });
+    },
+    async abandoned(ids, onExit) {
+      // Snapshot IDs first. Each visit pins its unique ID before insertion,
+      // so an entry created concurrently can never be mistaken for a crash.
+      const held = new Set((await locks.query()).held.map(lock => lock.name));
+      for (const id of ids) {
+        if (!held.has(marker(id)) || watching.has(id)) continue;
+        watching.add(id);
+        // When a peer vanishes, only its own marker becomes recoverable.
+        void locks.request(marker(id), () => onExit(id)).finally(() => watching.delete(id));
+      }
+      return new Set(ids.filter(id => !held.has(marker(id))));
+    },
+  };
+}

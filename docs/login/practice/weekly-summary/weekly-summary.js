@@ -2,9 +2,9 @@ import { loadAssignedCatalog } from "../../assigned-catalog.js";
 import { blocksPracticeTabs } from '../revocation.js';
 import { browserData } from "../../supabase.js?auth=operator-onboarding-v1&passages=1";
 import { createSessionJournal } from "../session-journal.js";
-import { createSessionRecorder, scopedPartition } from "../session-recorder.js?passages=1";
+import { createSessionRecorder, scopedPartition } from "../session-recorder.js?passages=1&handoff=1";
 import { createUploadStatus } from "../upload-status.js";
-import { createSessionOwnership } from "../session-ownership.js";
+import { createVisitOwnership } from "../session-ownership.js?handoff=1";
 import { buildWeeklySummary } from "../weekly-summary-model.js";
 import { safeLocalStorage, summarySnapshot } from "../weekly-summary-cache.js";
 
@@ -67,7 +67,7 @@ async function initialize() {
     });
   } catch { /* Cross-tab notices are unavailable in this browser. */ }
   const recorders = partitions.map(partitionKey => createSessionRecorder({ userId, partitionKey, journal,
-    ownership: createSessionOwnership(locks, userId),
+    ownership: createVisitOwnership(locks, userId),
     syncWhenAnotherTabActive: true,
     submit: (event) => authorizedOnline && navigator.onLine
       ? browserData.ingestPractice(event, userId) : Promise.resolve({ outcome: "retry" }),

@@ -1799,7 +1799,7 @@ test('lifecycle: coordination retries a failed portrait checkpoint without endin
 for (const write of ['pause','unpaused']) test('lifecycle: coordination Resume just before cutoff survives delayed '+write,async({page})=>{
   if (write==='pause') {
     // The previous Student callback did not forward the Resume instant.
-    await page.route('**/coordination/visit.js?recovery=1',route=>route.fulfill({
+    await page.route('**/coordination/visit.js?*recovery=1',route=>route.fulfill({
       contentType:'text/javascript',body:`
         import {coordinationVisit as visit} from './visit.js';
         export function coordinationVisit(options) {
@@ -1980,4 +1980,178 @@ for (const outcome of ['accepted','instruction_not_found']) test('lifecycle: dur
   await expect(page.getByText('Discard unsaved progress and continue')).toHaveCount(0);
   await expect(page.locator('#weekly-summary-link')).toBeVisible();
   if (outcome!=='accepted') await expect(page.locator('#sync-status')).toContainText('was rejected');
+});
+
+const foreground = page => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+const pausedTab = (page, paused) => expect(page.locator('#practice')).toHaveJSProperty('inert',paused);
+
+async function startPeer(other) {
+  await other.reload();
+  await other.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await measure(other,4);
+}
+
+async function practicePeer(page) {
+  const other = await page.context().newPage();
+  await openStudent(other);
+  return other;
+}
+
+test('handoff: a running tab waits for the former checkpoint and returns both accumulated durations',async({page})=>{
+  const other = await practicePeer(page);
+  await timedVisit(page);
+  await injectJournalFault(page,{write:'pause',fault:'delay'});
+  const opening = startPeer(other);
+  await waitForHeldWrite(page);
+  await pausedTab(page,true);
+  await expect(other.locator('#practice')).toBeHidden();
+  await releaseDelayedWrite(page,5000);
+  await opening;
+  await page.clock.fastForward(2500);
+  await foreground(page);
+  await pausedTab(other,true);
+  await pausedTab(page,false);
+  await page.clock.fastForward(2000);
+
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.length).toBe(1);
+  await foreground(other);
+  await pausedTab(other,false);
+  await other.clock.fastForward(1000);
+  await other.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([4,3]);
+  expect(uploads[0].eventId).not.toBe(uploads[1].eventId);
+});
+
+for (const offset of [-1,0,1]) test('handoff: ownership cutoff at 24h plus '+offset, async({page})=>{
+  const other = await practicePeer(page);
+  await timedVisit(page);
+  await startPeer(other);
+  await pausedTab(page,true);
+  await page.clock.fastForward(dayMs+offset);
+  await foreground(page);
+  if (offset<0) {
+    await pausedTab(page,false);
+    await pausedTab(other,true);
+    await page.clock.fastForward(1000);
+    await page.locator('#home-btn').click();
+    await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([3]);
+  } else {
+    await expect(page.locator('#practice')).toBeHidden();
+    await expectRecoveredVisit(2,'2026-03-01T23:59:59.500Z');
+  }
+});
+
+test('handoff: closing a running tab releases the clock without sweeping a paused visit',async({page})=>{
+  const other = await practicePeer(page);
+  await timedVisit(page);
+  await startPeer(other);
+  await pausedTab(page,true);
+  await other.close();
+  await foreground(page);
+  await pausedTab(page,false);
+  await page.clock.fastForward(1500);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.some(event=>event.durationSeconds===4)).toBe(true);
+});
+
+test('handoff: separate browser profiles retain independent overlapping events',async({page,browser})=>{
+  const other = await browser.newPage();
+  try {
+    await openStudent(other);
+    await timedVisit(page);
+    await timedVisit(other);
+    await pausedTab(page,false);
+    await page.locator('#home-btn').click();
+    await other.locator('#home-btn').click();
+    await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([2,2]);
+  } finally { await other.close(); }
+});
+
+test('handoff: Orange pauses for another visit and keeps its explicit Resume', async({page})=>{
+  const other = await practicePeer(page);
+  const sheet = await timedCoordination(page);
+  await startPeer(other);
+  const resume = sheet.getByText('Resume',{exact:true});
+  await expect(resume).toBeDisabled();
+  await page.clock.fastForward(4000);
+  await foreground(page);
+  await expect(resume).toBeEnabled();
+  await pausedTab(other,true);
+  await resume.click();
+  await expect(sheet.getByText('Pause',{exact:true})).toBeVisible();
+  await page.clock.fastForward(2000);
+  await sheet.getByText('Home',{exact:true}).click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([4]);
+});
+
+test('handoff: General Practice has its own timer and never takes the Student clock',async({page})=>{
+  await timedVisit(page);
+  const general = await page.context().newPage();
+  await general.route(/https:\/\/fonts\./,route=>route.abort());
+  await general.goto(site.origin+'/');
+  await general.getByRole('button',{name:'Czerny Op. 821, 2',exact:true}).click();
+  await foreground(general);
+  await page.clock.fastForward(3000);
+  await expect(general.locator('#practice-timer-value')).toHaveText('0:03');
+  await pausedTab(page,false);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([5]);
+});
+
+test('handoff: a waiting Home recovers only the departed tab’s checkpoint', async({page})=>{
+  await timedVisit(page);
+  await visibility(page,'hidden');
+  await pausedTab(page,true);
+  const survivor = await practicePeer(page);
+  await page.close();
+  await expectRecoveredVisit();
+  await startPeer(survivor);
+  await pausedTab(survivor,false);
+});
+
+test('handoff: an owner reload cannot discard a paused peer or keep counting', async({page})=>{
+  const other = await practicePeer(page);
+  await timedVisit(page);
+  await startPeer(other);
+  await pausedTab(page,true);
+  await page.clock.fastForward(2500);
+  await visibility(other,'hidden');
+  await pausedTab(other,true);
+  await abruptReload(other);
+  await expectRecoveredVisit(2,'2026-03-02T00:00:02.000Z');
+  await foreground(page);
+  await pausedTab(page,false);
+  await page.clock.fastForward(2000);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([2,4]);
+});
+
+test('handoff: fallback tabs with memory-only journals also transfer timing',async({page})=>{
+  const other = await practicePeer(page);
+  await useMemoryTiming(page);
+  await useMemoryTiming(other);
+  await timedVisit(page);
+  await startPeer(other);
+  await pausedTab(page,true);
+  await page.clock.fastForward(5000);
+  await foreground(page);
+  await pausedTab(other,true);
+  await pausedTab(page,false);
+  await page.clock.fastForward(2000);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([4]);
+});
+
+test('handoff: an invalidated personalized score explains how to return to editing',async({page})=>{
+  const other = await practicePeer(page);
+  await timedVisit(page);
+  await startPeer(other);
+  await pausedTab(page,true);
+  await foreground(page);
+  await pausedTab(page,false);
+  await page.route('**/rpc/student_fingering_visit_card_v1',route=>route.fulfill({status:403,json:{code:'42501'}}));
+  await page.getByText('Reload fingerings',{exact:true}).click();
+  await expect(page.locator('.fingering-status')).toContainText('Return Home and reopen');
+  await expect(page.locator('.fingering-card svg')).toHaveCount(0);
 });

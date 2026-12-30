@@ -96,7 +96,14 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
       else await interrupted();
     } finally { starting = false; }
   }
-  button('Ready', () => begin(start, round.ready, () => {
+  let owns = true;
+  function timingChanged(value) {
+    owns = value;
+    if (life.signal.aborted) return;
+    if (!owns) interrupt('ownership');
+    else render();
+  }
+  button('Ready', () => begin(start && (() => start(timingChanged)), round.ready, () => {
     const saved = round.ready();
     round.pause();
     return saved;
@@ -182,7 +189,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
     for (const [label,{control,allowPortrait,allowSaving}] of buttons) {
       control.hidden = !available.has(label);
       const rating = Object.values(ratingLabels).includes(label);
-      control.disabled = !availableNow(allowPortrait) || (saving && !allowSaving) || (rating && !state.canRate);
+      control.disabled = (!owns && label !== "Home" && label !== "Ready") || !availableNow(allowPortrait) || (saving && !allowSaving) || (rating && !state.canRate);
     }
     buttons.get('Metronome').control.setAttribute('aria-pressed',String(clickWanted));
   }
@@ -191,7 +198,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   // event runs. Read the current viewport again before touching the recorder.
   const inPortrait = () => start && window.matchMedia('(orientation: portrait)').matches;
   const availableNow = allowPortrait => !document.hidden && (allowPortrait || !inPortrait());
-  const eligible = () => availableNow(false);
+  const eligible = () => owns && availableNow(false);
   function visibilityChanged() {
     if (eligible()) render();
     else interrupt(interruptionReason());

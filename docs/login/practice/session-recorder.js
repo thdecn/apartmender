@@ -98,11 +98,27 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
     return syncing;
   }
 
+  async function recoverPeer(id) {
+    try {
+      const queued = await journal.change(partitionKey, partition => {
+        const marker = partition.open[id];
+        return marker && finalize(partition, id, marker.lastActiveAt, marker.elapsedMs);
+      });
+      if (queued) await sync();
+    } catch { onStatus("retry"); }
+  }
+
+  async function abandoned() {
+    if (!ownership.abandoned) return;
+    return ownership.abandoned(Object.keys((await journal.read(partitionKey)).open), recoverPeer);
+  }
+
   async function recoverWithLock(release) {
     try {
+      const stale = await abandoned();
       await journal.change(partitionKey, (partition) => {
         for (const [id, marker] of Object.entries(partition.open)) {
-          finalize(partition, id, marker.lastActiveAt, marker.elapsedMs);
+          if (!stale || stale.has(id)) finalize(partition, id, marker.lastActiveAt, marker.elapsedMs);
         }
       });
     } finally { await release(); }
@@ -134,18 +150,20 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
     async open({ assignmentId, instructionId, pieceVersion, credentialGeneration }, authorizeEvent) {
       if (!assignmentId || !pieceVersion || !Number.isSafeInteger(credentialGeneration)
         || credentialGeneration < 1) return false;
-      const release = await ownership.claim();
-      if (!release) return false;
       const id = uuid();
+      const release = await ownership.claim({eventId:id});
+      if (!release) return false;
       let recovered = false;
       try {
         if (authorizeEvent && !(await authorizeEvent(id))) {
           await release();
           return false;
         }
+        const stale = await abandoned();
         const startedAt = now();
         await journal.change(partitionKey, (partition) => {
           for (const [openId, marker] of Object.entries(partition.open)) {
+            if (stale && !stale.has(openId)) continue;
             finalize(partition, openId, marker.lastActiveAt, marker.elapsedMs);
             recovered = true;
           }

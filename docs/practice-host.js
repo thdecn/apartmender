@@ -180,7 +180,7 @@ function updatePracticeAvailability() {
 
 function mayTimePractice() {
   return document.visibilityState === "visible" &&
-    (!lifecycle || isLandscape());
+    (!lifecycle || (isLandscape() && lifecycle.ownsTiming?.() !== false));
 }
 
 // Keep one checkpoint across overlapping visibility and orientation changes.
@@ -221,7 +221,7 @@ function updateActiveTiming(departing = false) {
         const state = practiceFlow.snapshot();
         const pausedAt = Date.now();
         const lastActiveAt = activeEnd(state, pausedAt);
-        const reason = interruptionReason(departing);
+        const reason = lifecycle.ownsTiming?.() === false ? "ownership" : interruptionReason(departing);
         const checkpoint = timingCheckpoint(state.elapsedPracticeMs, {lastActiveAt, pausedAt, reason});
         paused = { checkpoint };
         paused.pending = saveCheckpoint(paused);
@@ -409,7 +409,7 @@ function navigatePlayableCard(direction) {
 
 async function startPiece(piece) {
   if (opening || finishing || !practiceEl.hidden) return;
-  if (lifecycle && !mayTimePractice()) {
+  if (lifecycle && (document.visibilityState !== "visible" || !isLandscape())) {
     lifecycle.onUnavailable?.("Rotate your device to landscape to open this Piece.");
     return;
   }
@@ -664,6 +664,11 @@ export function mountPractice({ pieces: availablePieces, lifecycle: visitLifecyc
   renderPracticeMode();
   updatePracticeAvailability();
   return Object.freeze({
+    async timingChanged() {
+      updateActiveTiming();
+      await paused?.pending;
+      await finishing;
+    },
     isHome: () => practiceEl.hidden && !opening,
     updatePieces(list) {
       pieces = list;

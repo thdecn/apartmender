@@ -134,7 +134,7 @@ test("Login records assigned Practice, retries, and stops an active visit on acc
         '${userId}', now())->>'totalSeconds'`))).toBeGreaterThan(0);
 
       // A second tab shares IndexedDB but must leave the first tab's live
-      // marker alone. Its own Practice start waits until the first ends.
+      // marker alone. Its own Practice start pauses the first visit.
       await piece.click();
       await expect(page.locator("#practice-timer-value")).not.toHaveText("0:00");
       const sessionEntries = await page.evaluate(() => Object.entries(sessionStorage));
@@ -147,14 +147,21 @@ test("Login records assigned Practice, retries, and stops an active visit on acc
       await expect(peer.getByRole("button", { name: "Czerny Op. 821, 2" })).toBeVisible();
       expect(Object.keys((await practicePartition(peer, userId)).open)).toHaveLength(1);
       await peer.getByRole("button", { name: "Czerny Op. 821, 2" }).click();
-      await expect(peer.locator("#practice")).toBeHidden();
-      await expect(peer.locator("#piece-status")).toContainText("another tab");
+      await expect(peer.locator("#practice")).toBeVisible();
+      await expect(page.locator("#practice")).toHaveJSProperty("inert", true);
+      expect(Object.keys((await practicePartition(peer, userId)).open)).toHaveLength(2);
+      await expect(peer.locator("#practice-timer-value")).not.toHaveText("0:00");
+      await peer.getByRole("button", { name: "Back home" }).click();
+      await expect.poll(async () => (await queuedEvents(peer, userId)).length).toBe(0);
+      await expect.poll(() => query(`select count(*) from public.practice_sessions where student_id='${userId}'`))
+        .toBe("3");
       await peer.close();
       await page.bringToFront();
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
       await page.getByRole("button", { name: "Back home" }).click();
       await expect.poll(async () => (await queuedEvents(page, userId)).length).toBe(0);
       expect(query(`select count(*) from public.practice_sessions where student_id='${userId}'`))
-        .toBe("3");
+        .toBe("4");
 
       // A storage-restricted tab can still send a memory-only visit when its
       // backend checks succeed, even if browser locks are also unavailable.
@@ -175,7 +182,7 @@ test("Login records assigned Practice, retries, and stops an active visit on acc
       await expect(restricted.locator("#practice-timer-value")).not.toHaveText("0:00");
       await restricted.getByRole("button", { name: "Back home" }).click();
       await expect.poll(() => query(`select count(*) from public.practice_sessions
-        where student_id='${userId}'`)).toBe("4");
+        where student_id='${userId}'`)).toBe("5");
       await restricted.close();
 
       // An older queued event may be denied after a new Piece has started.
@@ -196,7 +203,7 @@ test("Login records assigned Practice, retries, and stops an active visit on acc
         return [Object.keys(partition.open).length, Object.keys(partition.queue).length];
       }).toEqual([0, 2]);
       expect(query(`select count(*) from public.practice_sessions where student_id='${userId}'`))
-        .toBe("4");
+        .toBe("5");
       // An offline reload can fail to load Home while prior events remain
       // queued. Connectivity returning must retry without a manual reload.
       accountDenied = false;
@@ -211,7 +218,7 @@ test("Login records assigned Practice, retries, and stops an active visit on acc
       await expect(piece).toBeVisible();
       await expect.poll(async () => (await queuedEvents(page, userId)).length).toBe(0);
       expect(query(`select count(*) from public.practice_sessions where student_id='${userId}'`))
-        .toBe("6");
+        .toBe("7");
 
       // A peer tab may retry an old event while this tab owns a new visit.
       // Its account denial must reach the timer owner immediately.
@@ -246,7 +253,7 @@ test("Login records assigned Practice, retries, and stops an active visit on acc
       await expect(piece).toBeVisible();
       await expect.poll(async () => (await queuedEvents(page, userId)).length).toBe(0);
       expect(query(`select count(*) from public.practice_sessions where student_id='${userId}'`))
-        .toBe("8");
+        .toBe("9");
 
       // Either protected authority read can deny in a new tab while another
       // tab is timing. The denial must reach the timer owner as well.
@@ -283,7 +290,7 @@ test("Login records assigned Practice, retries, and stops an active visit on acc
         await expect.poll(async () => (await queuedEvents(page, userId)).length).toBe(0);
       }
       expect(query(`select count(*) from public.practice_sessions where student_id='${userId}'`))
-        .toBe("10");
+        .toBe("11");
 
       // A refresh at Piece opening is another authority-denial source. Load
       // the peer first so only its start-time read, not its initial read, fails.
@@ -323,7 +330,7 @@ test("Login records assigned Practice, retries, and stops an active visit on acc
         await expect.poll(async () => (await queuedEvents(page, userId)).length).toBe(0);
       }
       expect(query(`select count(*) from public.practice_sessions where student_id='${userId}'`))
-        .toBe("12");
+        .toBe("13");
 
       // If the owning tab closes while Practice is open, the waiting tab
       // recovers its last checkpoint after the browser releases the lock.
@@ -343,7 +350,7 @@ test("Login records assigned Practice, retries, and stops an active visit on acc
         .toEqual([true]);
       await page.close();
       await expect.poll(() => query(`select count(*) from public.practice_sessions
-        where student_id='${userId}'`)).toBe("13");
+        where student_id='${userId}'`)).toBe("14");
       expect(Object.keys((await practicePartition(survivor, userId)).open)).toHaveLength(0);
 
       // With IndexedDB but no Web Locks, old queued work still uploads while
@@ -370,12 +377,12 @@ test("Login records assigned Practice, retries, and stops an active visit on acc
       await expect(noLockPiece).toBeVisible();
       await expect.poll(async () => (await queuedEvents(noLockPage, userId)).length).toBe(0);
       expect(query(`select count(*) from public.practice_sessions where student_id='${userId}'`))
-        .toBe("14");
+        .toBe("15");
       await noLockPiece.click();
       await expect(noLockPage.locator("#practice-timer-value")).not.toHaveText("0:00");
       await noLockPage.getByRole("button", { name: "Back home" }).click();
       await expect.poll(() => query(`select count(*) from public.practice_sessions
-        where student_id='${userId}'`)).toBe("15");
+        where student_id='${userId}'`)).toBe("16");
       await noLockPage.close();
       await survivor.close();
 
