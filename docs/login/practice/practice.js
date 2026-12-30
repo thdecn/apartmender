@@ -7,7 +7,7 @@ import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages
 import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=2&recovery=1";
 import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1&focus=1&coordination=2";
 import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js?coordination=1";
-import { createSessionRecorder, scopedPartition, PAUSE_LIMIT_MS } from "./session-recorder.js?coordination=1&passages=1&visits=1&recovery=1";
+import { createSessionRecorder, scopedPartition, pauseRemaining } from "./session-recorder.js?coordination=1&passages=1&visits=1&recovery=1";
 import { createUploadStatus } from "./upload-status.js";
 import { createSessionOwnership } from "./session-ownership.js";
 import { createPracticeStart, practiceAccessLost, readUntilCancelled, stillAssigned } from "./practice-start.js?passages=1&coordination=1";
@@ -84,7 +84,7 @@ async function initialize() {
     if (event.persisted && restoreHome) {
       if (!hasVolatileWork()) return window.location.reload();
       blockPracticeAccess();
-      leaveOrWarn(location.href);
+      void Promise.resolve(finishActiveVisit()).finally(() => leaveOrWarn(location.href));
     } else pageDeparted = false;
   });
   if (!notationPilot.student) {
@@ -101,6 +101,7 @@ async function initialize() {
     accessBlocked = true;
     // A failed timing write must never keep the score on screen.
     document.querySelector('#practice').hidden = true;
+    document.querySelector('#rotate-hint').hidden = true;
     clearStudentView();
     document.querySelector('#home').hidden = false;
     // Keep recovery guidance visible outside the hidden assignment list.
@@ -439,7 +440,7 @@ async function initialize() {
     }
   }
   practiceHost = mountPractice({ pieces: initialPieces, presentation: fingeringCard, lifecycle: {
-    pauseLimitMs: PAUSE_LIMIT_MS,
+    pauseRemaining,
     onHome: refreshHome,
     timeNotice: () => uploadMessage.textContent,
     loadingNotice: () => hasVolatileWork() ? 'Unsaved practice. Keep this tab open.' : uploadMessage.textContent,
@@ -541,19 +542,21 @@ async function initialize() {
     canContinue: () => !accessBlocked && !leaving && !pageDeparted,
     cancel: () => { closeVisit(); return recorder.cancelOpen(); },
     pause: (elapsedMs, checkpoint) => recorder.pause(elapsedMs, checkpoint),
-    resume: async () => {
-      const resumed = await recorder.resume();
+    resume: async resumedAt => {
+      const resumed = await recorder.resume(resumedAt);
       if (!resumed) closeVisit();
       return resumed;
     },
-    finish: async (elapsedMs, policy) => {
+    finish: async (elapsedMs, {endedAt, allowRetry = false}) => {
+      // The separate coordination sheet always closes before calling finish.
+      const policy = {endedAt, closedSheet: !allowRetry};
       try {
         await recorder.finish(elapsedMs, policy);
       } catch (error) {
         // Access may have changed during an ordinary, retryable write.
-        if (!accessBlocked && !policy?.closedSheet) throw error;
+        if (!accessBlocked && allowRetry) throw error;
         closeVisit();
-        if (policy?.closedSheet) throw error;
+        if (!allowRetry) throw error;
         return recorder.finish(elapsedMs, {...policy, closedSheet:true});
       }
       closeVisit();

@@ -1305,17 +1305,38 @@ async function expectRecoveredVisit() {
   expect(uploads[0]).toMatchObject({durationSeconds:2,clientEndedAt:'2026-03-01T23:59:59.500Z'});
 }
 
+async function interruptResume(page, mode) {
+  await page.evaluate(mode=>{
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function(partition,...args) {
+      if (this.name==='students' && Object.values(partition.open).some(marker=>marker.pausedAt===null)) {
+        IDBObjectStore.prototype.put = put;
+        if (mode==='fail') throw new Error('injected resume failure');
+        const transaction = this.transaction;
+        const complete = transaction.oncomplete;
+        transaction.oncomplete = ()=>{ window.acknowledgeResume = complete; };
+      }
+      return put.call(this,partition,...args);
+    };
+  },mode);
+}
+
 test('lifecycle: a short pause crossing midnight keeps one event and excludes hidden time',async({page})=>{
   await timedVisit(page);
   await visibility(page,'hidden');
   await expect(page.locator('#practice')).toHaveJSProperty('inert',true);
   await page.clock.fastForward(dayMs-1);
+  // Hold the resume acknowledgement across the deadline.
+  await interruptResume(page,'delay');
   await visibility(page,'visible');
+  await expect.poll(()=>page.evaluate(()=>Boolean(window.acknowledgeResume))).toBe(true);
+  await page.clock.fastForward(2);
+  await page.evaluate(()=>window.acknowledgeResume());
   await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
   await page.clock.fastForward(1800);
   await page.locator('#home-btn').click();
   await expect.poll(()=>uploads.length).toBe(1);
-  expect(uploads[0]).toMatchObject({durationSeconds:4,clientEndedAt:'2026-03-03T00:00:01.299Z'});
+  expect(uploads[0]).toMatchObject({durationSeconds:4,clientEndedAt:'2026-03-03T00:00:01.301Z'});
 });
 
 test('lifecycle: continuous pause expires in portrait at exactly 24 hours, without a resume',async({page})=>{
@@ -1409,4 +1430,43 @@ test('lifecycle: a failed checkpoint retries the same instant and persistent fai
   expect(uploads).toEqual([]);
   await abruptReload(page);
   await expectRecoveredVisit();
+});
+
+test('lifecycle: a transient resume failure keeps the same visit',async({page})=>{
+  await timedVisit(page);
+  await visibility(page,'hidden');
+  await page.clock.fastForward(10000);
+  await interruptResume(page,'fail');
+  await visibility(page,'visible');
+  await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
+  await page.clock.fastForward(2000);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.length).toBe(1);
+  expect(uploads[0]).toMatchObject({durationSeconds:4,clientEndedAt:'2026-03-02T00:00:11.500Z'});
+});
+
+test('lifecycle: portrait history restore leaves unsaved work guidance accessible',async({page})=>{
+  await useMemoryTiming(page);
+  slots = [redSlot(),null,null];
+  holdUploads = true;
+  await page.clock.install();
+  await page.reload();
+  const open = async()=>{
+    await redExerciseButton(page).click();
+    await expect(page.locator('#practice')).toBeVisible();
+    await page.clock.fastForward(5000);
+  };
+  await open();
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.length).toBeGreaterThan(0);
+  await open();
+  await page.setViewportSize({width:640,height:960});
+  await expect(page.locator('#rotate-hint')).toBeVisible();
+  await page.evaluate(()=>{
+    for (const type of ['pagehide','pageshow']) {
+      window.dispatchEvent(new PageTransitionEvent(type,{persisted:true}));
+    }
+  });
+  await expect(page.locator('#rotate-hint')).toBeHidden();
+  await page.getByRole('link',{name:'Discard unsaved progress and continue'}).click({trial:true});
 });
