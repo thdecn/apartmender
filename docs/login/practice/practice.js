@@ -344,7 +344,7 @@ async function initialize() {
         if (!(error instanceof MarkerLocksUnavailable)) throw error;
         // Only queued events are safe to upload without a marker snapshot.
         markerAccessLost = true;
-        void entry.sync();
+        entry.syncInBackground();
       }
       if (accessBlocked || leaving) return;
     }

@@ -98,6 +98,10 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
     return syncing;
   }
 
+  function syncInBackground() {
+    void sync().catch(() => onStatus("retry"));
+  }
+
   async function recoverPeer(id) {
     try {
       const queued = await journal.change(partitionKey, partition => recoverAbandoned(partition, new Set([id])));
@@ -147,7 +151,7 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
         if (!syncWhenAnotherTabActive) return;
       }
       // Home needs the local checkpoint. Weekly Summary also waits for ingestion.
-      if (backgroundSync) void sync().catch(() => onStatus("retry"));
+      if (backgroundSync) syncInBackground();
       else await sync();
     },
     async open({ assignmentId, instructionId, pieceVersion, credentialGeneration }, authorizeEvent) {
@@ -172,7 +176,7 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
         });
         activeId = id;
         releaseActive = release;
-        if (recovered) void sync().catch(() => onStatus("retry"));
+        if (recovered) syncInBackground();
         return true;
       } catch (error) {
         await release();
@@ -206,7 +210,7 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
       });
       if (!resumed) {
         await releaseVisit();
-        void sync().catch(() => onStatus("retry"));
+        syncInBackground();
       }
       return resumed;
     },
@@ -232,7 +236,7 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
         await commit();
         await releaseVisit();
       }
-      void sync().catch(() => onStatus("retry"));
+      syncInBackground();
     },
     async cancelOpen() {
       if (!activeId) return;
@@ -241,6 +245,7 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
       finally { await releaseVisit(); }
     },
     sync,
+    syncInBackground,
     async clear(through) {
       if (through === undefined) {
         try { await journal.remove(partitionKey); }
