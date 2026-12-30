@@ -26,8 +26,16 @@ function delayedResponse(page) {
   return {held, release};
 }
 
+async function holdRequest(page,endpoint) {
+  const {held,release} = delayedResponse(page);
+  await page.route(endpoint,async route=>{ await held; await route.fallback(); });
+  return release;
+}
+
+const visitsByLogin = new WeakMap();
 async function openStudent(page) {
-  let visit;
+  // The fixture models one login per browser context.
+  const login = page.context();
   await page.route(/https:\/\/fonts\./, route => route.abort());
   await page.route('**/login/supabase.js?*', route => route.fulfill({contentType:'text/javascript',body:`
     import {createBrowserData} from '/login/browser-data.js?auth=operator-onboarding-v1&passages=1';
@@ -60,14 +68,16 @@ async function openStudent(page) {
     if (name==='student_open_fingering_visit_v1') {
       const slot = slots.find(s => s?.instructionId === args.requested_instruction_id);
       if (!slot) return route.fulfill({status:403,json:{code:'42501'}});
-      visit = {...slot,editionId:args.requested_edition_id,visitToken:crypto.randomUUID()};
+      const visit = {...slot,editionId:args.requested_edition_id,visitToken:crypto.randomUUID()};
+      visitsByLogin.set(login, visit);
       return route.fulfill({json:{contractVersion:1,outcome:'opened',...visit,credentialGeneration:1}});
     }
     if (name==='student_close_fingering_visit_v1') {
-      if (visit?.visitToken === args.visit_token) visit = null;
+      if (visitsByLogin.get(login)?.visitToken === args.visit_token) visitsByLogin.delete(login);
       return route.fulfill({json:{contractVersion:1,outcome:'closed'}});
     }
     if (name==='student_fingering_visit_card_v1') {
+      const visit = visitsByLogin.get(login);
       if (!visit || visit.visitToken !== args.visit_token) return route.fulfill({status:403,json:{code:'42501'}});
       return route.fulfill({json:{contractVersion:1,studentId:student,studentName:'Student',
         assignmentId,slug:visit.slug,editionId:visit.editionId,outcome:'fingerings',
@@ -154,6 +164,33 @@ test('pickup bar 0 opens as one written bar and stale slot selection never opens
   await scoreThree(page); await expect(page.locator('#home')).toBeVisible();
 });
 
+for (const legacy of [false,true]) test('lifecycle: portrait image recovery, legacy='+legacy,async({page})=>{
+  const piece = 'chopin-op28-no4-prelude';
+  if (legacy) {
+    await page.route('**/rpc/student_practice_slots_v1',route=>route.fulfill({status:404,json:{code:'PGRST202'}}));
+    await page.route('**/rpc/student_active_assignments_v1',route=>route.fulfill({json:{
+      contractVersion:1,outcome:'assignments',assignments:[{assignmentId,slug:piece,position:1}]
+    }}));
+  } else slots[0] = {...makeSlot(4,'together',0,0),slug:piece};
+  await page.reload();
+  const slot = page.locator('[data-practice-piece]').first();
+  await page.route('**/cards/chopin-op28-no4-prelude/*.png',route=>route.abort(),{times:1});
+  await slot.click();
+  await expect(page.locator('#card-image')).toHaveAttribute('alt',/Card unavailable/);
+  await expect(page.locator('#good-btn')).toBeDisabled();
+  await page.setViewportSize({width:640,height:960});
+  const hint = page.locator('#rotate-hint');
+  await expect(hint.getByText(/Return Home and reopen/)).toBeVisible();
+  await hint.getByRole('button',{name:'Home'}).click();
+  await expect(slot).toBeVisible();
+  await page.setViewportSize({width:1024,height:768});
+  await slot.click();
+  await expect(page.locator('#good-btn')).toBeEnabled();
+  await page.setViewportSize({width:640,height:960});
+  await expect(hint).toBeVisible();
+  await expect(hint.getByText(/Return Home and reopen/)).toBeHidden();
+});
+
 test('removal between the plan read and visit open refreshes Home and leaves no timing marker',async({page})=>{
   await page.route('**/rpc/student_open_fingering_visit_v1', route => {
     slots.fill(null);
@@ -215,14 +252,69 @@ test('a cached pre-visit host can display an assigned card with its active-assig
   expect(displayed).toBe(true);
 });
 
-test('a failed private card cannot be scored until its reload displays the music',async({page})=>{
+for (const discard of [false,true]) test('lifecycle: unsaved fingering recovery, discard='+discard,async({page})=>{
+  const attempts = [];
+  const opened = page.waitForResponse('**/rpc/student_open_fingering_visit_v1');
+  await page.route('**/rpc/student_save_fingering_visit_note_v1',async route=>{
+    const args = route.request().postDataJSON();
+    attempts.push(args);
+    if (attempts.length < 3) return route.abort();
+    const {editionId} = await (await opened).json();
+    await route.fulfill({json:{contractVersion:1,outcome:'saved',studentId:student,studentName:'Student',
+      assignmentId,slug,editionId,snapshotRevision:'1',requestId:args.request_id,
+      acknowledgement:{revision:'1',savedAt:new Date().toISOString()},
+      current:{noteId:args.requested_note_id,measureId:'m000004',revision:'1',...args.operation}}});
+  });
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await measure(page,4);
+  await page.locator('.score-viewport [data-note-id^="m000004-"]').first().click();
+  await page.getByRole('button',{name:'3',exact:true}).click();
+  await expect(page.locator('.fingering-status')).toContainText('unsaved');
+  await page.setViewportSize({width:640,height:960});
+  const hint = page.locator('#rotate-hint');
+  await expect(hint.getByText('Reload fingerings')).toBeHidden();
+  await hint.getByRole('button',{name:'Retry unsaved fingerings'}).click();
+  await expect.poll(()=>attempts.length).toBe(2);
+  expect(attempts[1]).toEqual(attempts[0]);
+  await expect(hint).toContainText('Fingering unsaved');
+  await expect(page.locator('#practice')).toHaveJSProperty('inert',true);
+  await page.setViewportSize({width:1024,height:768});
+  await expect(page.getByRole('button',{name:'Retry fingering',exact:true})).toBeVisible();
+  if (discard) {
+    const reload = page.getByRole('button',{name:'Reload fingerings'});
+    page.once('dialog',dialog=>dialog.dismiss());
+    await reload.click();
+    await expect(page.locator('.fingering-status')).toContainText('unsaved');
+    page.once('dialog',dialog=>dialog.accept());
+    const refreshed = page.waitForResponse('**/rpc/student_fingering_visit_card_v1');
+    await reload.click();
+    await refreshed;
+    await measure(page,4);
+    expect(attempts).toHaveLength(2);
+    return;
+  }
+  await page.setViewportSize({width:640,height:960});
+  await hint.getByRole('button',{name:'Retry unsaved fingerings'}).click();
+  await expect(hint).toContainText('Fingerings saved');
+  expect(attempts[2]).toEqual(attempts[0]);
+  await expect(hint.getByText('Reload fingerings')).toBeVisible();
+});
+
+test('lifecycle: a failed private card cannot be scored until its reload displays the music',async({page})=>{
   const endpoint = '**/rpc/student_fingering_visit_card_v1';
   await page.route(endpoint, route => route.abort());
   await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
   await expect(page.locator('.fingering-status')).toContainText('unavailable');
   for (const id of ['good-btn','mistake-btn','advance-btn']) await expect(page.locator('#'+id)).toBeDisabled();
+  await page.setViewportSize({width:640,height:960});
+  const hint = page.locator('#rotate-hint');
+  await expect(hint).toContainText('Latest fingerings unavailable');
   await page.unroute(endpoint);
-  await page.getByRole('button',{name:'Reload fingerings'}).click();
+  await hint.getByRole('button',{name:'Reload fingerings'}).click();
+  await expect(hint).toContainText('Fingerings saved');
+  await expect(page.locator('#practice')).toHaveJSProperty('inert',true);
+  await page.setViewportSize({width:1024,height:768});
+  await expect(hint).toBeHidden();
   await measure(page,4);
   await expect(page.locator('#good-btn')).toBeEnabled();
 });
@@ -363,6 +455,32 @@ function redSlot() {
   red.assignmentId = red.instructionId;
   return red;
 }
+
+test('lifecycle: Home before an overdue intermediate countdown uses the tap time',async({page})=>{
+  slots = [redSlot(),null,null];
+  await page.clock.install({time:new Date('2026-03-01T23:57:00Z')});
+  await page.reload();
+  await expect(redExerciseButton(page)).toBeVisible();
+  await page.clock.pauseAt(new Date('2026-03-01T23:57:59.500Z'));
+  // Queue Home ahead of the first countdown callback, then delay both.
+  await page.evaluate(()=>{ setTimeout(()=>document.querySelector('#home-btn').click(),500); });
+  await startTimedRed(page,121000);
+  await expectRecoveredVisit(120,'2026-03-02T00:00:00.500Z');
+});
+
+for (const hidden of [false,true]) test('lifecycle: delayed final countdown retains its pre-midnight end, hidden='+hidden,async({page})=>{
+  slots = [redSlot(),null,null];
+  await page.clock.install({time:new Date('2026-03-01T23:53:00Z')});
+  await page.reload();
+  await expect(redExerciseButton(page)).toBeVisible();
+  await page.clock.pauseAt(new Date('2026-03-01T23:53:59.500Z'));
+  await startTimedRed(page,120000);
+  await page.clock.fastForward(120000);
+  if (hidden) await page.evaluate(()=>Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'}));
+  await page.clock.fastForward(121000);
+  await expect(page.locator('#home')).toBeVisible();
+  await expectRecoveredVisit(360);
+});
 
 test('red slot runs three timed cards in order and uploads one scoped visit', async ({page}) => {
   const red = redSlot();
@@ -633,6 +751,26 @@ test('older practice HTML keeps existing slots without coordination controls', a
   await page.reload();
   await expect(page.locator('[data-practice-piece]')).toHaveCount(2);
   await expect(page.getByRole('button',{name:/Slot 1 .*Left hand/})).toBeVisible();
+});
+
+test('lifecycle: a delayed Ready response keeps the score hidden in portrait',async({page})=>{
+  const {open,sheet} = await assignCoordination(page,false);
+  await open();
+  const endpoint = '**/rpc/student_practice_generation_v1';
+  const release = await holdRequest(page,endpoint);
+  const started = page.waitForRequest(endpoint);
+  await sheet.getByText('Ready',{exact:true}).click();
+  await started;
+  await page.setViewportSize({width:640,height:960});
+  await expect(sheet).toContainText('Rotate to landscape');
+  release();
+  await expect(sheet.getByText('Resume',{exact:true})).toBeVisible();
+  await expect(sheet.getByText('Resume',{exact:true})).toBeDisabled();
+  await expect(sheet.locator('img')).toBeHidden();
+  await expect(sheet.getByText('Home',{exact:true})).toBeEnabled();
+  await page.setViewportSize({width:1024,height:768});
+  await expect(sheet.locator('img')).toBeVisible();
+  await expect(sheet.getByText('Resume',{exact:true})).toBeEnabled();
 });
 
 test('portrait Resume cannot reset the coordination session cutoff', async ({page}) => {
@@ -932,17 +1070,26 @@ async function cancelDeparture(page,selector) {
   await expect(page).toHaveURL(site.origin+'/login/practice/');
 }
 
-test('coordination retains an unsent rating when Weekly Summary navigation is cancelled', async ({page}) => {
-  const {open,sheet} = await assignCoordination(page,false);
-  await startSeededGroup(open,sheet);
+async function leaveWithUnsentRating(page,sheet) {
   await fillAttemptStorage(page);
   await page.route('**/rpc/apply_orange_progress_v1',route => route.abort(),{times:1});
   await sheet.getByText('Correct',{exact:true}).click();
   await expect(sheet).toContainText('Save unconfirmed');
   await sheet.getByText('Home',{exact:true}).click();
-  await cancelDeparture(page,'#weekly-summary-link');
+}
+
+async function replayRating(open,sheet) {
   await open();
-  await sheet.getByText('Ready',{exact:true}).click(); await expect(sheet).toContainText('3/5 correct');
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('3/5 correct');
+}
+
+test('coordination retains an unsent rating when Weekly Summary navigation is cancelled', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page,false);
+  await startSeededGroup(open,sheet);
+  await leaveWithUnsentRating(page,sheet);
+  await cancelDeparture(page,'#weekly-summary-link');
+  await replayRating(open,sheet);
 });
 
 for (const expired of [false,true]) test('coordination protects pending timing on Home with expired='+expired, async ({page}) => {
@@ -1190,6 +1337,8 @@ test('coordination shows the uncounted rating even when the score fails to load'
   await open();
   await expect(sheet).toContainText('Score unavailable');
   await expect(sheet).toContainText('Not counted: correct');
+  await page.setViewportSize({width:640,height:960});
+  await expect.poll(()=>page.evaluate(()=>matchMedia('(orientation: portrait)').matches)).toBe(true);
   await sheet.getByText('Dismiss notice').click();
   await expect(sheet).toContainText('Score unavailable');
   await expect(sheet).not.toContainText('Not counted');
@@ -1510,4 +1659,1219 @@ test('New Material explicit finish after a pause uses the end date without count
   expect(uploads[0].clientEndedAt).toMatch(/^2026-12-21/);
   await open();
   await expect(root.getByRole('button',{name:/Bars 46/})).toContainText('Day 1 of 9 · 1 of 3');
+});
+
+const dayMs = 24 * 60 * 60 * 1000;
+
+async function timedVisit(page) {
+  await page.clock.install({time:new Date('2026-03-01T23:59:00Z')});
+  await page.reload();
+  const first = page.getByRole('button',{name:/Slot 1 .*Left hand/});
+  await expect(first).toBeVisible();
+  await page.clock.pauseAt(new Date('2026-03-01T23:59:57Z'));
+  await first.click();
+  await measure(page,4);
+  await page.clock.fastForward(2500);
+}
+
+async function visibility(page, value) {
+  await page.evaluate(state => {
+    Object.defineProperty(document,'visibilityState',{configurable:true,value:state});
+    document.dispatchEvent(new Event('visibilitychange'));
+  },value);
+}
+
+async function abruptReload(page) {
+  // Simulate process loss without any final lifecycle callbacks.
+  await page.evaluate(()=>{
+    for (const type of ['pagehide','visibilitychange']) {
+      window.addEventListener(type,event=>event.stopImmediatePropagation(),true);
+    }
+  });
+  await page.reload();
+  await expect(page.getByRole('button',{name:/Slot 1 .*Left hand/})).toBeVisible();
+}
+
+async function expectRecoveredVisit(durationSeconds = 2, clientEndedAt = '2026-03-01T23:59:59.500Z') {
+  await expect.poll(()=>uploads.length).toBe(1);
+  expect(uploads[0]).toMatchObject({durationSeconds,clientEndedAt});
+}
+
+function installJournalFault({write,fault,failures=0}) {
+  window.failures = failures;
+  const put = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = function(partition,...args) {
+    if (this.name!=='students') return put.call(this,partition,...args);
+    if (fault==='abort') return this.transaction.abort();
+    if (window.failures>0) {
+      window.failures--;
+      throw new Error('injected storage error');
+    }
+    const matches = !write || Object.values(partition.open).some(marker=>
+      write===(marker.pausedAt===null?'unpaused':'pause'));
+    if (fault && matches) {
+      IDBObjectStore.prototype.put = put;
+      if (fault==='fail') throw new Error('injected resume failure');
+      const transaction = this.transaction;
+      const event = fault==='hold-abort'?'onabort':'oncomplete';
+      const acknowledge = transaction[event];
+      transaction[event] = ()=>{ window.acknowledgeWrite = acknowledge; };
+      if (event==='onabort') return transaction.abort();
+    }
+    return put.call(this,partition,...args);
+  };
+}
+
+async function injectJournalFault(page, options) {
+  if (options.fault && !['delay','fail','hold-abort'].includes(options.fault)) throw new Error('Unknown journal fault: '+options.fault);
+  await page.evaluate(installJournalFault,options);
+}
+
+const waitForHeldWrite = page => expect.poll(()=>page.evaluate(()=>Boolean(window.acknowledgeWrite))).toBe(true);
+const acknowledgeWrite = page => page.evaluate(()=>window.acknowledgeWrite());
+
+async function releaseDelayedWrite(page, delayMs) {
+  await waitForHeldWrite(page);
+  await page.clock.fastForward(delayMs);
+  await acknowledgeWrite(page);
+}
+
+test('lifecycle: a short pause crossing midnight keeps one event and excludes hidden time',async({page})=>{
+  await timedVisit(page);
+  await visibility(page,'hidden');
+  await expect(page.locator('#practice')).toHaveJSProperty('inert',true);
+  await page.clock.fastForward(dayMs-1);
+  // Hold the resume acknowledgement across the deadline.
+  await injectJournalFault(page,{write:'unpaused',fault:'delay'});
+  await visibility(page,'visible');
+  await releaseDelayedWrite(page,2);
+  await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
+  await page.clock.fastForward(1800);
+  await page.locator('#home-btn').click();
+  await expectRecoveredVisit(4,'2026-03-03T00:00:01.301Z');
+});
+
+test('lifecycle: explicit portrait Home after midnight uses the tap time with frozen duration',async({page})=>{
+  await timedVisit(page);
+  await page.setViewportSize({width:640,height:960});
+  const home = page.locator('#rotate-hint').getByRole('button',{name:'Home'});
+  await expect(home).toBeVisible();
+  await page.clock.fastForward(60000);
+  await home.click();
+  await expectRecoveredVisit(2,'2026-03-02T00:00:59.500Z');
+});
+
+test('lifecycle: resumed final rating cannot expire from its previous pause',async({page})=>{
+  const sheet = await timedCoordination(page);
+  await page.clock.fastForward(117500);
+  await expect(sheet).toContainText('Final rating');
+  await page.setViewportSize({width:640,height:960});
+  await expect(sheet).toContainText('Rotate to landscape');
+  await page.clock.fastForward(dayMs-1000);
+  await page.setViewportSize({width:1024,height:768});
+  await sheet.getByText('Resume',{exact:true}).click();
+  await expect(sheet).toContainText('Final rating');
+  await page.clock.fastForward(2000);
+  const end = await page.evaluate(()=>new Date().toISOString());
+  await sheet.getByText('Home',{exact:true}).click();
+  await expectRecoveredVisit(120,end);
+});
+
+test('lifecycle: explicit Coordination Home ends a short pause at the tap',async({page})=>{
+  const sheet = await timedCoordination(page);
+  await sheet.getByText('Pause',{exact:true}).click();
+  await page.clock.fastForward(60000);
+  const end = await page.evaluate(()=>new Date().toISOString());
+  await sheet.getByText('Home',{exact:true}).click();
+  await expectRecoveredVisit(2,end);
+});
+
+test('lifecycle: continuous pause expires in portrait at exactly 24 hours, without a resume',async({page})=>{
+  await timedVisit(page);
+  await visibility(page,'hidden');
+  await page.clock.fastForward(1000);
+  await page.setViewportSize({width:640,height:960});
+  await visibility(page,'visible');
+  await expect(page.locator('#rotate-hint')).toBeVisible();
+  await expect(page.locator('#practice')).toHaveJSProperty('inert',true);
+  await page.clock.fastForward(dayMs-1001);
+  await expect(page.locator('#home')).toBeHidden();
+  await page.clock.fastForward(1);
+  await expect(page.locator('#home')).toBeVisible();
+  await expect(page.locator('#rotate-hint')).toBeHidden();
+  await expectRecoveredVisit();
+});
+
+test('lifecycle: the first callback after more than a day hidden expires the visit',async({page})=>{
+  await timedVisit(page);
+  await visibility(page,'hidden');
+  await page.clock.setSystemTime(new Date('2026-03-03T00:01:00Z'));
+  await visibility(page,'visible');
+  await expect(page.locator('#home')).toBeVisible();
+  await expectRecoveredVisit();
+});
+
+test('lifecycle: crash before the first pause discards an empty checkpoint and starts fresh',async({page})=>{
+  await timedVisit(page);
+  await abruptReload(page);
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await measure(page,4);
+  await expect(page.locator('#practice-timer-value')).toHaveText('0:00');
+  await page.clock.fastForward(3800);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.length).toBe(1);
+  expect(uploads[0]).toMatchObject({durationSeconds:3,clientStartedAt:'2026-03-01T23:59:59.500Z'});
+});
+
+test('lifecycle: abrupt reload loses visible time since the last durable checkpoint',async({page})=>{
+  await timedVisit(page);
+  await page.setViewportSize({width:640,height:960});
+  await expect(page.locator('#rotate-hint')).toBeVisible();
+  await page.setViewportSize({width:1024,height:768});
+  await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
+  await page.clock.fastForward(90000);
+  await abruptReload(page);
+  await expectRecoveredVisit();
+});
+
+test('lifecycle: reload releases Home and timing ownership before the recovered upload completes',async({page})=>{
+  await timedVisit(page);
+  await visibility(page,'hidden');
+  await visibility(page,'visible');
+  await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
+  const endpoint = '**/rpc/student_ingest_practice_session_v2';
+  const release = await holdRequest(page,endpoint);
+  const request = page.waitForRequest(endpoint);
+  await abruptReload(page);
+  expect((await request).postDataJSON().payload.durationSeconds).toBe(2);
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await measure(page,4);
+  release();
+  await expectRecoveredVisit();
+});
+
+test('lifecycle: portrait Home explains an aborted recovery write',async({page})=>{
+  await page.setViewportSize({width:640,height:960});
+  await page.addInitScript(installJournalFault,{fault:'abort'});
+  await page.reload();
+  await expect(page.getByText('Practice storage is unavailable. Reload to retry recovery.')).toBeVisible();
+});
+
+for (const exit of ['retry','hidden','portrait']) test('lifecycle: ordinary Home preserves a frozen end and duration through '+exit,async({page})=>{
+  await timedVisit(page);
+  await injectJournalFault(page,{failures:1});
+  await page.locator('#home-btn').click();
+  const retry = page.getByRole('button',{name:'Retry saving'});
+  await expect(retry).toBeVisible();
+  await page.clock.fastForward(90000);
+  if (exit==='retry') await retry.click();
+  else if (exit==='hidden') await visibility(page,'hidden');
+  else await page.setViewportSize({width:640,height:960});
+  await expect(page.locator('#home')).toBeVisible();
+  await expectRecoveredVisit();
+});
+
+test('lifecycle: a failed checkpoint retries the same instant and persistent failure releases the sheet',async({page})=>{
+  await timedVisit(page);
+  await injectJournalFault(page,{failures:1});
+  await visibility(page,'hidden');
+  await expect(page.locator('#practice')).toHaveJSProperty('inert',true);
+
+  await visibility(page,'visible');
+  await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
+  await page.clock.fastForward(8000);
+  await page.evaluate(()=>{window.failures=4;});
+  await page.setViewportSize({width:640,height:960});
+  await expect(page.locator('#home')).toBeVisible();
+  await expect(page.getByText(/Reopen Practice to recover the last checkpoint/)).toBeVisible();
+  expect(uploads).toEqual([]);
+  await abruptReload(page);
+  await expectRecoveredVisit();
+});
+
+test('lifecycle: a transient resume failure keeps the same visit',async({page})=>{
+  await timedVisit(page);
+  await visibility(page,'hidden');
+  await page.clock.fastForward(10000);
+  await injectJournalFault(page,{write:'unpaused',fault:'fail'});
+  await visibility(page,'visible');
+  await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
+  await page.clock.fastForward(2000);
+  await page.locator('#home-btn').click();
+  await expectRecoveredVisit(4,'2026-03-02T00:00:11.500Z');
+});
+
+async function restoreFromHistory(page) {
+  await page.evaluate(()=>{
+    for (const type of ['pagehide','pageshow']) {
+      window.dispatchEvent(new PageTransitionEvent(type,{persisted:true}));
+    }
+  });
+}
+
+async function pauseMemoryVisitInPortrait(page,backlog=false) {
+  await useMemoryTiming(page);
+  slots = [redSlot(),null,null];
+  holdUploads = true;
+  await page.clock.install();
+  await page.reload();
+  const open = () => startTimedRed(page,5000);
+  if (backlog) {
+    await open();
+    await page.locator('#home-btn').click();
+    await expect.poll(()=>uploads.length).toBeGreaterThan(0);
+  }
+  await open();
+  await page.setViewportSize({width:640,height:960});
+  await expect(page.locator('#rotate-hint')).toBeVisible();
+}
+
+async function restoreUnsavedVisit(page) {
+  await restoreFromHistory(page);
+  await expect(page.locator('#rotate-hint')).toBeHidden();
+  await expect(redExerciseButton(page)).toBeVisible();
+  await expect(page.locator('#sync-status')).toContainText('unsaved');
+}
+
+test('lifecycle: restored upload retry disappears on access loss',async({page})=>{
+  await pauseMemoryVisitInPortrait(page);
+  await restoreUnsavedVisit(page);
+  await expect(page.locator('#retry-sync')).toBeVisible();
+  await peerDenial(page,'disabled');
+  await expect(redExerciseButton(page)).toBeHidden();
+  await expect(page.locator('#retry-sync')).toBeHidden();
+});
+
+async function retryRestoredUploads(page,expectedCount) {
+  holdUploads = false;
+  await page.locator('#retry-sync').click();
+  await expect(page.locator('#sync-status')).not.toContainText('unsaved');
+  await expect(page.locator('#weekly-summary-link')).toBeVisible();
+  expect(new Set(uploads.map(event=>event.eventId)).size).toBe(expectedCount);
+}
+
+test('lifecycle: restored upload can retry when ingestion becomes ready',async({page})=>{
+  await pauseMemoryVisitInPortrait(page);
+  await page.route('**/rpc/student_ingest_practice_session_v2',route=>route.fulfill({
+    status:400,json:{code:'55000'}
+  }),{times:1});
+  await restoreUnsavedVisit(page);
+  await retryRestoredUploads(page,1);
+});
+
+for (const {name,backlog,reject} of [
+  {name:'single'}, {name:'backlog',backlog:true}, {name:'rejected',reject:'first'},
+  {name:'first rejected',backlog:true,reject:'first'}, {name:'last rejected',backlog:true,reject:'last'},
+]) test('lifecycle: portrait history restore keeps memory-only work, '+name,async({page})=>{
+  await pauseMemoryVisitInPortrait(page,backlog);
+  await restoreUnsavedVisit(page);
+  if (!backlog) {
+    await expect.poll(()=>uploads.length).toBe(1);
+    expect(uploads[0].durationSeconds).toBe(5);
+  }
+  if (reject) {
+    await page.route('**/rpc/student_ingest_practice_session_v2',route=>{
+      const {eventId} = route.request().postDataJSON().payload;
+      const rejected = reject==='first' ? eventId===uploads[0].eventId : eventId!==uploads[0].eventId;
+      return route.fulfill({json:{contractVersion:2,eventId,outcome:rejected?'instruction_not_found':'accepted'}});
+    });
+    await page.locator('#retry-sync').click();
+    await expect(redExerciseButton(page)).toBeVisible();
+    await expect(page.locator('#sync-status')).toContainText('was rejected');
+    await expect(page.getByText('Discard unsaved progress and continue')).toHaveCount(0);
+    return;
+  }
+  await retryRestoredUploads(page,backlog ? 2 : 1);
+});
+
+test('lifecycle: previous Student callback signatures support pause, resume and forced closure',async({page})=>{
+  // Recreate the pre-recovery entry contract with the previous module URL.
+  await page.route('**/practice-host.js?*recovery=1',route=>route.fulfill({
+    contentType:'text/javascript',body:`
+      import {mountPractice as mount} from './practice-host.js?passages=1&focus=1&coordination=2';
+      export function mountPractice({lifecycle, ...options}) {
+        const {open,canContinue,cancel,pause,resume,finish,onHome,onUnavailable} = lifecycle;
+        return mount({...options,lifecycle:{open,canContinue,cancel,pause,onHome,onUnavailable,
+          resume:()=>resume(),finish:(ms,policy)=>finish(ms,policy)}});
+      }`
+  }));
+  await timedVisit(page);
+  await injectJournalFault(page,{write:'pause',fault:'delay'});
+  await page.setViewportSize({width:640,height:960});
+  await expect(page.locator('#rotate-hint')).toBeVisible();
+  await page.clock.fastForward(dayMs-1);
+  await page.setViewportSize({width:1024,height:768});
+  await expect(page.locator('#rotate-hint')).toBeHidden();
+  await releaseDelayedWrite(page,2);
+  await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
+  await page.clock.fastForward(2000);
+  await visibility(page,'hidden');
+  await page.clock.setSystemTime(new Date('2026-03-04T00:01:00Z'));
+  await injectJournalFault(page,{failures:1});
+  await visibility(page,'visible');
+  await expect(page.locator('#home')).toBeVisible();
+  await expectRecoveredVisit(4,'2026-03-03T00:00:01.501Z');
+});
+
+async function timedCoordination(page) {
+  const {open,sheet} = await assignCoordination(page,false);
+  await expect(page.getByRole('button',{name:'Coordination & Continuity'})).toBeVisible();
+  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+60000)));
+  await startSeededGroup(open,sheet);
+  await page.clock.fastForward(2500);
+  return sheet;
+}
+
+async function finishResumedCoordination(page,sheet,delayMs) {
+  await sheet.getByText('Resume',{exact:true}).click();
+  if (delayMs) await releaseDelayedWrite(page,delayMs);
+  await expect(sheet.getByText('Pause',{exact:true})).toBeVisible();
+  await page.clock.fastForward(2000);
+  await sheet.getByText('Home',{exact:true}).click();
+  await expect.poll(()=>uploads.length).toBe(1);
+  expect(uploads[0].durationSeconds).toBe(4);
+}
+
+test('lifecycle: coordination retries a failed portrait checkpoint without ending the visit',async({page})=>{
+  const sheet = await timedCoordination(page);
+  await injectJournalFault(page,{failures:1});
+  await page.setViewportSize({width:640,height:960});
+  await expect(sheet).toContainText('Rotate to landscape');
+  await page.clock.fastForward(10000);
+  await page.setViewportSize({width:1024,height:768});
+  await expect(sheet).not.toContainText('Rotate to landscape');
+  await finishResumedCoordination(page,sheet);
+});
+
+for (const write of ['pause','unpaused']) test('lifecycle: coordination Resume just before cutoff survives delayed '+write,async({page})=>{
+  if (write==='pause') {
+    // The previous Student callback did not forward the Resume instant.
+    await page.route('**/coordination/visit.js?*recovery=1',route=>route.fulfill({
+      contentType:'text/javascript',body:`
+        import {coordinationVisit as visit} from './visit.js';
+        export function coordinationVisit(options) {
+          const {lifecycle} = options;
+          return visit({...options,lifecycle:{...lifecycle,resume:()=>lifecycle.resume()}});
+        }`
+    }));
+  }
+  const sheet = await timedCoordination(page);
+  await injectJournalFault(page,{write,fault:'delay'});
+  await sheet.getByText('Pause',{exact:true}).click();
+  await page.clock.fastForward(dayMs-1);
+  await finishResumedCoordination(page,sheet,200);
+});
+
+async function startRatingRecovery(page) {
+  const red = redSlot();
+  red.instructionId = makeSlot(4).instructionId;
+  slots[0] = red;
+  return startWithUnsentRating(page);
+}
+
+async function startWithUnsentRating(page) {
+  const {open,sheet} = await assignCoordination(page,false);
+  await startSeededGroup(open,sheet);
+  await leaveWithUnsentRating(page,sheet);
+  return {open,sheet};
+}
+
+async function startTimedRed(page,durationMs=2500) {
+  await redExerciseButton(page).click();
+  await expect(page.locator('#practice')).toBeVisible();
+  await page.clock.fastForward(durationMs);
+}
+
+test('lifecycle: Home drains a failed Coordination Resume before releasing the visit',async({page})=>{
+  const sheet = await timedCoordination(page);
+  await injectJournalFault(page,{write:'unpaused',fault:'hold-abort'});
+  await sheet.getByText('Pause',{exact:true}).click();
+  await page.clock.fastForward(dayMs-1);
+  await sheet.getByText('Resume',{exact:true}).click();
+  await waitForHeldWrite(page);
+  await sheet.getByText('Home',{exact:true}).click();
+  await page.clock.fastForward(200);
+  await expect(page.locator('#home')).toBeHidden();
+  await acknowledgeWrite(page);
+  await expect(page.locator('#home')).toBeVisible();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([2]);
+});
+
+test('lifecycle: history restore during a failed Home save releases the visit',async({page})=>{
+  await startRatingRecovery(page);
+  await startTimedRed(page);
+  await injectJournalFault(page,{fault:'hold-abort'});
+  await page.locator('#home-btn').click();
+  await waitForHeldWrite(page);
+  await restoreFromHistory(page);
+  await acknowledgeWrite(page);
+  await expect(redExerciseButton(page)).toBeVisible();
+  await expect.poll(()=>uploads.filter(event=>event.instructionId===slots[0].instructionId)
+    .map(event=>event.durationSeconds)).toEqual([2]);
+  await redExerciseButton(page).click();
+  await expect(page.locator('#practice')).toBeVisible();
+});
+
+for (const stage of ['visit','denial recheck']) test('lifecycle: portrait Home cancels a held '+stage,async({page})=>{
+  await startWithUnsentRating(page);
+  const {held,release} = delayedResponse(page);
+  const visit = '**/rpc/student_open_fingering_visit_v1';
+  const plan = '**/rpc/student_practice_slots_v1';
+  let waiting = false;
+  const stall = async route=>{
+    waiting = true;
+    await held;
+    await route.fallback();
+  };
+  await page.route(visit,async route=>{
+    if (stage==='visit') return stall(route);
+    await page.route(plan,stall,{times:1});
+    await route.fulfill({status:403,json:{code:'42501'}});
+  },{times:1});
+  const first = page.getByRole('button',{name:/Slot 1 .*Left hand/});
+  await first.click();
+  await expect.poll(()=>waiting).toBe(true);
+  await page.setViewportSize({width:640,height:960});
+  await restoreFromHistory(page);
+  await expect(first).toBeVisible();
+  await expect(page.locator('#weekly-summary-link')).toBeVisible();
+  await page.setViewportSize({width:1024,height:768});
+  const generation = page.waitForResponse('**/rpc/student_practice_generation_v1');
+  await first.click();
+  await generation;
+  release();
+  await measure(page,4);
+  await page.getByRole('button',{name:'Reload fingerings'}).click();
+  await measure(page,4);
+});
+
+test('lifecycle: portrait Home recovers while interrupted drill preparation is still pending',async({page})=>{
+  await startRatingRecovery(page);
+  const bounds = '**/display-bounds.json';
+  const release = await holdRequest(page,bounds);
+  const requested = page.waitForRequest(bounds);
+  await redExerciseButton(page).click();
+  await requested;
+  await page.setViewportSize({width:640,height:960});
+  await restoreFromHistory(page);
+  await expect(redExerciseButton(page)).toBeVisible();
+  await expect(page.locator('#weekly-summary-link')).toBeVisible();
+  release();
+});
+
+for (const duringOpen of [false,true]) test('lifecycle: history restore preserves an unsent rating, duringOpen='+duringOpen,async({page})=>{
+  const {open,sheet} = await startRatingRecovery(page);
+  if (duringOpen) await injectJournalFault(page,{write:'unpaused',fault:'delay'});
+  await redExerciseButton(page).click();
+  if (duringOpen) await waitForHeldWrite(page);
+  else await expect(page.locator('#practice')).toBeVisible();
+  const failedRead = page.waitForEvent('requestfailed',request=>request.url().endsWith('/student_practice_slots_v1'));
+  await page.route('**/rpc/student_practice_slots_v1',route=>route.abort(),{times:1});
+  await restoreFromHistory(page);
+  const retry = page.getByRole('button',{name:'Recheck assignments'});
+  await expect(retry).toBeVisible();
+  if (duringOpen) await acknowledgeWrite(page);
+  await failedRead;
+  await expect(page.locator('#practice')).toBeHidden();
+  await expect(redExerciseButton(page)).toBeHidden();
+  const assignment = slots[1];
+  slots[1] = null;
+  await retry.click();
+  await expect(redExerciseButton(page)).toBeVisible();
+  await expect(page.getByRole('button',{name:'Coordination & Continuity'})).toBeHidden();
+  slots[1] = assignment;
+  await retry.click();
+  await replayRating(open,sheet);
+  await sheet.getByText('Home',{exact:true}).click();
+  await expect(redExerciseButton(page)).toBeVisible();
+  await expect(page.locator('#weekly-summary-link')).toBeVisible();
+});
+
+test('lifecycle: a pending memory upload cannot reload a new session after rating replay',async({page})=>{
+  await useMemoryTiming(page);
+  const {open,sheet} = await startRatingRecovery(page);
+  const release = await holdRequest(page,'**/rpc/student_ingest_practice_session_v2');
+  await startTimedRed(page);
+  await restoreFromHistory(page);
+  await replayRating(open,sheet);
+  await sheet.getByText('Home',{exact:true}).click();
+  await redExerciseButton(page).click();
+  await expect(page.locator('#practice')).toBeVisible();
+  release();
+  await expect(page.locator('#sync-status')).not.toContainText('unsaved');
+  await page.clock.fastForward(2500);
+  await expect(page.locator('#practice')).toBeVisible();
+  await page.locator('#home-btn').click();
+  await expect(page.locator('#weekly-summary-link')).toBeVisible();
+  await expect(redExerciseButton(page)).toBeVisible();
+});
+
+for (const outcome of ['accepted','instruction_not_found']) test('lifecycle: durable retry does not block restored memory outcome '+outcome,async({page})=>{
+  holdUploads = true;
+  await timedVisit(page);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.length).toBeGreaterThan(0);
+  const durableId = uploads[0].eventId;
+  await useMemoryTiming(page);
+  await page.reload();
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await measure(page,4);
+  await page.clock.fastForward(2500);
+  await page.route('**/rpc/student_ingest_practice_session_v2',route=>{
+    const {eventId} = route.request().postDataJSON().payload;
+    if (eventId===durableId) return route.fulfill({status:400,json:{code:'55000'}});
+    return route.fulfill({json:{contractVersion:2,outcome,eventId}});
+  });
+  await restoreFromHistory(page);
+  await expect(page.getByRole('button',{name:/Slot 1 .*Left hand/})).toBeVisible();
+  await expect(page.getByText('Discard unsaved progress and continue')).toHaveCount(0);
+  await expect(page.locator('#weekly-summary-link')).toBeVisible();
+  if (outcome!=='accepted') await expect(page.locator('#sync-status')).toContainText('was rejected');
+});
+
+const foreground = page => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+const pausedTab = (page, paused) => expect(page.locator('#practice')).toHaveJSProperty('inert',paused);
+
+async function reloadClockPeer(other) {
+  await other.reload();
+  // Playwright replays the frozen wall clock on reload but restarts
+  // performance.now() without adjusting timeOrigin. Align the two realms.
+  await other.evaluate(()=>Object.defineProperty(performance,'timeOrigin',{
+    configurable:true,value:Date.now()-performance.now(),
+  }));
+}
+
+async function startPeer(other) {
+  await reloadClockPeer(other);
+  await other.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await measure(other,4);
+}
+
+async function practicePeer(page) {
+  const other = await page.context().newPage();
+  await openStudent(other);
+  return other;
+}
+
+async function delayedHandoff(page,other) {
+  await timedVisit(page);
+  await injectJournalFault(page,{write:'pause',fault:'delay'});
+  const opening = startPeer(other);
+  await waitForHeldWrite(page);
+  await pausedTab(page,true);
+  await expect(other.locator('#practice')).toBeHidden();
+  await releaseDelayedWrite(page,5000);
+  await opening;
+  await page.clock.fastForward(2500);
+  await foreground(page);
+  await pausedTab(other,true);
+  await pausedTab(page,false);
+}
+
+test('handoff: a running tab waits for the former checkpoint and returns both accumulated durations',async({page})=>{
+  const other = await practicePeer(page);
+  await delayedHandoff(page,other);
+  await page.clock.fastForward(2000);
+
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.length).toBe(1);
+  await foreground(other);
+  await pausedTab(other,false);
+  await other.clock.fastForward(1000);
+  await other.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([4,3]);
+  expect(uploads[0].eventId).not.toBe(uploads[1].eventId);
+});
+
+for (const offset of [-1,0,1]) test('handoff: ownership cutoff at 24h plus '+offset, async({page})=>{
+  const other = await practicePeer(page);
+  await timedVisit(page);
+  await startPeer(other);
+  await pausedTab(page,true);
+  await page.clock.fastForward(dayMs+offset);
+  await foreground(page);
+  if (offset<0) {
+    await pausedTab(page,false);
+    await pausedTab(other,true);
+    await page.clock.fastForward(1000);
+    await page.locator('#home-btn').click();
+    await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([3]);
+  } else {
+    await expect(page.locator('#practice')).toBeHidden();
+    await expectRecoveredVisit(2,'2026-03-01T23:59:59.500Z');
+  }
+});
+
+test('handoff: closing a running tab releases the clock without sweeping a paused visit',async({page})=>{
+  const other = await practicePeer(page);
+  await timedVisit(page);
+  await startPeer(other);
+  await pausedTab(page,true);
+  await other.close();
+  await foreground(page);
+  await pausedTab(page,false);
+  await page.clock.fastForward(1500);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.some(event=>event.durationSeconds===4)).toBe(true);
+});
+
+test('handoff: separate browser profiles retain independent overlapping events',async({page,browser})=>{
+  const other = await browser.newPage();
+  try {
+    await openStudent(other);
+    await timedVisit(page);
+    await timedVisit(other);
+    await pausedTab(page,false);
+    await page.locator('#home-btn').click();
+    await other.locator('#home-btn').click();
+    await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([2,2]);
+  } finally { await other.close(); }
+});
+
+test('handoff: Orange pauses for another visit and keeps its explicit Resume', async({page})=>{
+  const other = await practicePeer(page);
+  const sheet = await timedCoordination(page);
+  await startPeer(other);
+  const resume = sheet.getByText('Resume',{exact:true});
+  await expect(resume).toBeDisabled();
+  await page.clock.fastForward(4000);
+  await foreground(page);
+  await expect(resume).toBeEnabled();
+  await pausedTab(other,true);
+  await resume.click();
+  await expect(sheet.getByText('Pause',{exact:true})).toBeVisible();
+  await page.clock.fastForward(2000);
+  await sheet.getByText('Home',{exact:true}).click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([4]);
+});
+
+test('handoff: General Practice has its own timer and never takes the Student clock',async({page})=>{
+  await timedVisit(page);
+  const general = await page.context().newPage();
+  await general.route(/https:\/\/fonts\./,route=>route.abort());
+  await general.goto(site.origin+'/');
+  await general.getByRole('button',{name:'Czerny Op. 821, 2',exact:true}).click();
+  await foreground(general);
+  await page.clock.fastForward(3000);
+  await expect(general.locator('#practice-timer-value')).toHaveText('0:03');
+  await pausedTab(page,false);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([5]);
+});
+
+test('handoff: a waiting Home recovers only the departed tab’s checkpoint', async({page})=>{
+  await timedVisit(page);
+  await visibility(page,'hidden');
+  await pausedTab(page,true);
+  const survivor = await practicePeer(page);
+  await page.close();
+  await expectRecoveredVisit();
+  await startPeer(survivor);
+  await pausedTab(survivor,false);
+});
+
+test('handoff: an owner reload cannot discard a paused peer or keep counting', async({page})=>{
+  const other = await practicePeer(page);
+  await timedVisit(page);
+  await startPeer(other);
+  await pausedTab(page,true);
+  await page.clock.fastForward(2500);
+  await visibility(other,'hidden');
+  await pausedTab(other,true);
+  await abruptReload(other);
+  await expectRecoveredVisit(2,'2026-03-02T00:00:02.000Z');
+  await foreground(page);
+  await pausedTab(page,false);
+  await page.clock.fastForward(2000);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([2,4]);
+});
+
+test('handoff: fallback tabs with memory-only journals also transfer timing',async({page})=>{
+  const other = await practicePeer(page);
+  await useMemoryTiming(page);
+  await useMemoryTiming(other);
+  await timedVisit(page);
+  await startPeer(other);
+  await pausedTab(page,true);
+  await page.clock.fastForward(5000);
+  await foreground(page);
+  await pausedTab(other,true);
+  await pausedTab(page,false);
+  await page.clock.fastForward(2000);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([4]);
+});
+
+test('handoff: an invalidated personalized score explains how to return to editing',async({page})=>{
+  const other = await practicePeer(page);
+  await timedVisit(page);
+  await startPeer(other);
+  await pausedTab(page,true);
+  await foreground(page);
+  await pausedTab(page,false);
+  await page.getByText('Reload fingerings',{exact:true}).click();
+  await expect(page.locator('.fingering-status')).toContainText('Return Home and reopen');
+  await expect(page.locator('.fingering-card svg')).toHaveCount(0);
+});
+
+function blockStorageWrites(page) {
+  return page.addInitScript(()=>{ Storage.prototype.setItem = () => { throw new Error('restricted'); }; });
+}
+
+test('handoff: a restricted tab waits for the durable owner without localStorage writes',async({page})=>{
+  const other = await practicePeer(page);
+  await useMemoryTiming(other);
+  await blockStorageWrites(other);
+  await delayedHandoff(page,other);
+  await foreground(other);
+  await pausedTab(other,false);
+  await other.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([2]);
+});
+
+for (const stage of ['generation','visit']) test('handoff: a delayed '+stage+' cannot replace the newer editor',async({page})=>{
+  const other = await practicePeer(page);
+  const endpoint = stage==='generation'?'**/rpc/student_practice_generation_v1':'**/rpc/student_open_fingering_visit_v1';
+  const release = await holdRequest(page,endpoint);
+  const request = page.waitForRequest(endpoint);
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await request;
+  const authorized = other.waitForResponse('**/rpc/student_practice_generation_v1');
+  await other.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await authorized;
+  if (stage==='generation') await measure(other,4);
+  const settled = page.waitForResponse(endpoint);
+  release();
+  await settled;
+  await measure(other,4);
+  await other.getByText('Reload fingerings',{exact:true}).click();
+  await measure(other,4);
+  await expect(page.locator('#practice')).toBeHidden();
+});
+
+test('handoff: interrupted Orange Ready can start again',async({page})=>{
+  const other = await practicePeer(page);
+  const {open,sheet} = await assignCoordination(page,false);
+  await open();
+  const endpoint = '**/rpc/student_practice_generation_v1';
+  const release = await holdRequest(page,endpoint);
+  const checking = page.waitForRequest(endpoint);
+  const ready = sheet.getByText('Ready',{exact:true});
+  await ready.click();
+  await checking;
+  await startPeer(other);
+  release();
+  await expect(sheet).toContainText('Practice could not start');
+  await foreground(page);
+  await ready.click();
+  await expect(sheet).toContainText('2/5 correct');
+  await pausedTab(other,true);
+});
+
+test('handoff: delayed Red cards cannot take timing back from a newer visit',async({page})=>{
+  const other = await practicePeer(page);
+  slots[1] = redSlot();
+  await page.reload();
+  const bounds = '**/display-bounds.json';
+  const release = await holdRequest(page,bounds);
+  const loading = page.waitForRequest(bounds);
+  await redExerciseButton(page).click();
+  await loading;
+  await startPeer(other);
+  release();
+  await expect(page.locator('#piece-status')).toContainText('reopen the Piece');
+  await expect(page.locator('#practice')).toBeHidden();
+  await pausedTab(other,false);
+});
+
+async function holdWorkerMessage(page,kind) {
+  await page.addInitScript(kind=>{
+    const WorkerConstructor = window.Worker;
+    window.Worker = class extends WorkerConstructor {
+      constructor(...args) {
+        super(...args);
+        if (kind==='renew') {
+          const send = this.postMessage.bind(this);
+          this.postMessage = data=>{
+            if (window.holdRenewal && data.id) window.deliverMessage = () => send(data);
+            else send(data);
+          };
+          return;
+        }
+        this.addEventListener('message', event=>{
+          if (window.deliverMessage || (kind==='ready' ? event.data!=='ready' : !event.data.pause)) return;
+          event.stopImmediatePropagation();
+          window.deliverMessage = this.onmessage.bind(this,event);
+        });
+      }
+    };
+  },kind);
+}
+
+for (const hidden of [true,false]) test('handoff: late worker startup cannot displace renewed focus, hidden='+hidden,async({page})=>{
+  const other = await practicePeer(page);
+  await useMemoryTiming(other);
+  await holdWorkerMessage(other,'ready');
+  await timedVisit(page);
+  await reloadClockPeer(other);
+  await other.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await expect.poll(()=>other.evaluate(()=>Boolean(window.deliverMessage))).toBe(true);
+  await foreground(page);
+  if (hidden) await visibility(other,'hidden');
+  await other.evaluate(()=>window.deliverMessage());
+  await expect(other.locator('#piece-status')).toContainText('reopen the Piece');
+  await pausedTab(page,false);
+});
+
+test('handoff: memory-only practice without window locks or SharedWorker still shares the clock',async({page})=>{
+  const other = await practicePeer(page);
+  await useMemoryTiming(other);
+  await other.addInitScript(()=>{ window.SharedWorker = undefined; });
+  await delayedHandoff(page,other);
+});
+
+for (const status of [401,403]) test('handoff: delayed '+status+' still clears Student content after losing timing',async({page})=>{
+  const other = await practicePeer(page);
+  const endpoint = '**/rpc/student_practice_generation_v1';
+  const {held,release} = delayedResponse(page);
+  await page.route(endpoint, async route=>{
+    await held;
+    await route.fulfill({status,json:status===403?{code:'42501'}:{}});
+  });
+  const request = page.waitForRequest(endpoint);
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await request;
+  await startPeer(other);
+  release();
+  await expect(page.locator('#name-display')).toBeEmpty();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  await expect(page.locator('#sync-status')).toContainText('Sign in again');
+});
+
+test('handoff: a newer focus supersedes a delayed worker pause',async({page})=>{
+  const other = await practicePeer(page);
+  await useMemoryTiming(page);
+  await holdWorkerMessage(page,'pause');
+  await timedVisit(page);
+  await other.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await expect.poll(()=>page.evaluate(()=>Boolean(window.deliverMessage))).toBe(true);
+  await page.clock.fastForward(1);
+  await foreground(page);
+  await page.evaluate(()=>window.deliverMessage());
+  await expect(other.locator('#piece-status')).toContainText('reopen the Piece');
+  await pausedTab(page,false);
+  await page.clock.fastForward(2000);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([4]);
+});
+
+async function waitForPendingClock(page) {
+  await expect.poll(()=>page.evaluate(async()=> (await navigator.locks.query()).pending.some(lock=>lock.name==='apartmender-clock'))).toBe(true);
+}
+
+test('handoff: Orange restores its pause before yielding during Resume',async({page})=>{
+  const other = await practicePeer(page);
+  await useMemoryTiming(other);
+  const sheet = await timedCoordination(page);
+  await sheet.getByText('Pause',{exact:true}).click();
+  await injectJournalFault(page,{write:'unpaused',fault:'delay'});
+  await sheet.getByText('Resume',{exact:true}).click();
+  await waitForHeldWrite(page);
+  await page.evaluate(()=>{window.finishResume = window.acknowledgeWrite; delete window.acknowledgeWrite;});
+  await injectJournalFault(page,{write:'pause',fault:'delay'});
+  const opening = startPeer(other);
+  await expect(sheet.getByText('Resume',{exact:true})).toBeDisabled();
+  await waitForPendingClock(page);
+  await page.evaluate(()=>window.finishResume());
+  await waitForHeldWrite(page);
+  await expect(other.locator('#practice')).toBeHidden();
+  await acknowledgeWrite(page);
+  await opening;
+  await pausedTab(other,false);
+});
+
+test('handoff: blurring a visible recipient during transfer leaves its claim intact',async({page})=>{
+  const other = await practicePeer(page);
+  await timedVisit(page);
+  await startPeer(other);
+  await pausedTab(page,true);
+  await injectJournalFault(other,{write:'pause',fault:'delay'});
+  await foreground(page);
+  await waitForHeldWrite(other);
+  await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+  await acknowledgeWrite(other);
+  await pausedTab(page,false);
+  await pausedTab(other,true);
+});
+
+for (const restricted of [true,false]) test('handoff: delayed worker renewal respects focus order, restricted='+restricted,async({page})=>{
+  const other = await practicePeer(page);
+  await useMemoryTiming(page);
+  if (restricted) await blockStorageWrites(page);
+  await holdWorkerMessage(page,'renew');
+  await timedVisit(page);
+  await page.evaluate(()=>{window.holdRenewal=true;});
+  await foreground(page);
+  // The restricted case deliberately keeps both requests in the same tick.
+  if (!restricted) await page.clock.fastForward(1);
+  await other.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await waitForPendingClock(other);
+  await page.evaluate(()=>window.deliverMessage());
+  await measure(other,4);
+  await pausedTab(page,true);
+});
+
+test('handoff: a hidden owner releases before the browser can suspend it',async({page})=>{
+  const other = await practicePeer(page);
+  await useMemoryTiming(page);
+  await holdWorkerMessage(page,'pause');
+  await timedVisit(page);
+  await visibility(page,'hidden');
+  await pausedTab(page,true);
+  await startPeer(other);
+  await pausedTab(other,false);
+  await visibility(page,'visible');
+  await pausedTab(page,false);
+  await pausedTab(other,true);
+  await page.clock.fastForward(1500);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([4]);
+});
+
+async function restrictedBrowser(page, messaging) {
+  await useMemoryTiming(page);
+  await page.addInitScript(messaging=>{
+    window.SharedWorker = undefined;
+    window.Worker = undefined;
+    if (!messaging) window.BroadcastChannel = undefined;
+  },messaging);
+}
+
+test('handoff: online Practice works with guidance when all coordination is blocked',async({page})=>{
+  await restrictedBrowser(page,false);
+  await timedVisit(page);
+  await expect(page.locator('#practice')).toContainText('Use one practice tab');
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([2]);
+});
+
+test('handoff: messaging still pauses a peer when reliable coordination is blocked',async({page})=>{
+  const other = await practicePeer(page);
+  await restrictedBrowser(other,true);
+  await timedVisit(page);
+  await startPeer(other);
+  await expect(other.locator('#practice')).toContainText('Use one practice tab');
+  await pausedTab(page,true);
+  await foreground(page);
+  await pausedTab(other,true);
+  await pausedTab(page,false);
+});
+
+test('handoff: denied window and dedicated worker lock APIs preserve an online visit',async({page})=>{
+  const other = await practicePeer(page);
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,'locks',{value:{query:async()=>({held:[]}),
+      request:async()=>{throw new DOMException('Denied','SecurityError');}}});
+  });
+  await page.route('**/clock-worker.js',async route=>{
+    const response = await route.fetch();
+    await route.fulfill({response,body:"Object.defineProperty(navigator,'locks',{value:undefined});\n"+await response.text()});
+  });
+  await timedVisit(page);
+  await expect(page.locator('#practice')).toContainText('Use one practice tab');
+  await startPeer(other);
+  await pausedTab(page,true);
+  await foreground(page);
+  await pausedTab(other,true);
+  await pausedTab(page,false);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([2]);
+});
+
+test('handoff: a cached exclusive client cannot sweep a live or paused visit',async({page})=>{
+  const other = await practicePeer(page);
+  await timedVisit(page);
+  const cachedClaim = () => other.evaluate(async student=>{
+    const {createSessionOwnership} = await import('/login/practice/session-ownership.js');
+    const release = await createSessionOwnership(navigator.locks,student).claim();
+    await release?.();
+    return Boolean(release);
+  },student);
+  expect(await cachedClaim()).toBe(false);
+  await visibility(page,'hidden');
+  await pausedTab(page,true);
+  expect(await cachedClaim()).toBe(false);
+  await visibility(page,'visible');
+  await pausedTab(page,false);
+  await page.locator('#home-btn').click();
+  await expect.poll(cachedClaim).toBe(true);
+});
+
+test('handoff: a worker starting after renewed focus wins in the same tick',async({page})=>{
+  const other = await practicePeer(page);
+  await useMemoryTiming(other);
+  await timedVisit(page);
+  await foreground(page);
+  await expect.poll(()=>page.evaluate(async()=> (await navigator.locks.query()).held.some(lock=>lock.name.includes(':renew:')))).toBe(true);
+  await startPeer(other);
+  await pausedTab(page,true);
+  await pausedTab(other,false);
+});
+
+async function denyLocks(page,all) {
+  await page.evaluate(all=>{
+    const request = navigator.locks.request.bind(navigator.locks);
+    navigator.locks.request = (name,...args)=> all || name.endsWith(':foreground')
+      ? Promise.reject(new DOMException('Denied','SecurityError')) : request(name,...args);
+  },all);
+}
+
+for (const all of [false,true]) test('handoff: denial after Home allows guided online Practice, all='+all,async({page})=>{
+  const first = page.getByRole('button',{name:/Slot 1 .*Left hand/});
+  await expect(first).toBeVisible();
+  await page.evaluate(()=>{ window.Worker = undefined; });
+  await denyLocks(page,all);
+  await first.click();
+  await measure(page,4);
+  await expect(page.locator('#practice')).toContainText('Use one practice tab');
+  await page.locator('#home-btn').click();
+});
+
+test('handoff: successful memory upload preserves a rejection from before lock denial',async({page})=>{
+  await timedVisit(page);
+  await page.route('**/rpc/student_ingest_practice_session_v2',route=>{
+    const {eventId} = route.request().postDataJSON().payload;
+    return route.fulfill({json:{contractVersion:2,outcome:'instruction_not_found',eventId}});
+  },{times:1});
+  await page.locator('#home-btn').click();
+  const status = page.locator('#sync-status');
+  await expect(status).toContainText('was rejected');
+  await denyLocks(page,true);
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await measure(page,4);
+  await page.clock.fastForward(2500);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([2]);
+  await expect(status).toContainText('was rejected');
+});
+
+test('handoff: a worker coordinates late window denial without messaging',async({page})=>{
+  const other = await practicePeer(page);
+  await other.addInitScript(()=>{ window.BroadcastChannel = undefined; });
+  await timedVisit(page);
+  await reloadClockPeer(other);
+  const first = other.getByRole('button',{name:/Slot 1 .*Left hand/});
+  await expect(first).toBeVisible();
+  await denyLocks(other,true);
+  await first.click();
+  await measure(other,4);
+  await pausedTab(page,true);
+  await expect(other.locator('#practice')).not.toContainText('Use one practice tab');
+  await foreground(page);
+  await pausedTab(other,true);
+});
+
+test('handoff: marker denial while authorizing starts online without losing clock ownership',async({page})=>{
+  const endpoint = '**/rpc/student_practice_generation_v1';
+  const release = await holdRequest(page,endpoint);
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await expect.poll(()=>page.evaluate(async()=> (await navigator.locks.query()).held.some(lock=>lock.name==='apartmender-clock'))).toBe(true);
+  await denyLocks(page,true);
+  release();
+  await measure(page,4);
+  await expect(page.locator('#practice')).not.toContainText('Use one practice tab');
+});
+
+test('handoff: hiding during a denied renewal still drains the checkpoint before transfer',async({page})=>{
+  const other = await practicePeer(page);
+  await useMemoryTiming(other);
+  await timedVisit(page);
+  await injectJournalFault(page,{write:'pause',fault:'delay'});
+  await denyLocks(page,false);
+  await foreground(page);
+  await waitForHeldWrite(page);
+  await visibility(page,'hidden');
+  const opening = startPeer(other);
+  await waitForPendingClock(page);
+  await expect(other.locator('#practice')).toBeHidden();
+  await acknowledgeWrite(page);
+  await opening;
+  await pausedTab(other,false);
+});
+
+test('handoff: late query denial leaves online practice available through a worker',async({page})=>{
+  const first = page.getByRole('button',{name:/Slot 1 .*Left hand/});
+  await expect(first).toBeVisible();
+  await page.evaluate(()=>{ navigator.locks.query = async()=>{ throw new DOMException('Denied','SecurityError'); }; });
+  await first.click();
+  await measure(page,4);
+  await expect(page.locator('#practice')).not.toContainText('Use one practice tab');
+});
+
+test('handoff: query denied during Home recovery preserves a live peer and permits online practice',async({page})=>{
+  const other = await practicePeer(page);
+  await timedVisit(page);
+  await other.addInitScript(()=>{
+    const query = navigator.locks.query.bind(navigator.locks);
+    let probed = false;
+    navigator.locks.query = async()=>{
+      if (probed) throw new DOMException('Denied','SecurityError');
+      probed = true;
+      return query();
+    };
+  });
+  await startPeer(other);
+  await pausedTab(page,true);
+  expect(uploads).toEqual([]);
+  await foreground(page);
+  await pausedTab(page,false);
+  await page.clock.fastForward(2000);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([4]);
+});
+
+test('New Material shows Retry instead of day one when the saved schedule is inaccessible',async({page})=>{
+  const {root,open,click} = await assignMaterial(page);
+  await page.evaluate(({student,id})=>{
+    localStorage.setItem('apartmender.material.v1.'+student+'.1.'+id+'.46',
+      JSON.stringify({day:9,date:1,visits:1}));
+    const disk = localStorage;
+    Object.defineProperty(window,'localStorage',{configurable:true,get(){throw Error('denied');}});
+    window.restoreProgress = ()=>Object.defineProperty(window,'localStorage',{value:disk});
+  },{student,id:slots[2].instructionId});
+  await open();
+  await expect(root).toContainText('Saved progress unavailable');
+  await expect(root.getByRole('button',{name:/Bars/})).toHaveCount(0);
+  await page.evaluate(()=>window.restoreProgress());
+  await click('Retry');
+  await expect(root.getByRole('button',{name:/Bars 46/})).toBeDisabled();
+  await expect(root).toContainText('To be classified');
+  await expect(root.getByRole('button',{name:/Bars 50/})).toBeEnabled();
+});
+
+test('New Material drains a pause before another tab starts and requires Resume on return',async({page})=>{
+  const other = await practicePeer(page);
+  const {root,open,click} = await assignMaterial(page);
+  await open();
+  await click(/Bars 46/);
+  await click('Start');
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(3500);
+  await injectJournalFault(page,{write:'pause',fault:'delay'});
+  const opening = startPeer(other);
+  await waitForHeldWrite(page);
+  await expect(root.getByRole('button',{name:'Resume'})).toBeDisabled();
+  await expect(other.locator('#practice')).toBeHidden();
+  await acknowledgeWrite(page);
+  await opening;
+  await page.clock.fastForward(6000);
+  await foreground(page);
+  await pausedTab(other,true);
+  await page.clock.fastForward(2000);
+  await click('Resume');
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(2000);
+  await click('Finish visit');
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([5]);
 });

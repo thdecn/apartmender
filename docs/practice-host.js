@@ -1,4 +1,6 @@
-import { createPracticeFlow } from "./practice-flow.js?passages=1&focus=1";
+import { readUntilCancelled } from "./read-until-cancelled.js";
+import { interruptionReason, manualHomeEnd, pauseRemaining, resumeCheckpoint, timingCheckpoint, writeCheckpoint } from "./practice-pause.js";
+import { createPracticeFlow } from "./practice-flow.js?passages=1&focus=1&recovery=1";
 import { mountPracticeScreen } from "./practice-screen.js";
 import { attachCardSwipes } from "./card-swipes.js";
 
@@ -43,8 +45,9 @@ let drillCards;
 /** @type {WakeLockSentinel | null} */
 let wakeLock = null;
 let lifecycle = null;
-let opening = false;
+let opening;
 let cardPresentation = null;
+let portraitCardError;
 
 function readPracticeMode() {
   try {
@@ -163,40 +166,131 @@ async function releaseWakeLock() {
   }
 }
 
-function updateRotateHint() {
+const isLandscape = () => window.matchMedia("(orientation: landscape)").matches;
+
+function updatePracticeAvailability() {
   const portraitPhone = window.matchMedia(
     "(orientation: portrait) and (hover: none) and (pointer: coarse)",
   ).matches;
-  rotateHintEl.hidden = !(portraitPhone && !practiceEl.hidden);
+  const portrait = lifecycle ? !isLandscape() : portraitPhone;
+  rotateHintEl.hidden = !portrait || practiceEl.hidden;
+  cardPresentation?.placeNotice?.(rotateHintEl.hidden ? null : rotateHintEl);
+  practiceEl.inert = Boolean(lifecycle && (portrait || paused || finishing));
 }
 
 function mayTimePractice() {
   return document.visibilityState === "visible" &&
-    (!lifecycle || window.matchMedia("(orientation: landscape)").matches);
+    (!lifecycle || (isLandscape() && lifecycle.ownsTiming?.() !== false));
 }
 
-async function updateActiveTiming() {
+// Keep one checkpoint across overlapping visibility and orientation changes.
+// Stop the in-memory clock synchronously, before any storage work.
+let paused;
+let finishing;
+let pendingEnd;
+function showEndRetry() {
+  const dialog = document.createElement("dialog");
+  dialog.setAttribute("aria-label", "Practice could not be saved");
+  dialog.textContent = "Practice could not be saved. Keep this tab open and try again.";
+  const retry = document.createElement("button");
+  retry.type = "button";
+  retry.className = "btn";
+  retry.textContent = "Retry saving";
+  retry.addEventListener("click", () => goHome());
+  dialog.addEventListener("cancel", event => event.preventDefault());
+  dialog.append(retry);
+  document.body.append(dialog);
+  dialog.showModal();
+  return dialog;
+}
+
+const currentPause = state => paused === state && !finishing;
+const canResume = () => mayTimePractice() && lifecycle.canContinue?.() !== false;
+
+function updateActiveTiming(departing = false) {
   if (practiceEl.hidden || !practiceFlow) return;
-  if (!mayTimePractice()) {
+  if (pendingEnd && (departing || !mayTimePractice())) {
+    pendingEnd.interrupted = true;
+    if (!finishing) void goHome();
+  }
+  if (finishing || pendingEnd) return;
+  if (departing || !mayTimePractice()) {
     if (timerInterval !== null) {
       pausePracticeTimer();
-      await lifecycle?.pause?.(currentElapsedPracticeMs());
+      if (lifecycle) {
+        const state = practiceFlow.snapshot();
+        const pausedAt = Date.now();
+        const lastActiveAt = activeEnd(state, pausedAt);
+        const reason = lifecycle.ownsTiming?.() === false ? "ownership" : interruptionReason(departing);
+        const checkpoint = timingCheckpoint(state.elapsedPracticeMs, {lastActiveAt, pausedAt, reason});
+        paused = { checkpoint };
+        paused.pending = saveCheckpoint(paused);
+        if (state.finalCard && state.remainingMs === 0) {
+          void goHome();
+          return;
+        }
+      }
     }
-  } else if (timerInterval === null) {
-    if (lifecycle && !(await lifecycle.resume())) {
-      await goHome({ finalized: true });
-      return;
-    }
-    if (practiceEl.hidden || !practiceFlow) return;
-    if (!mayTimePractice() || lifecycle?.canContinue?.() === false) {
-      if (!mayTimePractice()) await lifecycle?.pause?.(currentElapsedPracticeMs());
-      updateRotateHint();
-      return;
-    }
+  } else if (!lifecycle && timerInterval === null) {
     startPracticeTimer();
     void requestWakeLock();
   }
-  updateRotateHint();
+  updatePracticeAvailability();
+  if (paused) reconcilePause(paused);
+}
+
+async function saveCheckpoint(state) {
+  try {
+    await writeCheckpoint(lifecycle, state.checkpoint);
+  } catch {
+    if (currentPause(state)) void goHome();
+  }
+}
+
+function reconcilePause(state) {
+  clearTimeout(state.expiryTimer);
+  // Eligibility ends the pause, even if the storage transaction takes time.
+  // A new interruption before activation keeps the original checkpoint.
+  const eligible = canResume();
+  if (!eligible) state.attempt = undefined;
+  const observed = state.attempt?.eligibleAt ?? Date.now();
+  const remaining = pauseRemaining(state.checkpoint.pausedAt, observed);
+  if (remaining <= 0) {
+    void goHome();
+  } else if (!eligible) {
+    state.expiryTimer = window.setTimeout(() => {
+      if (currentPause(state)) reconcilePause(state);
+    }, remaining);
+  } else if (!state.attempt) {
+    const attempt = { eligibleAt: observed };
+    state.attempt = attempt;
+    state.pending = state.pending.then(() => resumePractice(state, attempt));
+  }
+}
+
+async function resumePractice(state, attempt) {
+  if (!currentPause(state) || state.attempt !== attempt) return;
+  try {
+    if (!(await resumeCheckpoint(lifecycle, attempt.eligibleAt, state.checkpoint))) {
+      if (currentPause(state)) void goHome({ finalized: true });
+      return;
+    }
+  } catch {
+    if (currentPause(state)) {
+      state.resumeFailed = true;
+      void goHome();
+    }
+    return;
+  }
+  if (!currentPause(state)) return;
+  if (!canResume() || state.attempt !== attempt) {
+    await saveCheckpoint(state);
+    return;
+  }
+  paused = undefined;
+  startPracticeTimer();
+  updatePracticeAvailability();
+  void requestWakeLock();
 }
 
 function renderHome(otherEntries = []) {
@@ -262,6 +356,7 @@ function showCard() {
   const state = practiceFlow.snapshot();
   const file = state.currentCard;
   const generation = ++displayGeneration;
+  if (portraitCardError) portraitCardError.hidden = true;
   displayed = !activePiece.instructionId;
   const onDisplay = ready => {
     if (generation !== displayGeneration || !practiceFlow || !activePiece?.instructionId) return;
@@ -290,8 +385,12 @@ function showCard() {
     cardPresentation?.clear();
     cardImageEl.onload = () => onDisplay(true);
     cardImageEl.onerror = () => {
-      onDisplay(false);
-      if (activePiece?.instructionId) cardImageEl.alt = "Card unavailable. Return Home and reopen the slot to retry.";
+      if (!lifecycle || generation !== displayGeneration || !practiceFlow || !activePiece) return;
+      displayed = false;
+      updateControls();
+      cardImageEl.alt = "Card unavailable. Return Home and reopen the Piece to retry.";
+      portraitCardError.textContent = cardImageEl.alt;
+      portraitCardError.hidden = false;
     };
     cardImageEl.src = new URL(`./cards/${activePiece.id}/${file}`, import.meta.url).href;
     cardImageEl.alt = `${activePiece.label} card ${state.currentCardIndex + 1}`;
@@ -309,12 +408,13 @@ function navigatePlayableCard(direction) {
 }
 
 async function startPiece(piece) {
-  if (opening || !practiceEl.hidden) return;
-  if (lifecycle && !mayTimePractice()) {
+  if (opening || finishing || !practiceEl.hidden) return;
+  if (lifecycle && (document.visibilityState !== "visible" || !isLandscape())) {
     lifecycle.onUnavailable?.("Rotate your device to landscape to open this Piece.");
     return;
   }
-  opening = true;
+  opening = new AbortController();
+  const { signal } = opening;
   const usesSheet = piece.sheet || piece.coordination;
   let preparedDrillCards;
   try {
@@ -325,16 +425,21 @@ async function startPiece(piece) {
       return;
     }
     // Fetch all three cards before starting the clock or opening a journal entry.
-    if (piece.drill) {
+    async function prepare() {
+      if (!piece.drill) return true;
       try {
-        preparedDrillCards = await piece.drill.prepare(piece);
+        preparedDrillCards = await readUntilCancelled(signal, () => piece.drill.prepare(piece));
+        return !signal.aborted;
       } catch {
         lifecycle?.onUnavailable?.(piece.drill.unavailable);
-        return;
+        return false;
       }
     }
-    if (lifecycle && !(await lifecycle.open(piece))) return;
-    if (lifecycle && (lifecycle.canContinue?.() === false || !mayTimePractice())) {
+    // A delayed drill must never make a new claim after a different window
+    // has taken over. Older and public hosts have no ownership protocol.
+    if (!lifecycle?.ownsTiming && !await prepare()) return;
+    if (signal.aborted || (lifecycle && !(await lifecycle.open(piece, signal, undefined, prepare)))) return;
+    if (lifecycle && (signal.aborted || lifecycle.canContinue?.() === false || !mayTimePractice())) {
       await lifecycle.cancel?.();
       return;
     }
@@ -342,8 +447,9 @@ async function startPiece(piece) {
     lifecycle?.onUnavailable?.("Practice could not be saved. Please try again.");
     return;
   } finally {
-    opening = false;
-    if (usesSheet) {
+    opening = undefined;
+    if (signal.aborted) void lifecycle?.onHome?.();
+    else if (usesSheet) {
       if (lifecycle?.onSheetHome) lifecycle.onSheetHome();
       else lifecycle?.onCoordinationHome?.();
     }
@@ -361,20 +467,60 @@ async function startPiece(piece) {
   practiceEl.hidden = false;
   showCard();
   startPracticeTimer();
-  updateRotateHint();
+  updatePracticeAvailability();
   await requestWakeLock();
 }
 
-async function goHome({ finalized = false } = {}) {
+const activeEnd = (state, observedAt) => observedAt - (state.overtimeMs ?? 0);
+
+function userHome() {
+  // A missed intermediate deadline caps duration but does not end the visit.
+  const runningFinalCard = !paused && practiceFlow?.snapshot().finalCard;
+  return goHome({ homeAt: runningFinalCard ? undefined : manualHomeEnd(paused?.checkpoint) });
+}
+
+function goHome({ finalized = false, homeAt } = {}) {
+  if (finishing) return finishing;
+  finishing = closePractice(finalized, homeAt).finally(() => { finishing = undefined; });
+  return finishing;
+}
+
+async function closePractice(finalized, homeAt) {
+  let failed = false;
+  const resumeFailed = paused?.resumeFailed;
+  if (paused) clearTimeout(paused.expiryTimer);
   if (!finalized && lifecycle && practiceFlow) {
     pausePracticeTimer();
-    try {
-      await lifecycle.finish(currentElapsedPracticeMs());
-    } catch {
-      lifecycle.onUnavailable?.("Practice could not be saved. Please try again.");
-      return;
+    practiceEl.inert = true;
+    const state = practiceFlow.snapshot();
+    pendingEnd ??= { elapsed: state.elapsedPracticeMs,
+      endedAt: homeAt ?? paused?.checkpoint.lastActiveAt ?? activeEnd(state, Date.now()) };
+    const { elapsed, endedAt } = pendingEnd;
+    const canRetry = () => !paused && !practiceEl.hidden && !pendingEnd.interrupted;
+    await paused?.pending;
+    // A restore or access change can hide the sheet during a retryable write.
+    // In that case settle the frozen visit once more without retaining ownership.
+    let closeWithoutRetry = !canRetry();
+    while (true) {
+      try {
+        await lifecycle.finish(elapsed, { closedSheet: closeWithoutRetry, endedAt });
+        break;
+      } catch {
+        if (closeWithoutRetry) {
+          failed = true;
+          break;
+        }
+        if (canRetry()) {
+          pendingEnd.dialog ??= showEndRetry();
+          return;
+        }
+        closeWithoutRetry = true;
+      }
     }
   }
+  pendingEnd?.dialog?.remove();
+  pendingEnd = undefined;
+  paused = undefined;
   resetPracticeTimer();
   resetFit?.();
   resetFit = null;
@@ -387,9 +533,11 @@ async function goHome({ finalized = false } = {}) {
   practiceEl.hidden = true;
   homeEl.hidden = false;
   cardImageEl.removeAttribute("src");
-  updateRotateHint();
+  updatePracticeAvailability();
   await releaseWakeLock();
-  void lifecycle?.onHome?.();
+  if (failed) lifecycle.onUnavailable?.("Practice could not be saved. Reopen Practice to recover the last checkpoint.");
+  else if (resumeFailed) lifecycle.onUnavailable?.("Could not resume Practice. Your Practice Session ended at the last checkpoint.");
+  else void lifecycle?.onHome?.();
 }
 
 function onMistake() {
@@ -480,7 +628,7 @@ const cardSwipes = attachCardSwipes({ frame: cardFrameEl,
 document.addEventListener("touchstart", onScreenTouchStart, { passive: true });
 document.addEventListener("touchend", onScreenTouchEnd, { passive: false });
 document.addEventListener("dblclick", (event) => event.preventDefault());
-homeBtn.addEventListener("click", () => goHome());
+homeBtn.addEventListener("click", userHome);
 practiceModeInputs.forEach((input) => {
   input.addEventListener("change", () => {
     if (!input.checked) return;
@@ -497,20 +645,41 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("orientationchange", () => { void updateActiveTiming(); });
 window.addEventListener("resize", () => { void updateActiveTiming(); });
 window.addEventListener("pagehide", () => {
-  if (practiceEl.hidden || timerInterval === null) return;
-  pausePracticeTimer();
-  void lifecycle?.pause?.(currentElapsedPracticeMs());
+  if (lifecycle) opening?.abort();
+  updateActiveTiming(true);
 });
 
 export function mountPractice({ pieces: availablePieces, lifecycle: visitLifecycle = null, presentation = null }) {
   // Cached public entry modules pass the entire catalogue, before curation.
   pieces = visitLifecycle ? availablePieces : availablePieces.filter(piece => !piece.assignmentOnly);
   lifecycle = visitLifecycle;
+  if (lifecycle && !document.getElementById("assigned-rotation-style")) {
+    // Cached and public styles hide the hint on fine-pointer screens.
+    // Assigned Practice requires landscape regardless of input device.
+    const style = document.createElement("style");
+    style.id = "assigned-rotation-style";
+    style.textContent = "#rotate-hint:not([hidden]) { display: grid !important; }";
+    document.head?.append(style);
+    const home = document.createElement("button");
+    home.type = "button";
+    home.className = "text-btn";
+    home.textContent = "Home";
+    home.addEventListener("click", userHome);
+    portraitCardError = document.createElement("p");
+    portraitCardError.setAttribute("role", "status");
+    portraitCardError.hidden = true;
+    rotateHintEl.append(portraitCardError, home);
+  }
   cardPresentation = presentation;
   renderHome();
   renderPracticeMode();
-  updateRotateHint();
+  updatePracticeAvailability();
   return Object.freeze({
+    async timingChanged() {
+      updateActiveTiming();
+      await paused?.pending;
+      await finishing;
+    },
     isHome: () => practiceEl.hidden && !opening,
     updatePieces(list) {
       pieces = list;

@@ -1,20 +1,23 @@
+import { availableLocks } from './clock-lock.js';
 import { loadAssignedCatalog } from "../assigned-catalog.js?material=1";
 import { verifiedGeneration } from './coordination/store.js';
 import { forgetMaterialMemory, retryMaterialWrites } from "./material-storage.js";
 import { notifyPracticeTabs, clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './revocation.js?material=1';
 import { attemptJournal, hasMemoryAttempts } from './coordination/attempts.js';
 import { materialVisit } from './material.js';
-import { coordinationVisit } from './coordination/visit.js';
+import { manualRetryUnavailable } from "../../practice-pause.js";
+import { coordinationVisit } from './coordination/visit.js?handoff=1&recovery=1';
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
-import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=2&material=1";
+import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=2&material=1&handoff=1&recovery=1";
 import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1&focus=1&coordination=2&material=1";
-import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js?coordination=1";
-import { createSessionRecorder, scopedPartition } from "./session-recorder.js?coordination=1&passages=1&visits=1";
+import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js?coordination=1&handoff=1&recovery=1";
+import { createSessionRecorder, scopedPartition } from "./session-recorder.js?coordination=1&passages=1&visits=1&handoff=1&recovery=1";
 import { createUploadStatus } from "./upload-status.js";
-import { createSessionOwnership } from "./session-ownership.js";
+import { MarkerLocksUnavailable, createExclusiveSessionOwnership, createSessionMarkerOwnership } from "./session-ownership.js?handoff=1";
+import { foregroundTiming } from "./foreground-timing.js";
 import { createPracticeStart, practiceAccessLost, readUntilCancelled, stillAssigned } from "./practice-start.js?passages=1&coordination=1";
 import { safeLocalStorage, summarySnapshot } from "./weekly-summary-cache.js";
-import { createFingeringCard } from './fingering-card.js?passages=1&visits=1';
+import { createFingeringCard } from './fingering-card.js?passages=1&visits=1&handoff=1&recovery=1';
 import { notationPilot, legacyFingeringNotice } from '../notation-pilot.js';
 import { mountStudentEarTraining } from "./ear-training-entry.js";
 import { mountStudentWarmUp } from "./warm-up-entry.js";
@@ -47,7 +50,14 @@ async function initialize() {
   let visitToken;
   let pageDeparted = false;
   let visitOpening = false;
-  let restoreHome = false;
+  let previousVisitStart = Promise.resolve();
+  let departedDuringVisit = false;
+  let recoveringHome = false;
+  const recheckAssignmentsButton = document.createElement("button");
+  recheckAssignmentsButton.className = "text-btn";
+  recheckAssignmentsButton.textContent = "Recheck assignments";
+  recheckAssignmentsButton.onclick = () => void refreshHome();
+  const canContinue = () => !leaving && !accessBlocked && !pageDeparted;
   const fingeringCard = createFingeringCard({ browserData, visitContext: () => ({visitToken, expectedActorId:currentUserId}) });
   function closeVisit() {
     const token = visitToken;
@@ -57,7 +67,7 @@ async function initialize() {
   window.addEventListener("pagehide", () => {
     pageDeparted = true;
     if (!accessBlocked) retryMaterialWrites(currentUserId);
-    restoreHome = Boolean(visitToken || visitOpening || sheetController);
+    departedDuringVisit = Boolean(visitToken || visitOpening || sheetController || (practiceHost && !practiceHost.isHome()));
     sheetController?.abort();
     slotCheck?.abort();
     if (visitToken) fingeringCard.clear();
@@ -83,12 +93,29 @@ async function initialize() {
     proceed.textContent = 'Discard unsaved progress and continue';
     logout.before(proceed);
   }
-  window.addEventListener("pageshow", event => {
-    if (event.persisted && restoreHome) {
-      if (!hasVolatileWork()) return window.location.reload();
-      blockPracticeAccess();
-      leaveOrWarn(location.href);
-    } else pageDeparted = false;
+  window.addEventListener("pageshow", async event => {
+    if (!event.persisted || !departedDuringVisit) {
+      pageDeparted = false;
+      return;
+    }
+    // A memory-only open marker isn't queued yet. End the visit before
+    // deciding whether a reload would discard work. Keep uploads enabled.
+    maskPractice();
+    display.hidden = commentsSection.hidden = piecesSection.hidden = true;
+    modePicker.hidden = summaryLink.hidden = true;
+    piecesSection.before(retrySync);
+    await finishActiveVisit();
+    if (accessBlocked || leaving) return;
+    if (!hasVolatileWork() && !journal.hasRejected?.()) return window.location.reload();
+
+    // Preserve this page while uploads or ratings need it. Only a fresh
+    // identity-scoped assignment read can reveal the existing Home again.
+    pageDeparted = false;
+    coordinationAvailable = false;
+    pendingProgress();
+    recoveringHome = true;
+    piecesSection.before(recheckAssignmentsButton);
+    void refreshHome();
   });
   if (!notationPilot.student) {
     const notice = document.createElement('p');
@@ -102,14 +129,22 @@ async function initialize() {
   const finishActiveVisit = () => activeSheet ?? practiceHost?.finish();
   function blockPracticeAccess() {
     accessBlocked = true;
+    retrySync.hidden = true;
+    maskPractice();
+    clearStudentView();
+  }
+  function maskPractice() {
     // A failed timing write must never keep the score on screen.
     document.querySelector('#practice').hidden = true;
-    clearStudentView();
+    document.querySelector('#rotate-hint').hidden = true;
     document.querySelector('#home').hidden = false;
     // Keep recovery guidance visible outside the hidden assignment list.
     piecesSection.before(syncStatus);
   }
   function clearStudentView() {
+    recoveringHome = false;
+    recheckAssignmentsButton.remove();
+    display.hidden = false;
     pendingProgress();
     display.textContent = "";
     commentsSection.hidden = true;
@@ -183,8 +218,7 @@ async function initialize() {
     journal = createMemorySessionJournal();
     memoryOnly = true;
   }
-  let locks = null;
-  try { locks = window.navigator.locks; } catch { /* Web Locks are unavailable. */ }
+  const locks = await availableLocks();
   let backlogJournal = null;
   if (!memoryOnly && !locks?.request) {
     // Keep older durable events retryable, but new Open markers must stay in
@@ -193,6 +227,12 @@ async function initialize() {
     journal = createMemorySessionJournal();
     memoryOnly = true;
   }
+  const singleTab = document.createElement('span');
+  singleTab.setAttribute('role','status');
+  const timing = foregroundTiming(locks, () => {
+    singleTab.textContent = 'Use one practice tab. This browser may count time twice.';
+    document.querySelector('#practice .practice-top').append(singleTab);
+  });
   let accessChannel = null;
   try {
     if (window.BroadcastChannel) {
@@ -232,17 +272,22 @@ async function initialize() {
       blockPracticeAccess();
       void finishActiveVisit();
       uploadMessage.textContent = "Sign in again to sync Practice.";
-      retrySync.hidden = true;
       return;
     }
+    const canRetry = status === "retry" || status === "practice_not_ready";
     if (timeUnsaved()) {
       uploadMessage.textContent = "Practice time is unsaved on this device. Keep this page open until it syncs.";
-      retrySync.hidden = status !== "retry";
+      retrySync.hidden = !canRetry;
+      return;
+    }
+    if (journal.hasRejected?.() && canRetry) {
+      uploadMessage.textContent = "A Practice Session was rejected. Other Practice is waiting to sync.";
+      retrySync.hidden = false;
       return;
     }
     if (status === "practice_not_ready") {
       uploadMessage.textContent = "Practice upload is not ready yet. Your session remains saved.";
-      retrySync.hidden = true;
+      retrySync.hidden = false;
       return;
     }
     uploadMessage.textContent = {
@@ -260,6 +305,7 @@ async function initialize() {
       onRecorderStatus(event.data.status, true);
     }
   });
+  let switchToMemory;
   try {
     const uploads = createUploadStatus();
     const queueStatus = (key, state, generation) => {
@@ -271,22 +317,41 @@ async function initialize() {
       // Both versions still share the same Student-wide ownership lock.
       const options = {userId: current.userId, partitionKey, submit: event => accessBlocked || leaving
         ? Promise.resolve({outcome:"retry"}) : browserData.ingestPractice(event, current.userId)};
-      const currentRecorder = createSessionRecorder({...options, journal, onStatus:(state,generation) => queueStatus(partitionKey,state,generation),
-        ownership: memoryOnly ? undefined : createSessionOwnership(locks, current.userId),
+      // A late downgrade can leave two journals for the same partition.
+      const statusKey = Symbol(partitionKey);
+      const currentRecorder = createSessionRecorder({...options, journal, onStatus:(state,generation) => queueStatus(statusKey,state,generation),
+        ownership: memoryOnly ? undefined : createSessionMarkerOwnership(locks, current.userId),
         syncWhenAnotherTabActive: Boolean(accessChannel)});
       recorders.push(currentRecorder);
       if (backlogJournal) recorders.push(createSessionRecorder({...options, journal:backlogJournal, onStatus:(state,generation) => queueStatus("backlog:"+partitionKey,state,generation),
-        ownership:createSessionOwnership(null, current.userId)}));
+        ownership:createExclusiveSessionOwnership(null, current.userId)}));
       return currentRecorder;
     }
-    legacyRecorder = createRecorder(current.userId);
-    scopedRecorder = createRecorder(scopedPartition(current.userId));
+    function configureRecorders() {
+      legacyRecorder = createRecorder(current.userId);
+      scopedRecorder = createRecorder(scopedPartition(current.userId));
+    }
+    configureRecorders();
+    switchToMemory = () => {
+      // Existing recorders retain their durable backlog for sync.
+      memoryOnly = true;
+      journal = createMemorySessionJournal();
+      configureRecorders();
+    };
+    let markerAccessLost = false;
     for (const entry of recorders) {
-      await entry.recover();
+      try { await entry.recover({backgroundSync:true}); }
+      catch (error) {
+        if (!(error instanceof MarkerLocksUnavailable)) throw error;
+        // Only queued events are safe to upload without a marker snapshot.
+        markerAccessLost = true;
+        entry.syncInBackground();
+      }
       if (accessBlocked || leaving) return;
     }
+    if (markerAccessLost) switchToMemory();
   } catch {
-    pieceStatus.textContent = "Practice storage is unavailable. Please reconnect later.";
+    if (!accessBlocked && !leaving) display.textContent = "Practice storage is unavailable. Reload to retry recovery.";
     return;
   }
   const readPlan = signal => browserData.readAssignments({practiceSlots:true, signal, expectedUserId:current.userId});
@@ -379,13 +444,28 @@ async function initialize() {
   }
   const initialPieces = assignmentHome(assignmentRead.assignments);
   let homeRead = 0;
+  const canRefreshHome = () => canContinue() && practiceHost?.isHome();
+  function restoreVerifiedHome() {
+    if (!recoveringHome) return;
+    display.hidden = piecesSection.hidden = modePicker.hidden = summaryLink.hidden = false;
+    commentsSection.hidden = comments.length === 0;
+    if (!hasMemoryAttempts(currentUserId)) {
+      recheckAssignmentsButton.remove();
+      recoveringHome = false;
+    }
+  }
+  function applyAssignmentRead({outcome,assignments}) {
+    if (practiceAccessLost(outcome)) onRecorderStatus(outcome);
+    if (outcome !== "assignments_loaded") return false;
+    practiceHost.updatePieces(assignmentHome(assignments));
+    return true;
+  }
   async function refreshHome() {
-    if (leaving || accessBlocked || !practiceHost?.isHome()) return;
+    if (!canRefreshHome()) return;
     const request = ++homeRead;
     const latest = await readPlan();
-    if (request !== homeRead || leaving || accessBlocked || !practiceHost.isHome()) return;
-    if (latest.outcome === "assignments_loaded") practiceHost.updatePieces(assignmentHome(latest.assignments));
-    if (practiceAccessLost(latest.outcome)) onRecorderStatus(latest.outcome);
+    if (request !== homeRead || !canRefreshHome()) return;
+    if (applyAssignmentRead(latest)) restoreVerifiedHome();
   }
 
   const syncAll = async () => {
@@ -396,12 +476,13 @@ async function initialize() {
     void refreshHome();
   });
   retrySync.addEventListener("click", () => { void syncAll().catch(() => {}); });
-  const authorizeStart = createPracticeStart({
+  const authorization = () => createPracticeStart({
     readAssignments: readPlan,
     readGeneration: signal => browserData.readPracticeGeneration(current.userId, signal),
     initialGeneration: generationRead.credentialGeneration,
     durable: !memoryOnly,
   });
+  let authorizeStart = authorization();
   async function openJournal(signal) {
     const fresh = await verifiedGeneration(browserData, current.userId, signal, onRecorderStatus);
     if (fresh === null) {
@@ -426,16 +507,17 @@ async function initialize() {
     cancel.onclick = onCancel;
     return () => screen.remove();
   }
+  const recheckPlan = signal => readUntilCancelled(signal, () => readPlan(signal));
   async function checkDeniedSlot(piece) {
-    if (leaving || accessBlocked || pageDeparted) return;
+    if (!canContinue()) return;
     slotCheck = new AbortController();
     const {signal} = slotCheck;
     const dismiss = accessScreen(() => slotCheck.abort());
-    const plan = await readUntilCancelled(signal, () => readPlan(signal)).finally(() => {
+    const plan = await recheckPlan(signal).finally(() => {
       dismiss();
       slotCheck = undefined;
     });
-    if (leaving || accessBlocked || pageDeparted) return;
+    if (!canContinue()) return;
     if (plan.outcome === 'assignments_loaded' &&
         !stillAssigned(plan.assignments, piece)) {
       practiceHost.updatePieces(assignmentHome(plan.assignments));
@@ -444,19 +526,26 @@ async function initialize() {
       onRecorderStatus(practiceAccessLost(plan.outcome) ? plan.outcome : 'unauthenticated');
     }
   }
-  practiceHost = mountPractice({ pieces: initialPieces, presentation: fingeringCard, lifecycle: {
+  function releasePractice() {
+    closeVisit();
+    timing.leave(previousVisitStart);
+  }
+  const lifecycle = {
+    ownsTiming: timing.owns,
     onHome: refreshHome,
-    timeNotice: () => uploadMessage.textContent,
-    materialNotice: () => !accessBlocked && retryMaterialWrites(currentUserId)
-      ? 'New Material changes are unsaved. Keep this tab open.' : '',
+    timeNotice: () => [uploadMessage.textContent, singleTab.textContent].filter(Boolean).join(' '),
+    materialNotice() {
+      const unsaved = !accessBlocked && retryMaterialWrites(currentUserId);
+      return [this.timeNotice(), unsaved && 'New Material changes are unsaved. Keep this tab open.'].filter(Boolean).join(' ');
+    },
     loadingNotice: () => hasVolatileWork() ? 'Unsaved practice. Keep this tab open.' : uploadMessage.textContent,
     accessScreen,
     onSheetHome() {
-      if (!pieceStatus.textContent) void refreshHome();
+      if (recoveringHome || !pieceStatus.textContent) void refreshHome();
     },
     async openSheet(piece) {
       pieceStatus.textContent = '';
-      if (leaving || accessBlocked || pageDeparted) return;
+      if (!canContinue()) return;
       sheetController = new AbortController();
       try {
         const visit = piece.sheet === "material" ? materialVisit : coordinationVisit;
@@ -469,19 +558,61 @@ async function initialize() {
         pendingProgress();
       }
     },
-    open: async (piece, signal) => {
-      if (accessBlocked) return false;
-      homeRead++;
-      const authority = await authorizeStart(piece, signal);
-      if (signal?.aborted || leaving || accessBlocked) return false;
+    async open(piece, signal, changed = practiceHost.timingChanged, prepare) {
+      let opened = false;
+      try {
+        if (!canContinue()) return false;
+        homeRead++;
+        // Authorization may run during handoff, but mutation of the login's
+        // single editing grant must wait for the previous request to settle.
+        const [acquired, authority, prepared] = await Promise.all([
+          timing.enter(async owns => {
+            await changed(owns);
+            if (!owns) await previousVisitStart;
+          }, signal),
+          authorizeStart(piece, signal).then(result => {
+            // Access denial supersedes both preparation and clock ownership.
+            if (!signal.aborted && practiceAccessLost(result.outcome)) {
+              onRecorderStatus(result.outcome);
+              pieceStatus.textContent = "Account access has changed. Please sign in again.";
+            }
+            return result;
+          }),
+          prepare?.(),
+        ]);
+        if (prepared === false || signal.aborted || !canContinue()) return false;
+        if (!acquired || !timing.owns()) {
+          pieceStatus.textContent = "Practice timing unavailable. Return to this tab and reopen the Piece.";
+          return false;
+        }
+        try {
+          opened = await lifecycle.openVisit(piece, signal, authority);
+        } catch (error) {
+          // A denied marker API is distinct from a busy cached client.
+          // Revalidate online before opening without a durable journal.
+          if (!(error instanceof MarkerLocksUnavailable) || memoryOnly) throw error;
+          const interrupted = () => signal.aborted || !canContinue() || !timing.owns();
+          if (interrupted()) return false;
+          switchToMemory();
+          authorizeStart = authorization();
+          const fresh = await authorizeStart(piece, signal);
+          if (practiceAccessLost(fresh.outcome)) onRecorderStatus(fresh.outcome);
+          if (interrupted()) return false;
+          opened = await lifecycle.openVisit(piece, signal, fresh);
+        }
+        if (opened && !timing.owns()) {
+          opened = false;
+          await lifecycle.cancel();
+        }
+        return opened;
+      } finally {
+        if (!opened) timing.leave(previousVisitStart);
+      }
+    },
+    openVisit: async (piece, signal, authority) => {
       if (authority.outcome === "archived") {
         practiceHost.updatePieces(assignmentHome(authority.assignments));
         pieceStatus.textContent = piece.instructionId ? "The assignments changed. Choose a current slot." : "This Piece is no longer assigned.";
-        return false;
-      }
-      if (practiceAccessLost(authority.outcome)) {
-        onRecorderStatus(authority.outcome);
-        pieceStatus.textContent = "Account access has changed. Please sign in again.";
         return false;
       }
       if (authority.outcome !== "ready") {
@@ -504,13 +635,23 @@ async function initialize() {
       let entryFailure;
       const needsVisit = piece.instructionId && fingeringCard.supports(piece);
       async function authorizeVisit(eventId) {
-        const visit = await browserData.openFingeringVisit(piece, eventId, authority.credentialGeneration, currentUserId);
+        // Each successful start replaces the login's token. Home may stop
+        // waiting, but the next start must follow the bounded prior request.
+        const start = previousVisitStart.then(async () => {
+          if (signal?.aborted || !canContinue() || !timing.owns()) return {outcome:'cancelled'};
+          const result = await browserData.openFingeringVisit(piece, eventId, authority.credentialGeneration, currentUserId);
+          // A late response owns only its own token, never a later visit.
+          if (signal?.aborted && result.outcome === "opened") void browserData.closeFingeringVisit(result.visitToken, currentUserId);
+          return result;
+        });
+        previousVisitStart = start.then(() => undefined, () => undefined);
+        const visit = await readUntilCancelled(signal, () => start);
         if (visit.outcome !== "opened") {
           entryFailure = visit.outcome;
           return false;
         }
         visitToken = visit.visitToken;
-        if (!leaving && !accessBlocked && !pageDeparted) return true;
+        if (!signal?.aborted && canContinue()) return true;
         closeVisit();
         return false;
       }
@@ -530,10 +671,9 @@ async function initialize() {
         visitOpening = false;
       }
       if (!opened && entryFailure === "visit_denied") {
-        const latest = await readPlan();
-        if (leaving || accessBlocked || pageDeparted) return false;
-        if (latest.outcome === "assignments_loaded") practiceHost.updatePieces(assignmentHome(latest.assignments));
-        if (practiceAccessLost(latest.outcome)) onRecorderStatus(latest.outcome);
+        const latest = await recheckPlan(signal);
+        if (signal?.aborted || !canContinue()) return false;
+        applyAssignmentRead(latest);
         pieceStatus.textContent = "The passage could not be opened. Choose a current slot.";
       } else if (entryFailure === "edition_not_supported") {
         pieceStatus.textContent = "Personalized notation is unavailable for this edition. Choose another slot.";
@@ -543,30 +683,40 @@ async function initialize() {
         pieceStatus.textContent = entryFailure ? "Personalized notation is unavailable. Reconnect and reopen the passage."
           : "Practice is already open in another tab or unavailable here.";
       }
-      if (signal?.aborted || accessBlocked || leaving || pageDeparted) {
+      if (signal?.aborted || !canContinue()) {
         closeVisit();
         await recorder.cancelOpen();
         return false;
       }
       return opened;
     },
-    canContinue: () => !accessBlocked && !leaving && !pageDeparted,
-    cancel: () => { closeVisit(); return recorder.cancelOpen(); },
+    canContinue,
+    async cancel() {
+      closeVisit();
+      try { await recorder.cancelOpen(); }
+      finally { timing.leave(previousVisitStart); }
+    },
     pause: (elapsedMs, checkpoint) => recorder.pause(elapsedMs, checkpoint),
-    resume: async () => {
-      const resumed = await recorder.resume();
-      if (!resumed) closeVisit();
+    resume: async resumedAt => {
+      const resumed = await recorder.resume(resumedAt);
+      if (!resumed) releasePractice();
       return resumed;
     },
-    finish: async (elapsedMs, policy) => {
-      await recorder.finish(elapsedMs, policy ?? {closedSheet:accessBlocked});
-      closeVisit();
+    finish: async (elapsedMs, policy = {closedSheet:accessBlocked}) => {
+      try {
+        await recorder.finish(elapsedMs, policy);
+      } catch (error) {
+        if (manualRetryUnavailable(policy)) releasePractice();
+        throw error;
+      }
+      releasePractice();
     },
     onUnavailable: (message) => {
       if (accessBlocked) activityMessage.textContent = 'Practice time could not be saved. Reopen Practice to recover the last checkpoint.';
       else pieceStatus.textContent = message;
     },
-  } });
+  };
+  practiceHost = mountPractice({ pieces: initialPieces, presentation: fingeringCard, lifecycle });
   piecesSection.hidden = false;
   modePicker.hidden = false;
   summaryLink.hidden = false;

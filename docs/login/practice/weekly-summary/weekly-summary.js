@@ -1,10 +1,11 @@
+import { availableLocks } from '../clock-lock.js';
 import { loadAssignedCatalog } from "../../assigned-catalog.js?material=1";
 import { notifyPracticeTabs, blocksPracticeTabs, revokesPractice, clearRevokedPractice } from '../revocation.js?material=1';
 import { browserData } from "../../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
 import { createSessionJournal } from "../session-journal.js";
-import { createSessionRecorder, scopedPartition } from "../session-recorder.js?coordination=1&passages=1&visits=1";
+import { createSessionRecorder, scopedPartition } from "../session-recorder.js?coordination=1&passages=1&visits=1&handoff=1&recovery=1";
 import { createUploadStatus } from "../upload-status.js";
-import { createSessionOwnership } from "../session-ownership.js";
+import { createSessionMarkerOwnership } from "../session-ownership.js?handoff=1";
 import { buildWeeklySummary } from "../weekly-summary-model.js";
 import { safeLocalStorage, summarySnapshot } from "../weekly-summary-cache.js";
 
@@ -54,8 +55,7 @@ async function initialize() {
   let accessBlocked = false;
   let authorizedOnline = false;
   const journal = createSessionJournal(window.indexedDB);
-  let locks = null;
-  try { locks = window.navigator.locks; } catch { /* Web Locks are unavailable. */ }
+  const locks = await availableLocks();
   const partitions = [userId, scopedPartition(userId)];
   const uploads = createUploadStatus();
   // Use the same access block as a denied summary read. A peer notice
@@ -68,7 +68,7 @@ async function initialize() {
     });
   } catch { /* Cross-tab notices are unavailable in this browser. */ }
   const recorders = partitions.map(partitionKey => createSessionRecorder({ userId, partitionKey, journal,
-    ownership: createSessionOwnership(locks, userId),
+    ownership: createSessionMarkerOwnership(locks, userId),
     syncWhenAnotherTabActive: true,
     submit: (event) => authorizedOnline && navigator.onLine
       ? browserData.ingestPractice(event, userId) : Promise.resolve({ outcome: "retry" }),

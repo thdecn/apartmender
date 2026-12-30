@@ -1,4 +1,5 @@
-import { openRound, limitMs } from './round.js';
+import { interruptionReason } from "../../../practice-pause.js";
+import { openRound, limitMs } from './round.js?recovery=1';
 import { writtenBars, ratingLabels } from './progress.js';
 import { createClick } from './click.js';
 import { fitInk } from '../../../card-viewport.js';
@@ -47,11 +48,11 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   } catch (error) { dispose(); throw error; }
   life.signal.throwIfAborted();
   let interruptions = 0;
-  function interrupt() {
+  function interrupt(reason) {
     interruptions++;
-    silence(); round.pause(); render();
+    silence(); round.pause(reason); render();
   }
-  click = clickFactory(interrupt);
+  click = clickFactory(() => interrupt("audio"));
   const title = document.createElement('h2'), prompt = document.createElement('p');
   const clock = document.createElement('p'), card = document.createElement('div');
   title.textContent = 'Coordination & Continuity';
@@ -65,10 +66,10 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   notice.setAttribute('role','status');
   root.replaceChildren(title, prompt, card, clock, controls, notice, storageWarning);
   const buttons = new Map();
-  function button(label, action) {
+  function button(label, action, {allowPortrait = false, allowSaving = false} = {}) {
     const control = document.createElement('button'); control.type = 'button'; control.textContent = label;
     control.onclick = async () => {
-      if (label !== 'Home' && !eligible()) { interrupt(); return; }
+      if (!availableNow(allowPortrait)) { interrupt(); return; }
       notice.textContent = '';
       try {
         const result = action(); if (life.signal.aborted) return; render(); await result;
@@ -77,7 +78,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
       }
       if (!life.signal.aborted) render();
     };
-    buttons.set(label, control); controls.append(control);
+    buttons.set(label, {control,allowPortrait,allowSaving}); controls.append(control);
   }
   button('Slower', () => round.adjust(-5)); button('Faster', () => round.adjust(5));
   let starting = false;
@@ -95,15 +96,35 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
       else await interrupted();
     } finally { starting = false; }
   }
-  button('Ready', () => begin(start, round.ready, () => {
-    const saved = round.ready();
-    round.pause();
-    return saved;
-  }));
+  let owns = true, resuming;
+  function timingChanged(value) {
+    owns = value;
+    if (life.signal.aborted) return;
+    if (owns) return render();
+    interrupt('ownership');
+    // A pending Resume can clear the persisted pause. Wait for begin()
+    // to restore it before the visit drains the checkpoint queue.
+    return resuming;
+  }
+  function ready() {
+    // A previous Ready may have lost ownership during authorization.
+    // Setup has no running timer, so allow a fresh attempt to claim it.
+    owns = true;
+    return begin(start && (() => start(timingChanged)), round.ready, () => {
+      const saved = round.ready();
+      round.pause();
+      return saved;
+    });
+  }
+  button('Ready', ready);
   button('Previous bar', () => round.browse(-1)); button('Next bar', () => round.browse(1));
   for (const [action,label] of Object.entries(ratingLabels)) button(label, () => round.rate(action));
-  button('Pause', interrupt);
-  button('Resume', () => begin(resume, round.resume, round.restorePause));
+  button('Pause', () => interrupt('manual'), {allowSaving:true});
+  button('Resume', async () => {
+    resuming = begin(() => round.authorizeResume(resume), round.resume, round.restorePause);
+    try { await resuming; }
+    finally { resuming = undefined; }
+  });
   button('Metronome', async () => {
     if (clickWanted) { silence(); return; }
     clickWanted = true;
@@ -114,9 +135,14 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
     }
   });
   button('Finish group without rating', () => round.skipFinal());
-  button('Retry save', () => round.retry());
-  button('Dismiss notice', () => options.store.acknowledge());
-  button('Home', () => { const {totalMs} = round.snapshot(); dispose(); onHome({activeMs:totalMs}); });
+  button('Retry save', () => round.retry(), {allowPortrait:true,allowSaving:true});
+  button('Dismiss notice', () => options.store.acknowledge(), {allowPortrait:true});
+  button('Home', () => {
+    const {totalMs} = round.snapshot();
+    if (life.signal.aborted) return; // The live round already expired.
+    dispose();
+    onHome({activeMs:totalMs});
+  }, {allowPortrait:true,allowSaving:true});
   function render() {
     const state = round.snapshot(), playing = state.phase === 'playing', final = state.phase === 'final';
     const inGroup = playing || final || state.phase === 'paused';
@@ -129,7 +155,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
       if ((!playing && state.phase !== 'opening') || state.retry) silence();
       else click.play(saving ? 0 : limitMs - state.elapsed);
     }
-    card.hidden = !inGroup;
+    card.hidden = !inGroup || inPortrait();
     const available = new Set(['Home']);
     const conflict = options.store.conflictNotice?.();
     if (state.phase === 'setup') {
@@ -172,26 +198,27 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
       available.add('Dismiss notice');
     }
     if (state.retry) available.add('Retry save');
-    if (inPortrait()) prompt.textContent = 'Rotate to landscape to continue.';
-    for (const [label,control] of buttons) {
+    if (inPortrait() && (inGroup || (state.phase === 'setup' && !unavailable))) prompt.textContent = 'Rotate to landscape to continue.';
+    for (const [label,{control,allowPortrait,allowSaving}] of buttons) {
       control.hidden = !available.has(label);
       const rating = Object.values(ratingLabels).includes(label);
-      control.disabled = (saving && !['Home','Pause','Retry save'].includes(label)) || (rating && !state.canRate);
+      control.disabled = (!owns && label !== "Home" && label !== "Ready") || !availableNow(allowPortrait) || (saving && !allowSaving) || (rating && !state.canRate);
     }
-    buttons.get('Metronome').setAttribute('aria-pressed',String(clickWanted));
+    buttons.get('Metronome').control.setAttribute('aria-pressed',String(clickWanted));
   }
   const portrait = window.matchMedia('(orientation: portrait)');
   // WebKit can deliver the previous MediaQueryList state until the change
   // event runs. Read the current viewport again before touching the recorder.
   const inPortrait = () => start && window.matchMedia('(orientation: portrait)').matches;
-  const eligible = () => !document.hidden && !inPortrait();
+  const availableNow = allowPortrait => !document.hidden && (allowPortrait || !inPortrait());
+  const eligible = () => owns && availableNow(false);
   function visibilityChanged() {
     if (eligible()) render();
-    else interrupt();
+    else interrupt(interruptionReason());
   }
   portrait.addEventListener('change', visibilityChanged, {signal:life.signal});
   document.addEventListener('visibilitychange', visibilityChanged, {signal:life.signal});
-  window.addEventListener('pagehide', interrupt, {signal:life.signal});
+  window.addEventListener('pagehide', () => interrupt(interruptionReason(true)), {signal:life.signal});
   render();
   if (round.snapshot().phase === 'setup') {
     try {

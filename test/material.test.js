@@ -5,7 +5,7 @@ import {schedule, passageState, studentCalendar} from '../docs/login/practice/ma
 test('missed days stay due, rests advance, day nine retires each passage independently', () => {
   const values = new Map();
   const storage = {getItem:k => values.get(k) ?? null, setItem:(k,v) => values.set(k,v),
-    update:(k,apply)=>values.set(k,apply(values.get(k) ?? null))};
+    dates:k=>Array.from(values).filter(([name])=>name.startsWith(k+'.visit.')).map(([,value])=>Number(value))};
   const passage = passageState(storage,'slot',46);
   passage.setDirection('backward');
   assert.equal(passageState(storage,'slot',46).backward(),true);
@@ -57,6 +57,9 @@ test('revocation removes only older generations in memory and on disk', () => {
     const scoped = [store,materialStorage('student',2),materialStorage('other',1)];
     for (const s of scoped) s.setItem('direction','forward');
     clearMaterial('student',1);
+    if (denied) assert.throws(()=>store.getItem('direction'), /unavailable/);
+    faults.denied = false;
+    retryMaterialWrites('student');
     assert.deepEqual(scoped.map(s=>s.getItem('direction')),[null,'forward','forward']);
   });
 });
@@ -98,7 +101,7 @@ test('quota recovery persists zone, direction and graduation when disk has not c
   assert.equal(retryMaterialWrites('student'),false);
   assert.equal(disk.getItem(key+'zone'),'Europe/Brussels');
   assert.equal(disk.getItem(key+'instruction.46.direction'),'backward');
-  assert.equal(JSON.parse(disk.getItem(key+'instruction.46')).day,9);
+  assert.equal(passageState(materialStorage('student',1),'instruction',46).read(9).complete,true);
 }));
 
 test('recovering denied storage preserves graduation and retries a missed completion',()=>withStorage((store,disk,faults)=>{
@@ -128,3 +131,28 @@ test('a peer cannot restore revoked writes after quota recovers',async ()=>{
     assert.equal(materialStorage('student',2).getItem('direction'),'backward');
   });
 });
+
+test('out-of-order visits from two tabs replay once by date, including rest days',()=>withStorage((store,disk,faults)=>{
+  const state = passageState(store,'instruction',46);
+  faults.full = true;
+  state.complete(3);
+  const scope = 'apartmender.material.v1.student.1.instruction.46.visit.';
+  for (const date of [1,2,4,5]) disk[scope+date] = String(date);
+  assert.deepEqual(state.read(5),{day:5,visits:1});
+  faults.full = false;
+  for (let retry=0;retry<2;retry++) assert.equal(retryMaterialWrites('student'),false);
+  assert.deepEqual(state.read(3),{day:3,visits:1});
+  assert.deepEqual(state.read(4),{day:4,rest:true});
+  assert.deepEqual(state.read(6),{day:6,rest:true});
+}));
+
+test('a revoked generation is purged after access to storage returns',()=>withStorage((store,disk,faults)=>{
+  store.setItem('direction','forward');
+  materialStorage('student',2).setItem('direction','backward');
+  faults.denied = true;
+  assert.equal(clearMaterial('student',1),false);
+  faults.denied = false;
+  retryMaterialWrites('student');
+  assert.equal(store.getItem('direction'),null);
+  assert.equal(materialStorage('student',2).getItem('direction'),'backward');
+}));

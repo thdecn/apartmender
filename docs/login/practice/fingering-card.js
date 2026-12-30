@@ -11,11 +11,30 @@ export function createFingeringCard({ browserData, visitContext, loadEdition = l
   const reload=document.createElement('button'),footer=document.createElement('div');
   let snapshot=null;
   footer.className='fingering-footer';panel.className='fingering-card';
-  const updateControls=()=>editor.show(snapshot,selected,edition?.score.index);
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.hidden = true;
+  retry.textContent = 'Retry unsaved fingerings';
+  retry.onclick = () => {
+    for (const draft of snapshot?.drafts ?? []) {
+      if (draft.status === 'unsaved') void view?.retry(draft.noteId);
+    }
+  };
+  function updateControls() {
+    editor.show(snapshot,selected,edition?.score.index);
+    const drafts = snapshot?.drafts ?? [];
+    reload.hidden = footer.parentNode !== panel && drafts.length > 0;
+    retry.hidden = footer.parentNode === panel || !drafts.some(d => d.status === 'unsaved');
+    if (!retry.hidden) status.textContent = 'Fingering unsaved. Retry before leaving this card.';
+  }
   function select(id){selected=id;updateControls();}
   reload.type='button';reload.textContent='Reload fingerings';
-  reload.addEventListener('click',()=>{if(active)void show(active);});
-  footer.append(status,reload);panel.append(scoreArea,controls,footer);
+  reload.addEventListener('click',()=>{
+    if (!active) return;
+    if (snapshot?.drafts?.length && !window.confirm('Discard pending fingering edits and reload saved fingerings?')) return;
+    void show(active);
+  });
+  footer.append(status,reload,retry);panel.append(scoreArea,controls,footer);
   // Note clicks must reach the renderer instead of starting the host's swipe capture.
   for (const type of ['pointerdown','pointerup']) panel.addEventListener(type, event => {
     if (event.target.closest('[data-note-id],button,select,label')) event.stopPropagation();
@@ -24,7 +43,7 @@ export function createFingeringCard({ browserData, visitContext, loadEdition = l
     generation++; controller?.abort(); renderer?.destroy(); renderer = null;
     view?.destroy(); view = null;
     if (!keepEdition) { edition?.release(); edition = null; }
-    selected = null; snapshot = null; active = null; editor.unavailable(''); panel.remove();
+    selected = null; snapshot = null; active = null; editor.unavailable(''); reload.hidden = false; retry.hidden = true; panel.remove();
   }
   async function show(input) {
     input.onDisplay?.(false);
@@ -52,7 +71,8 @@ export function createFingeringCard({ browserData, visitContext, loadEdition = l
         snapshot = data;
         if (data.outcome !== 'fingerings') {
           input.onDisplay?.(false); controls.hidden = true; renderer?.destroy();
-          status.textContent = 'Fingering access changed. Reopen this Piece after signing in.'; return;
+          retry.hidden = true; reload.hidden = false;
+          status.textContent = 'Fingering access changed. Return Home and reopen this Piece to edit. Only one personalized score can be edited per login.'; return;
         }
         const overrides = Object.fromEntries(data.overrides.map(row => [row.noteId,row]));
         for (const draft of data.drafts) overrides[draft.noteId] = draft.operation;
@@ -72,6 +92,7 @@ export function createFingeringCard({ browserData, visitContext, loadEdition = l
         visibleNoteIds:[...card.currentNoteIds,...card.previewNoteIds],
         measureIds:[card.currentMeasureId,...(card.previewMeasureId ? [card.previewMeasureId] : [])]});
       if (stale()) return;
+      if (result.outcome === 'fingering_access_denied') { await render(result); reload.disabled = false; return; }
       if (result.outcome !== 'fingerings') throw Error('Latest fingerings could not be loaded.');
       opened = true; await render(result);
     } catch (error) {
@@ -81,6 +102,13 @@ export function createFingeringCard({ browserData, visitContext, loadEdition = l
     }
     if (!stale()) reload.disabled = false;
   }
-  return { supports: piece => notationPilot.student && (piece.id === 'bach-bwv-779-invention-no-8'
-    || (['chopin-op28-no4-prelude','burgmuller-op-100-no-2-arabesque'].includes(piece.id) && ['left','right'].includes(piece.hands))), show, clear:() => reset(true) };
+  // Move only status and reload. The score and editing controls stay inert.
+  function placeNotice(overlay) {
+    const target = active && overlay ? overlay : panel;
+    if (footer.parentNode === target) return;
+    target.append(footer);
+    if (snapshot?.drafts?.length) updateControls();
+  }
+  return { placeNotice, supports: piece => notationPilot.student && (piece.id === 'bach-bwv-779-invention-no-8'
+    || (['chopin-op28-no4-prelude','burgmuller-op-100-no-2-arabesque'].includes(piece.id) && ['left','right'].includes(piece.hands))), show, clear:() => { reset(true); placeNotice(null); } };
 }

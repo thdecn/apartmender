@@ -405,8 +405,25 @@ test('the 24-hour limit starts at interruption, not the earlier rating checkpoin
   const recorder = createSessionRecorder({userId:'student',journal,now:() => time});
   await recorder.open(details);
   time = 5000;
-  await recorder.pause(3000,{lastActiveAt:3000,pausedAt:5000});
+  const marker = async () => Object.values((await journal.read('student')).open)[0];
+  await recorder.pause(3000,{lastActiveAt:3000,pausedAt:null});
+  assert.equal((await marker()).pausedAt,null);
+  await recorder.pause(3000,{lastActiveAt:3000,pausedAt:5000,reason:'portrait'});
+  assert.equal((await marker()).pauseReason,'portrait');
   time += 86399000;
   assert.equal(await recorder.resume(),true);
+  assert.equal((await marker()).pauseReason,undefined);
   await recorder.cancelOpen();
+});
+
+test("background sync reports retry when the durable queue cannot be read", async () => {
+  const status = new Promise(resolve => {
+    const recorder = createSessionRecorder({
+      userId: "student-a",
+      journal: { async read() { throw new Error("storage unavailable"); } },
+      onStatus: resolve,
+    });
+    recorder.syncInBackground();
+  });
+  assert.equal(await status, "retry");
 });

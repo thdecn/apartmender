@@ -1,4 +1,4 @@
-import { pauseExpired } from './session-recorder.js?coordination=1&passages=1&visits=1';
+import { pauseRemaining, resumeCheckpoint, writeCheckpoint } from '../../practice-pause.js';
 import { materialStorage } from './material-storage.js';
 import { materialEdition } from './material-edition.js';
 import { practiceAccessLost } from './practice-start.js?passages=1&coordination=1';
@@ -93,8 +93,9 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
   const {signal} = controller;
   const awake = createScreenAwake(navigator);
   const portrait = matchMedia('(orientation: portrait)');
-  const eligible = () => !document.hidden && !matchMedia('(orientation: portrait)').matches;
+  const eligible = () => !document.hidden && !portrait.matches && (!opening || lifecycle.ownsTiming());
   let leave, selected, runningSince, endedAt, cutoff, timer, closed = false, elapsed = 0;
+  let checkpoint;
   let opening, pending = Promise.resolve(), interrupted = false, busy = false;
   const done = new Promise(resolve => { leave = resolve; });
   const unwatch = browserData.watchPracticeIdentity(student, () => onAccessLost('identity_changed'));
@@ -108,14 +109,14 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
     const measured = elapsed + Math.max(0, performance.now() - runningSince);
     const now = Date.now();
     const late = Math.max(0, measured - limit, now - cutoff);
-    elapsed = Math.max(elapsed, measured - late);
+    elapsed = measured >= limit && now - cutoff <= measured - limit ? limit : Math.max(elapsed, measured - late);
     endedAt = now - Math.floor(late);
     runningSince = undefined;
     awake.setActive(false);
   }
   function exitVisit(credit = false) {
     if (runningSince === undefined && endedAt) {
-      if (pauseExpired(endedAt, Date.now())) return close();
+      if (pauseRemaining(endedAt, Date.now()) <= 0) return close();
       endedAt = Date.now();
     }
     close(credit);
@@ -132,10 +133,10 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
     close();
   }
   function tick() {
-    notice.textContent = [lifecycle.timeNotice(), lifecycle.materialNotice()].filter(Boolean).join(' ');
+    notice.textContent = lifecycle.materialNotice();
     if (runningSince !== undefined && Date.now() >= cutoff) return close();
     const active = elapsed + (runningSince === undefined ? 0 : performance.now() - runningSince);
-    if (runningSince === undefined && endedAt && pauseExpired(endedAt, Date.now())) return close();
+    if (runningSince === undefined && endedAt && pauseRemaining(endedAt, Date.now()) <= 0) return close();
     if (active >= limit) return close(true);
     const seconds = Math.ceil((limit - active)/1000);
     clock.value = Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0');
@@ -146,11 +147,28 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
     stop();
     if (elapsed === limit) return close(true);
     start.textContent = 'Resume';
-    pending = lifecycle.pause(elapsed,{lastActiveAt:endedAt}).catch(fail);
+    checkpoint = {elapsed,lastActiveAt:endedAt,pausedAt:endedAt,reason:'interrupted'};
+    pending = writeCheckpoint(lifecycle,checkpoint).catch(fail);
   }
   function visibility() {
     if (!eligible()) interrupt();
     start.disabled = busy || !eligible();
+    finish.disabled = busy || !opening || !eligible();
+  }
+  function ownershipChanged(owns) {
+    if (!owns) interrupt();
+    visibility();
+    return pending;
+  }
+  async function resume() {
+    const resumed = await resumeCheckpoint(lifecycle, Date.now(), checkpoint);
+    if (!resumed) return false;
+    // A transfer while the unpause write was in flight must leave a paused marker.
+    if (interrupted || closed || !eligible()) {
+      await writeCheckpoint(lifecycle,checkpoint);
+      return false;
+    }
+    return true;
   }
   async function begin() {
     if (runningSince !== undefined) return interrupt();
@@ -167,9 +185,15 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
       };
       if (!eligibleToday()) return close();
       if (!opening) {
-        opening = lifecycle.open(piece, signal);
+        opening = lifecycle.open(piece, signal, ownershipChanged);
         if (!await opening) return close();
-      } else if (!await lifecycle.resume()) return close();
+      } else {
+        pending = resume().catch(fail);
+        if (!await pending) {
+          if (!interrupted && !closed) close();
+          return;
+        }
+      }
       if (closed) return;
       if (!eligibleToday()) return close();
       cutoff = restBoundary(selected.state, calendarDay, Date.now(), limit);
@@ -207,7 +231,7 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
   home.hidden = true;
   sheet.hidden = false;
   try {
-    notice.textContent = [lifecycle.timeNotice(), lifecycle.materialNotice()].filter(Boolean).join(' ');
+    notice.textContent = lifecycle.materialNotice();
     root.replaceChildren(element('p','Loading schedule…'),button('Back',abort));
     timer = setInterval(tick, 250);
     const result = await Promise.race([browserData.readWeeklySummary(), done]);
@@ -224,11 +248,18 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
       state:passageState(storage, piece.instructionId, bars[offset].number),
     }));
     function render() {
-      try { chooser(root, passages, select, abort, fail, calendarDay()); } catch { fail(); }
+      if (closed || selected) return;
+      try { chooser(root, passages, select, abort, render, calendarDay()); }
+      catch {
+        root.replaceChildren(element('p','Saved progress unavailable. Check storage and retry.'),
+          button('Retry',render), button('Back',abort));
+      }
     }
     let today = calendarDay();
     render();
-    window.addEventListener('storage', () => { if (!selected) render(); }, {signal});
+    window.addEventListener('storage', event => {
+      if (!event.key || event.key.startsWith('apartmender.material.')) render();
+    }, {signal});
     clearInterval(timer);
     timer = setInterval(() => {
       tick();
@@ -244,7 +275,7 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
     sheet.replaceChildren();
     sheet.hidden = true;
     try {
-      await pending;
+      await pending.catch(() => {});
       if (await opening) await lifecycle.finish(elapsed, {closedSheet:true, endedAt});
     } catch { lifecycle.onUnavailable('Could not save practice time. Reopen to recover the last checkpoint.'); }
     unwatch();

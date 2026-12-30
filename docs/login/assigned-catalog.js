@@ -47,7 +47,7 @@ export async function loadAssignedCatalog({material = false} = {}) {
     material && supplement(materialFile, validateMaterial),
   ]);
   if (!Array.isArray(base)) return null;
-  const pieces = base.filter(piece => piece?.id && piece.id !== coordinationDeck.slug && piece.id !== materialDeck.slug);
+  const pieces = base.filter(piece => piece?.id && !assignedDeck(piece.id));
   if (materialPiece) pieces.push(materialPiece);
   if (coordination) pieces.push(coordination);
   return pieces;
@@ -58,6 +58,8 @@ export const materialDeck = {
   slug:'mozart-k545-1-new-material', position:3,
   version:'sha256:075d7c1b13c71321412d5a97db266bf46ad77b669cffe8cea715e89c56fec161',
 };
+
+export const assignedDeck = slug => [materialDeck,coordinationDeck].find(deck => deck.slug === slug);
 
 export function validateMaterial(records) {
   return fixedEdition(records, materialDeck.slug, materialDeck.version, [46,47,48,49,50,51,52,53]);

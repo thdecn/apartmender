@@ -10,7 +10,7 @@ export function studentCalendar(timeZone) {
 const practiceDays = [1,2,3,5,7,9];
 
 export function schedule(last, today) {
-  if (!last) return {day:1, visits:0};
+  if (last == null) return {day:1, visits:0};
   if (!practiceDays.includes(last.day) || !Number.isInteger(last.date) ||
       !Number.isSafeInteger(last.visits) || last.visits < 1) throw Error('Invalid schedule');
   if (last.day === 9) return {day:9, complete:true};
@@ -23,19 +23,24 @@ export function schedule(last, today) {
 
 export function passageState(storage, instruction, first) {
   const key = instruction + '.' + first;
-  const read = today => schedule(JSON.parse(storage.getItem(key)), today);
+  function read(today) {
+    // Retain an earlier compact checkpoint, then replay newer dated visits.
+    let last = JSON.parse(storage.getItem(key));
+    for (const date of storage.dates(key)) {
+      if (date > today) break;
+      const current = schedule(last, date);
+      if (current.complete || current.rest || last?.date > date) continue;
+      last = {day:current.day, date, visits:current.visits + 1};
+    }
+    return schedule(last, today);
+  }
   return {
     read,
     backward: () => storage.getItem(key + '.direction') === 'backward',
     setDirection: value => storage.setItem(key + '.direction', value),
     complete(date) {
-      storage.update(key, previous => {
-        const last = JSON.parse(previous);
-        const current = schedule(last, date);
-        if (current.complete || current.rest || last?.date > date) return previous;
-        return JSON.stringify({day:current.day, date, visits:current.visits + 1});
-      });
-    }
+      storage.setItem(key + '.visit.' + crypto.randomUUID(), String(date));
+    },
   };
 }
 
