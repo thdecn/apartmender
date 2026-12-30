@@ -102,7 +102,7 @@ async function initialize() {
       pendingProgress();
       pieceStatus.textContent = "Reconnect to reload your assignments.";
       piecesSection.hidden = false;
-      retryPlan = document.createElement("button");
+      const retryPlan = document.createElement("button");
       retryPlan.className = "text-btn";
       retryPlan.textContent = "Recheck assignments";
       retryPlan.onclick = () => void refreshHome();
@@ -113,7 +113,12 @@ async function initialize() {
     returnToStudentHome();
   });
   function returnToStudentHome() {
+    // A successful upload can now trigger navigation. Prevent another
+    // opening (including through an outstanding assignment refresh).
+    pageDeparted = true;
     recoveringRating = false;
+    piecesSection.hidden = true;
+    pieceList.replaceChildren();
     waitingForUpload = timeUnsaved();
     leaveOrWarn(location.href);
   }
@@ -388,9 +393,7 @@ async function initialize() {
     const pieces = document.querySelector('#coordination') ? home.pieces : home.pieces.filter(piece => !piece.coordination);
     coordinationAvailable = pieces.some(piece => piece.coordination);
     pendingProgress();
-    // After restoration, expose only the verified slot needed for replay.
-    // Reload the complete Home once the in-memory rating is resolved.
-    return recoveringRating ? pieces.filter(piece => piece.coordination) : pieces;
+    return pieces;
   }
   attempts = attemptJournal(current.userId, generationRead.credentialGeneration);
   function pendingProgress() {
@@ -414,7 +417,6 @@ async function initialize() {
   }
   const initialPieces = assignmentHome(assignmentRead.assignments);
   let homeRead = 0;
-  let retryPlan;
   const canRefreshHome = () => !pageDeparted && !leaving && !accessBlocked && practiceHost?.isHome();
   async function refreshHome() {
     if (!canRefreshHome()) return;
@@ -422,8 +424,6 @@ async function initialize() {
     const latest = await readPlan();
     if (request !== homeRead || !canRefreshHome()) return;
     if (latest.outcome === "assignments_loaded") {
-      retryPlan?.remove();
-      retryPlan = undefined;
       practiceHost.updatePieces(assignmentHome(latest.assignments));
     }
     if (practiceAccessLost(latest.outcome)) onRecorderStatus(latest.outcome);
@@ -512,7 +512,7 @@ async function initialize() {
       }
     },
     open: async (piece, signal) => {
-      if (accessBlocked) return false;
+      if (accessBlocked || pageDeparted || leaving) return false;
       homeRead++;
       const authority = await authorizeStart(piece, signal);
       if (signal?.aborted || leaving || accessBlocked) return false;

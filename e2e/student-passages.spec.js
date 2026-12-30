@@ -940,13 +940,18 @@ async function leaveWithUnsentRating(page,sheet) {
   await sheet.getByText('Home',{exact:true}).click();
 }
 
+async function replayRating(open,sheet) {
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('3/5 correct');
+}
+
 test('coordination retains an unsent rating when Weekly Summary navigation is cancelled', async ({page}) => {
   const {open,sheet} = await assignCoordination(page,false);
   await startSeededGroup(open,sheet);
   await leaveWithUnsentRating(page,sheet);
   await cancelDeparture(page,'#weekly-summary-link');
-  await open();
-  await sheet.getByText('Ready',{exact:true}).click(); await expect(sheet).toContainText('3/5 correct');
+  await replayRating(open,sheet);
 });
 
 for (const expired of [false,true]) test('coordination protects pending timing on Home with expired='+expired, async ({page}) => {
@@ -1331,10 +1336,13 @@ async function injectJournalFault(page, {write, fault, failures = 0}) {
   },{write,fault,failures});
 }
 
+const waitForHeldWrite = page => expect.poll(()=>page.evaluate(()=>Boolean(window.acknowledgeWrite))).toBe(true);
+const acknowledgeWrite = page => page.evaluate(()=>window.acknowledgeWrite());
+
 async function releaseDelayedWrite(page, delayMs) {
-  await expect.poll(()=>page.evaluate(()=>Boolean(window.acknowledgeWrite))).toBe(true);
+  await waitForHeldWrite(page);
   await page.clock.fastForward(delayMs);
-  await page.evaluate(()=>window.acknowledgeWrite());
+  await acknowledgeWrite(page);
 }
 
 test('lifecycle: a short pause crossing midnight keeps one event and excludes hidden time',async({page})=>{
@@ -1562,31 +1570,62 @@ for (const write of ['pause','resume']) test('lifecycle: coordination Resume jus
   await finishResumedCoordination(page,sheet,200);
 });
 
-for (const duringOpen of [false,true]) test('lifecycle: history restore preserves an unsent rating, duringOpen='+duringOpen,async({page})=>{
+async function startRatingRecovery(page) {
   const red = redSlot();
   red.instructionId = makeSlot(4).instructionId;
   slots[0] = red;
   const {open,sheet} = await assignCoordination(page,false);
   await startSeededGroup(open,sheet);
   await leaveWithUnsentRating(page,sheet);
+  return {open,sheet};
+}
+
+for (const duringOpen of [false,true]) test('lifecycle: history restore preserves an unsent rating, duringOpen='+duringOpen,async({page})=>{
+  const {open,sheet} = await startRatingRecovery(page);
   if (duringOpen) await injectJournalFault(page,{write:'resume',fault:'delay'});
   await redExerciseButton(page).click();
-  if (duringOpen) await expect.poll(()=>page.evaluate(()=>Boolean(window.acknowledgeWrite))).toBe(true);
+  if (duringOpen) await waitForHeldWrite(page);
   else await expect(page.locator('#practice')).toBeVisible();
   const failedRead = page.waitForEvent('requestfailed',request=>request.url().endsWith('/student_practice_slots_v1'));
   await page.route('**/rpc/student_practice_slots_v1',route=>route.abort(),{times:1});
   await restoreFromHistory(page);
   const retry = page.getByRole('button',{name:'Recheck assignments'});
   await expect(retry).toBeVisible();
-  if (duringOpen) await page.evaluate(()=>window.acknowledgeWrite());
+  if (duringOpen) await acknowledgeWrite(page);
   await failedRead;
   await expect(page.locator('#practice')).toBeHidden();
   await expect(redExerciseButton(page)).toBeHidden();
+  const assignment = slots[1];
+  slots[1] = null;
   await retry.click();
-  await open();
-  await sheet.getByText('Ready',{exact:true}).click();
-  await expect(sheet).toContainText('3/5 correct');
+  await expect(redExerciseButton(page)).toBeVisible();
+  await expect(page.getByRole('button',{name:'Coordination & Continuity'})).toBeHidden();
+  slots[1] = assignment;
+  await retry.click();
+  await replayRating(open,sheet);
   await sheet.getByText('Home',{exact:true}).click();
   await expect(redExerciseButton(page)).toBeVisible();
   await expect(page.locator('#weekly-summary-link')).toBeVisible();
+});
+
+test('lifecycle: replaying a rating cannot open another session during a pending memory upload',async({page})=>{
+  await useMemoryTiming(page);
+  const {open,sheet} = await startRatingRecovery(page);
+  const {held,release} = delayedResponse(page);
+  await page.route('**/rpc/student_ingest_practice_session_v2',async route=>{
+    await held;
+    await route.fallback();
+  });
+  await redExerciseButton(page).click();
+  await expect(page.locator('#practice')).toBeVisible();
+  await page.clock.fastForward(2500);
+  await restoreFromHistory(page);
+  await replayRating(open,sheet);
+  await sheet.getByText('Home',{exact:true}).click();
+  await expect(page.getByRole('link',{name:'Discard unsaved progress and continue'})).toBeVisible();
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  release();
+  await expect(page.locator('#weekly-summary-link')).toBeVisible();
+  await expect(redExerciseButton(page)).toBeVisible();
 });
