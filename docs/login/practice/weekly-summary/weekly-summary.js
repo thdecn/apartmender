@@ -1,3 +1,4 @@
+import { availableLocks } from '../clock-lock.js';
 import { loadAssignedCatalog } from "../../assigned-catalog.js";
 import { blocksPracticeTabs } from '../revocation.js';
 import { browserData } from "../../supabase.js?auth=operator-onboarding-v1&passages=1";
@@ -54,8 +55,7 @@ async function initialize() {
   let accessBlocked = false;
   let authorizedOnline = false;
   const journal = createSessionJournal(window.indexedDB);
-  let locks = null;
-  try { locks = window.navigator.locks; } catch { /* Web Locks are unavailable. */ }
+  const locks = await availableLocks();
   const partitions = [userId, scopedPartition(userId)];
   const uploads = createUploadStatus();
   // Use the same access block as a denied summary read. A peer notice

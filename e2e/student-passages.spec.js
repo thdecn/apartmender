@@ -2304,6 +2304,7 @@ test('handoff: a newer focus supersedes a delayed worker pause',async({page})=>{
   await timedVisit(page);
   await other.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
   await expect.poll(()=>page.evaluate(()=>Boolean(window.deliverMessage))).toBe(true);
+  await page.clock.fastForward(1);
   await foreground(page);
   await page.evaluate(()=>window.deliverMessage());
   await expect(other.locator('#piece-status')).toContainText('reopen the Piece');
@@ -2360,10 +2361,73 @@ for (const restricted of [true,false]) test('handoff: delayed worker renewal res
   await timedVisit(page);
   await page.evaluate(()=>{window.holdRenewal=true;});
   await foreground(page);
-  await page.clock.fastForward(1);
+  // The restricted case deliberately keeps both requests in the same tick.
+  if (!restricted) await page.clock.fastForward(1);
   await other.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
   await waitForPendingClock(other);
   await page.evaluate(()=>window.deliverMessage());
   await measure(other,4);
   await pausedTab(page,true);
+});
+
+test('handoff: a hidden owner releases before the browser can suspend it',async({page})=>{
+  const other = await practicePeer(page);
+  await useMemoryTiming(page);
+  await holdWorkerMessage(page,'pause');
+  await timedVisit(page);
+  await visibility(page,'hidden');
+  await pausedTab(page,true);
+  await startPeer(other);
+  await pausedTab(other,false);
+  await visibility(page,'visible');
+  await pausedTab(page,false);
+  await pausedTab(other,true);
+  await page.clock.fastForward(1500);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([4]);
+});
+
+async function restrictedBrowser(page, messaging) {
+  await useMemoryTiming(page);
+  await page.addInitScript(messaging=>{
+    window.SharedWorker = undefined;
+    window.Worker = undefined;
+    if (!messaging) window.BroadcastChannel = undefined;
+  },messaging);
+}
+
+test('handoff: online Practice works with guidance when all coordination is blocked',async({page})=>{
+  await restrictedBrowser(page,false);
+  await timedVisit(page);
+  await expect(page.locator('#practice')).toContainText('Use one practice tab');
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([2]);
+});
+
+test('handoff: messaging still pauses a peer when reliable coordination is blocked',async({page})=>{
+  const other = await practicePeer(page);
+  await restrictedBrowser(other,true);
+  await timedVisit(page);
+  await startPeer(other);
+  await expect(other.locator('#practice')).toContainText('Use one practice tab');
+  await pausedTab(page,true);
+  await foreground(page);
+  await pausedTab(other,true);
+  await pausedTab(page,false);
+});
+
+test('handoff: denied window and dedicated worker lock APIs preserve an online visit',async({page})=>{
+  await page.addInitScript(()=>{
+    window.SharedWorker = undefined;
+    Object.defineProperty(navigator,'locks',{value:{query:async()=>({held:[]}),
+      request:async()=>{throw new DOMException('Denied','SecurityError');}}});
+  });
+  await page.route('**/clock-worker.js',async route=>{
+    const response = await route.fetch();
+    await route.fulfill({response,body:"Object.defineProperty(navigator,'locks',{value:undefined});\n"+await response.text()});
+  });
+  await timedVisit(page);
+  await expect(page.locator('#practice')).toContainText('Use one practice tab');
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([2]);
 });

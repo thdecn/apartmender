@@ -4,9 +4,20 @@
 const name = 'apartmender-clock';
 const ticket = name + ':ticket:';
 
+// Some privacy modes expose the API but reject its operations.
+export async function availableLocks() {
+  try {
+    const locks = navigator.locks;
+    if (!locks?.query || !locks.request) return null;
+    await locks.query();
+    await locks.request(name + ':probe', {mode:'shared'}, () => {});
+    return locks;
+  } catch { return null; }
+}
+
 export function clockRequest(locks, {start, pause, done}) {
   let requested = false;
-  let latest, unpin;
+  let latest, unpin, pinnedTicket;
   let closed = false;
   done.then(() => {
     closed = true;
@@ -19,13 +30,21 @@ export function clockRequest(locks, {start, pause, done}) {
       if (closed || latest !== revision) return;
       const {held} = await locks.query();
       if (closed || latest !== revision) return;
-      if (held.some(lock => lock.name.startsWith(ticket) && Number(lock.name.slice(ticket.length)) > revision.order)) {
+      // A renewal cannot overtake another tab's pending transfer in
+      // the same clock tick. Fresh turns remain eligible on a tie.
+      const superseded = held.some(lock => {
+        if (!lock.name.startsWith(ticket) || lock.name === pinnedTicket) return false;
+        const order = Number(lock.name.slice(ticket.length).split(':')[0]);
+        return order > revision.order || (requested && order === revision.order);
+      });
+      if (superseded) {
         lost();
         return;
       }
       unpin?.();
       const pinned = new Promise(resolve => { unpin = resolve; });
-      locks.request(ticket + revision.order, {mode:'shared'}, () => pinned).catch(lost);
+      pinnedTicket = ticket + revision.order + ':' + revision.id;
+      locks.request(pinnedTicket, () => pinned).catch(lost);
       locks.request(name + ':foreground', {steal:true}, () => {
         if (!requested) {
           requested = true;

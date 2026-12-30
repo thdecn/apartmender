@@ -1,3 +1,4 @@
+import { availableLocks } from './clock-lock.js';
 import { loadAssignedCatalog } from "../assigned-catalog.js";
 import { verifiedGeneration } from './coordination/store.js';
 import { clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './revocation.js';
@@ -214,8 +215,7 @@ async function initialize() {
     journal = createMemorySessionJournal();
     memoryOnly = true;
   }
-  let locks = null;
-  try { locks = window.navigator.locks; } catch { /* Web Locks are unavailable. */ }
+  const locks = await availableLocks();
   let backlogJournal = null;
   if (!memoryOnly && !locks?.request) {
     // Keep older durable events retryable, but new Open markers must stay in
@@ -224,7 +224,12 @@ async function initialize() {
     journal = createMemorySessionJournal();
     memoryOnly = true;
   }
-  const timing = foregroundTiming(locks);
+  const singleTab = document.createElement('span');
+  singleTab.setAttribute('role','status');
+  const timing = foregroundTiming(locks, () => {
+    singleTab.textContent = 'Use one practice tab. This browser may count time twice.';
+    document.querySelector('#practice .practice-top').append(singleTab);
+  });
   let accessChannel = null;
   try {
     if (window.BroadcastChannel) {
@@ -501,7 +506,7 @@ async function initialize() {
   const lifecycle = {
     ownsTiming: timing.owns,
     onHome: refreshHome,
-    timeNotice: () => uploadMessage.textContent,
+    timeNotice: () => [uploadMessage.textContent, singleTab.textContent].filter(Boolean).join(' '),
     loadingNotice: () => hasVolatileWork() ? 'Unsaved practice. Keep this tab open.' : uploadMessage.textContent,
     accessScreen,
     onCoordinationHome() {

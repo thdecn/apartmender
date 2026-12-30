@@ -1,26 +1,40 @@
 import { clockRequest } from './clock-lock.js';
 
-export function foregroundTiming(locks) {
+export function foregroundTiming(locks, adviseSingleTab) {
   let onOwnershipChanged, turn;
   const owns = () => Boolean(turn?.running);
 
   async function relinquish(previous) {
     if (turn !== previous) return;
     turn = undefined;
-    previous.ready(false);
+    previous.resolveAcquired(false);
     try {
       if (previous.running) await onOwnershipChanged?.(false);
     } finally { previous.release(); }
   }
 
-  function cancelPending() {
-    if (turn && !turn.running) void relinquish(turn);
+  // Messaging is advisory for online, memory-only tabs that cannot use
+  // either lock manager or a shared worker. Never bypass a working lock.
+  let channel;
+  function announce() {
+    try { channel?.postMessage({order:turn.revision.order, limited:!!turn.limited}); }
+    catch { /* Single-tab guidance remains visible without messaging. */ }
   }
+  try {
+    channel = new BroadcastChannel('apartmender-practice-foreground');
+    channel.onmessage = ({data}) => {
+      if (!turn || (!turn.limited && !data?.limited)) return;
+      if (data?.order >= turn.revision.order) void relinquish(turn);
+      else if (data?.order < turn.revision.order) announce();
+    };
+  } catch { /* Messaging is unavailable in some privacy modes. */ }
 
   function foreground() {
     if (!onOwnershipChanged) return false;
     if (document.visibilityState !== 'visible') {
-      cancelPending();
+      // A background tab may be suspended after its visibility checkpoint.
+      // Relinquish now so another tab need not wake this page.
+      if (turn) void relinquish(turn);
       return false;
     }
     // Translate each window's monotonic clock to the shared time origin.
@@ -29,20 +43,30 @@ export function foregroundTiming(locks) {
     if (turn) {
       // A pause sent before this focus may still be in transit.
       turn.revision = revision;
+      announce();
       turn.claim?.(revision);
       return turn.acquired;
     }
     const next = {revision};
     turn = next;
+    announce();
     next.done = new Promise(resolve => { next.release = resolve; });
-    next.acquired = new Promise(resolve => { next.ready = resolve; });
+    next.acquired = new Promise(resolve => { next.resolveAcquired = resolve; });
     function start() {
       if (turn !== next) return;
       next.running = true;
       onOwnershipChanged(true);
-      next.ready(true);
+      next.resolveAcquired(true);
     }
     const pause = () => relinquish(next);
+    function limited() {
+      if (turn !== next || next.limited) return;
+      next.limited = true;
+      next.claim = undefined;
+      adviseSingleTab();
+      announce();
+      if (!next.running) start();
+    }
     if (locks?.request) {
       next.claim = clockRequest(locks, {start, pause, done:next.done});
       next.claim(next.revision);
@@ -53,10 +77,11 @@ export function foregroundTiming(locks) {
         try { worker = new SharedWorker(url, {type:'module'}); }
         catch { worker = new Worker(url, {type:'module'}); }
         const port = worker.port ?? worker;
-        worker.onerror = pause;
+        worker.onerror = limited;
         port.onmessage = ({data}) => {
-          if (turn !== next) return;
-          if (data === 'ready') {
+          if (turn !== next || next.limited) return;
+          if (data === 'unavailable') limited();
+          else if (data === 'ready') {
             next.claim = revision => port.postMessage(revision);
             next.claim(next.revision);
           } else if (data === 'start') start();
@@ -68,7 +93,7 @@ export function foregroundTiming(locks) {
             port.close();
           } else worker.terminate();
         });
-      } catch { void pause(); }
+      } catch { limited(); }
     }
     return next.acquired;
   }
