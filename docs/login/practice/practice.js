@@ -548,10 +548,15 @@ async function initialize() {
     },
     finish: async (elapsedMs, policy) => {
       try {
-        await recorder.finish(elapsedMs, policy ?? {closedSheet:accessBlocked});
-      } finally {
+        await recorder.finish(elapsedMs, policy);
+      } catch (error) {
+        // Access may have changed during an ordinary, retryable write.
+        if (!accessBlocked && !policy?.closedSheet) throw error;
         closeVisit();
+        if (policy?.closedSheet) throw error;
+        return recorder.finish(elapsedMs, {...policy, closedSheet:true});
       }
+      closeVisit();
     },
     onUnavailable: (message) => {
       if (accessBlocked) activityMessage.textContent = 'Practice time could not be saved. Reopen Practice to recover the last checkpoint.';

@@ -1289,18 +1289,26 @@ async function visibility(page, value) {
   },value);
 }
 
-async function marker(page) {
-  return page.evaluate(async id => {
-    const {createSessionJournal} = await import('/login/practice/session-journal.js');
-    const partition = await createSessionJournal(indexedDB).read(id+':slots-v2');
-    return Object.values(partition.open)[0];
-  },student);
+async function abruptReload(page) {
+  // Simulate process loss without any final lifecycle callbacks.
+  await page.evaluate(()=>{
+    for (const type of ['pagehide','visibilitychange']) {
+      window.addEventListener(type,event=>event.stopImmediatePropagation(),true);
+    }
+  });
+  await page.reload();
+  await expect(page.getByRole('button',{name:/Slot 1 .*Left hand/})).toBeVisible();
+}
+
+async function expectRecoveredVisit() {
+  await expect.poll(()=>uploads.length).toBe(1);
+  expect(uploads[0]).toMatchObject({durationSeconds:2,clientEndedAt:'2026-03-01T23:59:59.500Z'});
 }
 
 test('lifecycle: a short pause crossing midnight keeps one event and excludes hidden time',async({page})=>{
   await timedVisit(page);
   await visibility(page,'hidden');
-  await expect.poll(()=>marker(page)).toMatchObject({elapsedMs:2500,pauseReason:'hidden'});
+  await expect(page.locator('#practice')).toHaveJSProperty('inert',true);
   await page.clock.fastForward(dayMs-1);
   await visibility(page,'visible');
   await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
@@ -1323,36 +1331,45 @@ test('lifecycle: continuous pause expires in portrait at exactly 24 hours, witho
   await page.clock.fastForward(1);
   await expect(page.locator('#home')).toBeVisible();
   await expect(page.locator('#rotate-hint')).toBeHidden();
+  await expectRecoveredVisit();
+});
+
+test('lifecycle: the first callback after more than a day hidden expires the visit',async({page})=>{
+  await timedVisit(page);
+  await visibility(page,'hidden');
+  await page.clock.setSystemTime(new Date('2026-03-03T00:01:00Z'));
+  await visibility(page,'visible');
+  await expect(page.locator('#home')).toBeVisible();
+  await expectRecoveredVisit();
+});
+
+test('lifecycle: crash before the first pause discards an empty checkpoint and starts fresh',async({page})=>{
+  await timedVisit(page);
+  await abruptReload(page);
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await measure(page,4);
+  await expect(page.locator('#practice-timer-value')).toHaveText('0:00');
+  await page.clock.fastForward(3800);
+  await page.locator('#home-btn').click();
   await expect.poll(()=>uploads.length).toBe(1);
-  expect(uploads[0]).toMatchObject({durationSeconds:2,clientEndedAt:'2026-03-01T23:59:59.500Z'});
+  expect(uploads[0]).toMatchObject({durationSeconds:3,clientStartedAt:'2026-03-01T23:59:59.500Z'});
 });
 
 test('lifecycle: abrupt reload loses visible time since the last durable checkpoint',async({page})=>{
   await timedVisit(page);
   await page.setViewportSize({width:640,height:960});
-  await expect.poll(()=>marker(page)).toMatchObject({elapsedMs:2500,pauseReason:'portrait'});
+  await expect(page.locator('#rotate-hint')).toBeVisible();
   await page.setViewportSize({width:1024,height:768});
   await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
   await page.clock.fastForward(90000);
-  expect(await marker(page)).toMatchObject({elapsedMs:2500,pausedAt:null});
-  // Simulate process loss without any final lifecycle callbacks.
-  await page.evaluate(()=>{
-    for (const type of ['pagehide','visibilitychange']) {
-      window.addEventListener(type,event=>event.stopImmediatePropagation(),true);
-    }
-  });
-  await page.reload();
-  await expect(page.locator('#home')).toBeVisible();
-  await expect.poll(()=>uploads.length).toBe(1);
-  expect(uploads[0]).toMatchObject({durationSeconds:2,clientEndedAt:'2026-03-01T23:59:59.500Z'});
-  expect(await marker(page)).toBeUndefined();
+  await abruptReload(page);
+  await expectRecoveredVisit();
 });
 
-test('lifecycle: a failed checkpoint retries the same instant and persistent failure releases the sheet',async({page})=>{
-  await timedVisit(page);
-  await page.evaluate(()=>{
+async function failWrites(page, count) {
+  await page.evaluate(failures=>{
     const put = IDBObjectStore.prototype.put;
-    window.failures = 1;
+    window.failures = failures;
     IDBObjectStore.prototype.put = function(...args) {
       if (this.name==='students' && window.failures>0) {
         window.failures--;
@@ -1360,16 +1377,36 @@ test('lifecycle: a failed checkpoint retries the same instant and persistent fai
       }
       return put.apply(this,args);
     };
-  });
+  },count);
+}
+
+test('lifecycle: ordinary Home preserves a frozen end and duration through retry',async({page})=>{
+  await timedVisit(page);
+  await failWrites(page,1);
+  await page.locator('#home-btn').click();
+  const retry = page.getByRole('button',{name:'Retry saving'});
+  await expect(retry).toBeVisible();
+  await page.clock.fastForward(90000);
+  await page.setViewportSize({width:640,height:960});
+  await retry.click();
+  await expect(page.locator('#home')).toBeVisible();
+  await expectRecoveredVisit();
+});
+
+test('lifecycle: a failed checkpoint retries the same instant and persistent failure releases the sheet',async({page})=>{
+  await timedVisit(page);
+  await failWrites(page,1);
   await visibility(page,'hidden');
-  await expect.poll(()=>marker(page)).toMatchObject({elapsedMs:2500,pauseReason:'hidden'});
-  expect(await page.evaluate(()=>window.failures)).toBe(0);
+  await expect(page.locator('#practice')).toHaveJSProperty('inert',true);
+
   await visibility(page,'visible');
   await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
+  await page.clock.fastForward(8000);
   await page.evaluate(()=>{window.failures=4;});
   await page.setViewportSize({width:640,height:960});
   await expect(page.locator('#home')).toBeVisible();
-  await expect(page.getByText(/Practice could not be saved/)).toBeVisible();
+  await expect(page.getByText(/Reopen Practice to recover the last checkpoint/)).toBeVisible();
   expect(uploads).toEqual([]);
-  expect(await marker(page)).toMatchObject({elapsedMs:2500});
+  await abruptReload(page);
+  await expectRecoveredVisit();
 });

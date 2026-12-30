@@ -181,8 +181,28 @@ function mayTimePractice() {
 // Stop the in-memory clock synchronously, before any storage work.
 let paused;
 let finishing;
+let pendingEnd;
+function showEndRetry() {
+  const dialog = document.createElement("dialog");
+  dialog.setAttribute("aria-label", "Practice could not be saved");
+  dialog.textContent = "Practice could not be saved. Keep this tab open and try again.";
+  const retry = document.createElement("button");
+  retry.type = "button";
+  retry.className = "btn";
+  retry.textContent = "Retry saving";
+  retry.addEventListener("click", () => goHome());
+  dialog.addEventListener("cancel", event => event.preventDefault());
+  dialog.append(retry);
+  document.body.append(dialog);
+  dialog.showModal();
+  return dialog;
+}
+
+const currentPause = state => paused === state && !finishing;
+const canResume = () => mayTimePractice() && lifecycle.canContinue();
+
 function updateActiveTiming(departing = false) {
-  if (practiceEl.hidden || !practiceFlow || finishing) return;
+  if (practiceEl.hidden || !practiceFlow || finishing || pendingEnd) return;
   if (departing || !mayTimePractice()) {
     if (timerInterval !== null) {
       pausePracticeTimer();
@@ -207,7 +227,7 @@ async function checkpoint(state) {
   try {
     await save().catch(save);
   } catch {
-    if (paused === state && !finishing) void goHome();
+    if (currentPause(state)) void goHome();
   }
 }
 
@@ -218,9 +238,9 @@ function reconcilePause(state) {
     void goHome();
   } else {
     state.deadline = window.setTimeout(() => {
-      if (state === paused && !finishing) reconcilePause(state);
+      if (currentPause(state)) reconcilePause(state);
     }, remaining);
-    if (!state.resuming && mayTimePractice() && lifecycle.canContinue()) {
+    if (!state.resuming && canResume()) {
       state.resuming = true;
       state.pending = state.pending.then(() => resumePractice(state));
     }
@@ -228,23 +248,23 @@ function reconcilePause(state) {
 }
 
 async function resumePractice(state) {
-  if (finishing || paused !== state) return;
-  if (!mayTimePractice() || !lifecycle.canContinue()) {
+  if (!currentPause(state)) return;
+  if (!canResume()) {
     state.resuming = false;
     return;
   }
   try {
     if (!(await lifecycle.resume())) {
-      if (!finishing && paused === state) void goHome({ finalized: true });
+      if (currentPause(state)) void goHome({ finalized: true });
       return;
     }
   } catch {
-    if (!finishing && paused === state) void goHome();
+    if (currentPause(state)) void goHome();
     return;
   }
-  if (finishing || paused !== state) return;
+  if (!currentPause(state)) return;
   if (Date.now() - state.lastActiveAt >= lifecycle.pauseLimitMs) return void goHome();
-  if (!mayTimePractice() || !lifecycle.canContinue()) {
+  if (!canResume()) {
     state.resuming = false;
     state.pending = checkpoint(state);
     return;
@@ -428,14 +448,21 @@ async function closePractice(finalized) {
   if (!finalized && lifecycle && practiceFlow) {
     pausePracticeTimer();
     practiceEl.inert = true;
-    const endedAt = paused?.lastActiveAt ?? Date.now();
+    pendingEnd ??= { elapsed: currentElapsedPracticeMs(), endedAt: paused?.lastActiveAt ?? Date.now() };
+    const { elapsed, endedAt } = pendingEnd;
+    await paused?.pending;
     try {
-      await paused?.pending;
-      await lifecycle.finish(currentElapsedPracticeMs(), { closedSheet: true, endedAt });
+      await lifecycle.finish(elapsed, { closedSheet: Boolean(paused || practiceEl.hidden), endedAt });
     } catch {
+      if (!paused && !practiceEl.hidden) {
+        pendingEnd.dialog ??= showEndRetry();
+        return;
+      }
       failed = true;
     }
   }
+  pendingEnd?.dialog?.remove();
+  pendingEnd = undefined;
   paused = undefined;
   resetPracticeTimer();
   resetFit?.();
