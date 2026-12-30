@@ -47,11 +47,11 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   } catch (error) { dispose(); throw error; }
   life.signal.throwIfAborted();
   let interruptions = 0;
-  function interrupt() {
+  function interrupt(reason) {
     interruptions++;
-    silence(); round.pause(); render();
+    silence(); round.pause(reason); render();
   }
-  click = clickFactory(interrupt);
+  click = clickFactory(() => interrupt("audio"));
   const title = document.createElement('h2'), prompt = document.createElement('p');
   const clock = document.createElement('p'), card = document.createElement('div');
   title.textContent = 'Coordination & Continuity';
@@ -102,7 +102,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   }));
   button('Previous bar', () => round.browse(-1)); button('Next bar', () => round.browse(1));
   for (const [action,label] of Object.entries(ratingLabels)) button(label, () => round.rate(action));
-  button('Pause', interrupt);
+  button('Pause', () => interrupt('manual'));
   button('Resume', () => begin(() => round.authorizeResume(resume), round.resume, round.restorePause));
   button('Metronome', async () => {
     if (clickWanted) { silence(); return; }
@@ -187,11 +187,11 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   const eligible = () => !document.hidden && !inPortrait();
   function visibilityChanged() {
     if (eligible()) render();
-    else interrupt();
+    else interrupt(document.hidden ? 'hidden' : 'portrait');
   }
   portrait.addEventListener('change', visibilityChanged, {signal:life.signal});
   document.addEventListener('visibilitychange', visibilityChanged, {signal:life.signal});
-  window.addEventListener('pagehide', interrupt, {signal:life.signal});
+  window.addEventListener('pagehide', () => interrupt('departure'), {signal:life.signal});
   render();
   if (round.snapshot().phase === 'setup') {
     try {

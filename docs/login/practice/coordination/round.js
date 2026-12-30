@@ -18,13 +18,13 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
   let bpm = progress.bpm, order = [], index = 0, phase = remaining().length ? 'setup' : 'complete';
   let elapsed = 0, prior = 0, since = null, browsing, pending, saving = false;
   let resumeRequestedAt;
-  let pausedAt = null, interrupted = false, acceptAfter = -Infinity;
+  let pauseReason, pausedAt = null, interrupted = false, acceptAfter = -Infinity;
   const current = () => order[index] && describeGroup(progress, order[index]);
   const measuredElapsed = () => elapsed + (since === null ? 0 : Math.max(0, now() - since));
   const used = () => Math.min(limitMs, measuredElapsed());
   let lastActiveAt;
   function saveCheckpoint() {
-    checkpoint?.(prior + elapsed, {lastActiveAt:lastActiveAt ?? pausedAt, pausedAt});
+    checkpoint?.(prior + elapsed, {lastActiveAt:lastActiveAt ?? pausedAt, pausedAt, reason:pauseReason});
   }
   function stop() {
     if (since === null) return;
@@ -53,9 +53,12 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
     phase = interrupted ? 'paused' : 'playing';
     if (!interrupted) since = now();
   }
-  function pause() {
+  function pause(reason = "interrupted") {
     resumeRequestedAt = undefined;
-    if (order.length && !['complete','closed'].includes(phase)) pausedAt ??= wallTime();
+    if (order.length && !['complete','closed'].includes(phase) && pausedAt === null) {
+      pausedAt = wallTime();
+      pauseReason = reason;
+    }
     if (!interrupted && pausedAt !== null && since === null) saveCheckpoint();
     interrupted = true;
     tick();
@@ -161,6 +164,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
       if (canResume()) {
         resumeRequestedAt = undefined;
         pausedAt = null;
+        pauseReason = undefined;
         interrupted = false;
         if (elapsed === limitMs) phase = 'final';
         else showPrompt();

@@ -1647,6 +1647,21 @@ test('lifecycle: history restore during a failed Home save releases the visit',a
   await expect(page.locator('#practice')).toBeVisible();
 });
 
+test('lifecycle: portrait Home recovers while interrupted drill preparation is still pending',async({page})=>{
+  await startRatingRecovery(page);
+  const {held,release} = delayedResponse(page);
+  const bounds = '**/display-bounds.json';
+  await page.route(bounds,async route=>{ await held; await route.fallback(); });
+  const requested = page.waitForRequest(bounds);
+  await redExerciseButton(page).click();
+  await requested;
+  await page.setViewportSize({width:640,height:960});
+  await restoreFromHistory(page);
+  await expect(redExerciseButton(page)).toBeVisible();
+  await expect(page.locator('#weekly-summary-link')).toBeVisible();
+  release();
+});
+
 for (const duringOpen of [false,true]) test('lifecycle: history restore preserves an unsent rating, duringOpen='+duringOpen,async({page})=>{
   const {open,sheet} = await startRatingRecovery(page);
   if (duringOpen) await injectJournalFault(page,{write:'unpaused',fault:'delay'});

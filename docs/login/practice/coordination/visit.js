@@ -1,4 +1,4 @@
-import { resumeCheckpoint, retryOnce } from "../../../practice-pause.js";
+import { resumeCheckpoint, retryOnce, timingCheckpoint } from "../../../practice-pause.js";
 import { openCoordinationSheet } from './sheet.js?recovery=1';
 import { coordinationStore } from './store.js';
 
@@ -17,11 +17,12 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
   let dismissAuth;
   let checkpoints = Promise.resolve();
   let latestCheckpoint = {elapsed:0};
-  function checkpoint(elapsed, {lastActiveAt, pausedAt}) {
-    latestCheckpoint = {elapsed, lastActiveAt, pausedAt};
-    const save = () => lifecycle.pause(elapsed,{lastActiveAt,pausedAt:pausedAt ?? lastActiveAt});
+  function checkpoint(elapsed, detail) {
+    const snapshot = timingCheckpoint(elapsed, detail);
+    latestCheckpoint = snapshot;
+    const save = () => lifecycle.pause(elapsed, snapshot);
     // A rating checkpoint must still fail closed during an access check.
-    checkpoints = checkpoints.then(() => pausedAt === null ? save() : retryOnce(save)).catch(() => {
+    checkpoints = checkpoints.then(() => snapshot.pausedAt === null ? save() : retryOnce(save)).catch(() => {
       lifecycle.onUnavailable('Timing checkpoint failed. Return Home and check your connection.');
       leave();
     });

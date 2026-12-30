@@ -1,4 +1,4 @@
-import { pauseRemaining, resumeCheckpoint, retryOnce } from "./practice-pause.js";
+import { pauseRemaining, resumeCheckpoint, retryOnce, timingCheckpoint } from "./practice-pause.js";
 import { createPracticeFlow } from "./practice-flow.js?passages=1&focus=1";
 import { mountPracticeScreen } from "./practice-screen.js";
 import { attachCardSwipes } from "./card-swipes.js";
@@ -212,7 +212,7 @@ function updateActiveTiming(departing = false) {
       if (lifecycle) {
         const lastActiveAt = Date.now();
         const reason = departing ? "departure" : document.visibilityState === "visible" ? "portrait" : "hidden";
-        const checkpoint = Object.freeze({ lastActiveAt, reason, elapsed: currentElapsedPracticeMs() });
+        const checkpoint = timingCheckpoint(currentElapsedPracticeMs(), {lastActiveAt, reason});
         paused = { checkpoint };
         paused.pending = saveCheckpoint(paused);
       }
@@ -226,8 +226,7 @@ function updateActiveTiming(departing = false) {
 }
 
 async function saveCheckpoint(state) {
-  const { lastActiveAt, reason, elapsed } = state.checkpoint;
-  const save = () => lifecycle.pause(elapsed, { lastActiveAt, reason });
+  const save = () => lifecycle.pause(state.checkpoint.elapsed, state.checkpoint);
   try {
     await retryOnce(save);
   } catch {
@@ -407,7 +406,8 @@ async function startPiece(piece) {
     // Fetch all three cards before starting the clock or opening a journal entry.
     if (piece.drill) {
       try {
-        preparedDrillCards = await piece.drill.prepare(piece);
+        const cancelled = new Promise(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
+        preparedDrillCards = await Promise.race([piece.drill.prepare(piece), cancelled]);
       } catch {
         lifecycle?.onUnavailable?.(piece.drill.unavailable);
         return;
@@ -462,13 +462,13 @@ async function closePractice(finalized) {
     await paused?.pending;
     // A restore or access change can hide the sheet during a retryable write.
     // In that case settle the frozen visit once more without retaining ownership.
-    let closedSheet = !canRetry();
+    let manualRetryUnavailable = !canRetry();
     while (true) {
       try {
-        await lifecycle.finish(elapsed, { closedSheet, endedAt });
+        await lifecycle.finish(elapsed, { closedSheet: manualRetryUnavailable, endedAt });
         break;
       } catch {
-        if (closedSheet) {
+        if (manualRetryUnavailable) {
           failed = true;
           break;
         }
@@ -476,7 +476,7 @@ async function closePractice(finalized) {
           pendingEnd.dialog ??= showEndRetry();
           return;
         }
-        closedSheet = true;
+        manualRetryUnavailable = true;
       }
     }
   }
