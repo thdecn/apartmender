@@ -100,10 +100,7 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
 
   async function recoverPeer(id) {
     try {
-      const queued = await journal.change(partitionKey, partition => {
-        const marker = partition.open[id];
-        return marker && finalize(partition, id, marker.lastActiveAt, marker.elapsedMs);
-      });
+      const queued = await journal.change(partitionKey, partition => recoverAbandoned(partition, new Set([id])));
       if (queued) await sync();
     } catch { onStatus("retry"); }
   }

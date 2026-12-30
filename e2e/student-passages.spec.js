@@ -2261,3 +2261,49 @@ test('handoff: memory-only practice without window locks or SharedWorker still s
   await other.addInitScript(()=>{ window.SharedWorker = undefined; });
   await delayedHandoff(page,other);
 });
+
+for (const status of [401,403]) test('handoff: delayed '+status+' still clears Student content after losing timing',async({page})=>{
+  const other = await practicePeer(page);
+  const endpoint = '**/rpc/student_practice_generation_v1';
+  const {held,release} = delayedResponse(page);
+  await page.route(endpoint, async route=>{
+    await held;
+    await route.fulfill({status,json:status===403?{code:'42501'}:{}});
+  });
+  const request = page.waitForRequest(endpoint);
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await request;
+  await startPeer(other);
+  release();
+  await expect(page.locator('#name-display')).toBeEmpty();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  await expect(page.locator('#sync-status')).toContainText('Sign in again');
+});
+
+test('handoff: a newer focus supersedes a delayed worker pause',async({page})=>{
+  const other = await practicePeer(page);
+  await useMemoryTiming(page);
+  await page.addInitScript(()=>{
+    const WorkerConstructor = window.SharedWorker;
+    window.SharedWorker = class extends WorkerConstructor {
+      constructor(...args) {
+        super(...args);
+        this.port.addEventListener('message', event=>{
+          if (!event.data.pause || window.deliverPause) return;
+          event.stopImmediatePropagation();
+          window.deliverPause = this.port.onmessage.bind(this.port,event);
+        });
+      }
+    };
+  });
+  await timedVisit(page);
+  await other.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await expect.poll(()=>page.evaluate(()=>Boolean(window.deliverPause))).toBe(true);
+  await foreground(page);
+  await page.evaluate(()=>window.deliverPause());
+  await expect(other.locator('#piece-status')).toContainText('reopen the Piece');
+  await pausedTab(page,false);
+  await page.clock.fastForward(2000);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([4]);
+});

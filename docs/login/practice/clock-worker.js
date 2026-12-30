@@ -1,34 +1,46 @@
-import { claimClock } from './clock-lock.js';
+import { clockRequest } from './clock-lock.js';
+
+// On browsers with no lock manager, the SharedWorker waits for explicit
+// release from the current port before granting the most recent request.
+let owner, waiting;
+function sharedRequest(start, pause, done) {
+  const client = {
+    grant() { owner = client; start(); },
+    pause() { pause(client.revision); },
+  };
+  done.then(() => {
+    if (waiting === client) waiting = undefined;
+    if (owner !== client) return;
+    owner = undefined;
+    const next = waiting;
+    waiting = undefined;
+    next?.grant();
+  });
+  return revision => {
+    client.revision = revision;
+    if (waiting && waiting !== client) waiting.pause();
+    waiting = undefined;
+    if (owner === client) return;
+    if (!owner) client.grant();
+    else {
+      waiting = client;
+      owner.pause();
+    }
+  };
+}
 
 // A restricted window may have no lock manager. Join the same clock from
-// the worker if possible. Otherwise serialize memory-only tabs here.
-let previous = Promise.resolve();
-let latest;
-function claim(port) {
+// the worker if possible. Wait for the window to confirm after startup.
+function connect(port) {
   let release;
   const done = new Promise(resolve => { release = resolve; });
   const start = () => port.postMessage('start');
-  const pause = () => port.postMessage('pause');
-  port.onmessage = release;
+  const pause = revision => port.postMessage({pause:revision});
+  const claim = navigator.locks?.request
+    ? clockRequest(navigator.locks, start, pause, done)
+    : port === self ? pause : sharedRequest(start, pause, done);
+  port.onmessage = ({data}) => data === 'released' ? release() : claim(data);
   port.addEventListener('close', release);
-  if (navigator.locks?.request) {
-    claimClock(navigator.locks, start, pause, done);
-    return;
-  }
-  if (port === self) return pause();
-  latest?.();
-  latest = pause;
-  previous = previous.then(() => {
-    if (latest === pause) start();
-    return done;
-  });
-  done.then(() => { if (latest === pause) latest = undefined; });
-}
-
-// Loading a worker can take longer than a switch to another tab. Only a
-// still-current foreground request may take the clock once the worker loads.
-function connect(port) {
-  port.onmessage = ({data}) => { if (data === 'claim') claim(port); };
   port.postMessage('ready');
 }
 if ('onconnect' in self) self.onconnect = ({ports:[port]}) => connect(port);

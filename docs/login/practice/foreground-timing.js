@@ -1,4 +1,4 @@
-import { claimClock } from './clock-lock.js';
+import { clockRequest } from './clock-lock.js';
 
 export function foregroundTiming(locks) {
   let onOwnershipChanged, turn;
@@ -23,8 +23,12 @@ export function foregroundTiming(locks) {
       cancelPending();
       return false;
     }
-    if (turn) return turn.acquired;
-    const next = {};
+    if (turn) {
+      // A pause sent before this focus may still be in transit.
+      turn.claim?.(++turn.revision);
+      return turn.acquired;
+    }
+    const next = {revision:1};
     turn = next;
     next.done = new Promise(resolve => { next.release = resolve; });
     next.acquired = new Promise(resolve => { next.ready = resolve; });
@@ -36,7 +40,8 @@ export function foregroundTiming(locks) {
     }
     const pause = () => relinquish(next);
     if (locks?.request) {
-      claimClock(locks, start, pause, next.done);
+      next.claim = clockRequest(locks, start, pause, next.done);
+      next.claim(next.revision);
     } else {
       try {
         const url = new URL('./clock-worker.js', import.meta.url);
@@ -47,9 +52,11 @@ export function foregroundTiming(locks) {
         worker.onerror = pause;
         port.onmessage = ({data}) => {
           if (turn !== next) return;
-          if (data === 'ready') port.postMessage('claim');
-          else if (data === 'start') start();
-          else void pause();
+          if (data === 'ready') {
+            next.claim = revision => port.postMessage(revision);
+            next.claim(next.revision);
+          } else if (data === 'start') start();
+          else if (data.pause === next.revision) void pause();
         };
         next.done.then(() => {
           if (worker.port) {

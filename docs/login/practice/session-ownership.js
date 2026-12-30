@@ -26,7 +26,7 @@ export function createSessionOwnership(locks, userId) {
 
 // Older clients still require exclusive access to sweep
 // the whole journal. New visits share that guard and pin their own marker.
-export function createVisitOwnership(locks, userId) {
+export function createSessionMarkerOwnership(locks, userId) {
   const name = 'apartmender-practice:' + userId;
   if (!locks?.request) return createSessionOwnership(null, userId);
   const marker = id => name + ':visit:' + id;

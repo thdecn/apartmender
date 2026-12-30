@@ -10,7 +10,7 @@ import { buildAssignmentHome, studentComments } from "./student-home.js?passages
 import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js?coordination=1&handoff=1&recovery=1";
 import { createSessionRecorder, scopedPartition } from "./session-recorder.js?coordination=1&passages=1&visits=1&handoff=1&recovery=1";
 import { createUploadStatus } from "./upload-status.js";
-import { createSessionOwnership, createVisitOwnership } from "./session-ownership.js?handoff=1";
+import { createSessionOwnership, createSessionMarkerOwnership } from "./session-ownership.js?handoff=1";
 import { foregroundTiming } from "./foreground-timing.js";
 import { createPracticeStart, practiceAccessLost, readUntilCancelled, stillAssigned } from "./practice-start.js?passages=1&coordination=1";
 import { safeLocalStorage, summarySnapshot } from "./weekly-summary-cache.js";
@@ -311,7 +311,7 @@ async function initialize() {
       const options = {userId: current.userId, partitionKey, submit: event => accessBlocked || leaving
         ? Promise.resolve({outcome:"retry"}) : browserData.ingestPractice(event, current.userId)};
       const currentRecorder = createSessionRecorder({...options, journal, onStatus:(state,generation) => queueStatus(partitionKey,state,generation),
-        ownership: memoryOnly ? undefined : createVisitOwnership(locks, current.userId),
+        ownership: memoryOnly ? undefined : createSessionMarkerOwnership(locks, current.userId),
         syncWhenAnotherTabActive: Boolean(accessChannel)});
       recorders.push(currentRecorder);
       if (backlogJournal) recorders.push(createSessionRecorder({...options, journal:backlogJournal, onStatus:(state,generation) => queueStatus("backlog:"+partitionKey,state,generation),
@@ -533,7 +533,14 @@ async function initialize() {
             await changed(owns);
             if (!owns) await previousVisitStart;
           }, signal),
-          authorizeStart(piece, signal),
+          authorizeStart(piece, signal).then(result => {
+            // Access denial supersedes both preparation and clock ownership.
+            if (!signal.aborted && practiceAccessLost(result.outcome)) {
+              onRecorderStatus(result.outcome);
+              pieceStatus.textContent = "Account access has changed. Please sign in again.";
+            }
+            return result;
+          }),
           prepare?.(),
         ]);
         if (prepared === false || signal.aborted || !canContinue()) return false;
@@ -555,11 +562,6 @@ async function initialize() {
       if (authority.outcome === "archived") {
         practiceHost.updatePieces(assignmentHome(authority.assignments));
         pieceStatus.textContent = piece.instructionId ? "The assignments changed. Choose a current slot." : "This Piece is no longer assigned.";
-        return false;
-      }
-      if (practiceAccessLost(authority.outcome)) {
-        onRecorderStatus(authority.outcome);
-        pieceStatus.textContent = "Account access has changed. Please sign in again.";
         return false;
       }
       if (authority.outcome !== "ready") {
