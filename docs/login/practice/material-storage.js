@@ -5,7 +5,18 @@ import { safeLocalStorage } from './weekly-summary-cache.js';
 const pending = new Map();
 const prefix = student => 'apartmender.material.v1.' + student + '.';
 const cleanup = new Map();
-const cleanupKey = student => 'apartmender.material-cleanup.' + student;
+const cleanupPrefix = 'apartmender.material-cleanup.';
+const cleanupKey = student => cleanupPrefix + student;
+
+// Sign-out destroys the practice page. Resume only recorded revocations,
+// including an erased account that will never have another authenticated visit.
+export function resumeMaterialCleanup() {
+  try {
+    for (const key of Object.keys(window.sessionStorage)) {
+      if (key.startsWith(cleanupPrefix)) retryCleanup(key.slice(cleanupPrefix.length));
+    }
+  } catch { /* No readable session storage. */ }
+}
 
 function disk() {
   const storage = safeLocalStorage();
@@ -13,12 +24,20 @@ function disk() {
   return storage;
 }
 
+const preference = key => key.endsWith('.direction') || key.endsWith('.zone');
+function unpack(raw) {
+  return raw?.startsWith('{') ? JSON.parse(raw) : {value:raw, at:-1};
+}
+
 function flush(key) {
   if (!pending.has(key)) return;
   try {
     const storage = disk();
     const value = pending.get(key);
-    if (storage.getItem(key) !== value) storage.setItem(key, value);
+    const current = storage.getItem(key);
+    // The order belongs to the original choice, never to the retry.
+    const superseded = preference(key) && unpack(current).at >= unpack(value).at;
+    if (!superseded && current !== value) storage.setItem(key, value);
     pending.delete(key);
   } catch { /* Retry on the next read, visit or departure. */ }
 }
@@ -41,11 +60,13 @@ export function materialStorage(student, generation) {
     getItem(name) {
       const key = scope + name;
       flush(key);
-      return pending.get(key) ?? disk().getItem(key);
+      const raw = pending.get(key) ?? disk().getItem(key);
+      return preference(key) ? unpack(raw).value : raw;
     },
     setItem(name, value) {
       const key = scope + name;
-      pending.set(key, value);
+      pending.set(key, preference(key)
+        ? JSON.stringify({value, at:performance.timeOrigin + performance.now()}) : value);
       flush(key);
     },
     dates(name) {
@@ -73,7 +94,10 @@ export function forgetMaterialMemory(student, through) {
 
 function retryCleanup(student) {
   let through = cleanup.get(student) ?? 0;
-  try { through = Math.max(through, Number(window.sessionStorage.getItem(cleanupKey(student))) || 0); }
+  try {
+    const saved = Number(window.sessionStorage.getItem(cleanupKey(student)));
+    if (Number.isSafeInteger(saved)) through = Math.max(through, saved);
+  }
   catch { /* The in-memory cutoff remains available. */ }
   if (through) clearMaterial(student, through);
 }

@@ -1,7 +1,7 @@
 import { availableLocks } from './clock-lock.js';
 import { loadAssignedCatalog } from "../assigned-catalog.js?material=1";
 import { verifiedGeneration } from './coordination/store.js';
-import { forgetMaterialMemory, retryMaterialWrites } from "./material-storage.js";
+import { clearMaterial, forgetMaterialMemory, retryMaterialWrites } from "./material-storage.js";
 import { notifyPracticeTabs, clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './revocation.js?material=1';
 import { attemptJournal, hasMemoryAttempts } from './coordination/attempts.js';
 import { materialVisit } from './material.js';
@@ -373,6 +373,10 @@ async function initialize() {
     return;
   }
 
+  // The backend only advances generations on a hard revocation. A fresh
+  // login can finish cleanup even if the rejected tab is already gone.
+  const generation = generationRead.credentialGeneration;
+  if (generation > 1) clearMaterial(current.userId, generation - 1);
   const result = await browserData.readStudent();
   if (leaving || accessBlocked) return;
   if (result.outcome === "unauthenticated") {

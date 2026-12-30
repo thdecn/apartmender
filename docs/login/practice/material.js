@@ -136,7 +136,7 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
     notice.textContent = lifecycle.materialNotice();
     if (runningSince !== undefined && Date.now() >= cutoff) return close();
     const active = elapsed + (runningSince === undefined ? 0 : performance.now() - runningSince);
-    if (runningSince === undefined && endedAt && pauseRemaining(endedAt, Date.now()) <= 0) return close();
+    if (!busy && runningSince === undefined && endedAt && pauseRemaining(endedAt, Date.now()) <= 0) return close();
     if (active >= limit) return close(true);
     const seconds = Math.ceil((limit - active)/1000);
     clock.value = Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0');
@@ -145,10 +145,10 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
     interrupted = true;
     if (runningSince === undefined) return;
     stop();
-    if (elapsed === limit) return close(true);
     start.textContent = 'Resume';
     checkpoint = {elapsed,lastActiveAt:endedAt,pausedAt:endedAt,reason:'interrupted'};
     pending = writeCheckpoint(lifecycle,checkpoint).catch(fail);
+    if (elapsed === limit) close(true);
   }
   function visibility() {
     if (!eligible()) interrupt();
@@ -160,8 +160,8 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
     visibility();
     return pending;
   }
-  async function resume() {
-    const resumed = await resumeCheckpoint(lifecycle, Date.now(), checkpoint);
+  async function resume(eligibleAt) {
+    const resumed = await resumeCheckpoint(lifecycle, eligibleAt, checkpoint);
     if (!resumed) return false;
     // A transfer while the unpause write was in flight must leave a paused marker.
     if (interrupted || closed || !eligible()) {
@@ -173,6 +173,7 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
   async function begin() {
     if (runningSince !== undefined) return interrupt();
     if (busy || closed || !eligible()) return;
+    const eligibleAt = Date.now();
     busy = true;
     start.disabled = true;
     interrupted = false;
@@ -188,7 +189,7 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
         opening = lifecycle.open(piece, signal, ownershipChanged);
         if (!await opening) return close();
       } else {
-        pending = resume().catch(fail);
+        pending = resume(eligibleAt).catch(fail);
         if (!await pending) {
           if (!interrupted && !closed) close();
           return;
@@ -240,7 +241,7 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
     const zone = result.summary?.week?.studentTimeZone ?? storage.getItem('zone');
     if (!zone) throw Error('Missing Student Timezone');
     calendarDay = studentCalendar(zone);
-    storage.setItem('zone', zone);
+    if (result.summary) storage.setItem('zone', zone);
     const bars = imagePassageEdition(piece).bars;
     const passages = [0,4].map(offset => ({
       label:'Bars ' + bars[offset].number + '–' + bars[offset+3].number,
@@ -258,7 +259,13 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
     let today = calendarDay();
     render();
     window.addEventListener('storage', event => {
-      if (!event.key || event.key.startsWith('apartmender.material.')) render();
+      if (event.key && !event.key.startsWith('apartmender.material.')) return;
+      if (!selected) return render();
+      try {
+        const status = selected.state.read(calendarDay());
+        if (status.rest || status.complete) return close();
+        if (runningSince !== undefined) cutoff = restBoundary(selected.state, calendarDay, Date.now(), limit);
+      } catch { fail(); }
     }, {signal});
     clearInterval(timer);
     timer = setInterval(() => {

@@ -99,8 +99,8 @@ test('quota recovery persists zone, direction and graduation when disk has not c
   assert.equal(retryMaterialWrites('student'),true);
   faults.full = false;
   assert.equal(retryMaterialWrites('student'),false);
-  assert.equal(disk.getItem(key+'zone'),'Europe/Brussels');
-  assert.equal(disk.getItem(key+'instruction.46.direction'),'backward');
+  assert.equal(JSON.parse(disk.getItem(key+'zone')).value,'Europe/Brussels');
+  assert.equal(JSON.parse(disk.getItem(key+'instruction.46.direction')).value,'backward');
   assert.equal(passageState(materialStorage('student',1),'instruction',46).read(9).complete,true);
 }));
 
@@ -155,4 +155,18 @@ test('a revoked generation is purged after access to storage returns',()=>withSt
   retryMaterialWrites('student');
   assert.equal(store.getItem('direction'),null);
   assert.equal(materialStorage('student',2).getItem('direction'),'backward');
+}));
+
+test('older unsaved directions and timezone cannot supersede a later peer choice',()=>withStorage((store,disk,faults)=>{
+  faults.full = true;
+  store.setItem('instruction.46.direction','backward');
+  store.setItem('zone','Europe/Brussels');
+  faults.full = false;
+  const at = performance.timeOrigin + performance.now() + 1;
+  for (const [name,value] of [['instruction.46.direction','forward'],['zone','UTC']]) {
+    disk.setItem('apartmender.material.v1.student.1.'+name,JSON.stringify({value,at}));
+  }
+  assert.equal(retryMaterialWrites('student'),false);
+  assert.equal(store.getItem('instruction.46.direction'),'forward');
+  assert.equal(store.getItem('zone'),'UTC');
 }));

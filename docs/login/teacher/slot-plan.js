@@ -1,4 +1,4 @@
-import { coordinationVersion, materialDeck } from '../assigned-catalog.js?material=1';
+import { assignedDeck, coordinationVersion, materialDeck } from '../assigned-catalog.js?material=1';
 import { coordinationDeck } from '../practice/coordination/progress.js';
 import { imagePassageEdition, cardsForPassage } from '../../passage-catalog.js';
 import { validateCatalog } from '../../piece-catalog.js';
@@ -54,8 +54,8 @@ export function editSlot(saved) {
 }
 
 export function allowedInSlot(slug, position) {
-  if (slug === materialDeck.slug) return position === materialDeck.position;
-  return slug !== coordinationDeck.slug || position === coordinationDeck.position;
+  const deck = assignedDeck(slug);
+  return !deck || position === deck.position;
 }
 
 export function requestedSlot(draft, catalogue, position) {

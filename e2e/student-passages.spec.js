@@ -2875,3 +2875,66 @@ test('New Material drains a pause before another tab starts and requires Resume 
   await click('Finish visit');
   await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([5]);
 });
+
+test('New Material stops when a delayed peer visit reveals a rest day',async({page})=>{
+  const peer = await practicePeer(page);
+  const {root,open,click} = await assignMaterial(page,new Date('2026-12-20T12:00:00Z'));
+  const key = 'apartmender.material.v1.'+student+'.1.'+slots[2].instructionId+'.46';
+  const date = await page.evaluate(()=>Math.floor(Date.now()/86400000));
+  await page.evaluate(({key,date})=>localStorage.setItem(key,JSON.stringify({day:2,date:date-2,visits:1})),{key,date});
+  await open();
+  await click(/Bars 46/);
+  await click('Start');
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(2400);
+  await peer.evaluate(({key,date})=>localStorage.setItem(key+'.visit.late',String(date-1)),{key,date});
+  await expect(root).toBeHidden();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([2]);
+  await open();
+  await expect(root.getByRole('button',{name:/Bars 46/})).toContainText('Rest');
+});
+
+test('New Material cleans an old generation on a fresh login without the revoked tab',async({page})=>{
+  const prefix = 'apartmender.material.v1.'+student+'.';
+  await page.evaluate(prefix=>{
+    for (const gen of [1,2]) localStorage.setItem(prefix+gen+'.zone','UTC');
+  },prefix);
+  await page.route('**/rpc/student_practice_generation_v1',route=>route.fulfill({json:{
+    contractVersion:1,outcome:'generation',credentialGeneration:2,
+  }}));
+  await page.reload();
+  await expect(page.getByRole('button',{name:/Slot 1 .*Left hand/})).toBeVisible();
+  expect(await page.evaluate(prefix=>[1,2].map(gen=>localStorage.getItem(prefix+gen+'.zone')),prefix)).toEqual([null,'UTC']);
+});
+
+test('New Material retries a failed purge on Login without signing back in',async({page})=>{
+  const key = 'apartmender.material.v1.'+student+'.1.zone';
+  await page.evaluate(async({key,student})=>{
+    const {clearMaterial} = await import('/login/practice/material-storage.js');
+    localStorage.setItem(key,'UTC');
+    Storage.prototype.removeItem = ()=>{throw Error('denied');};
+    clearMaterial(student,1);
+  },{key,student});
+  await page.route('**/login/login.js*',route=>route.fulfill({contentType:'text/javascript',body:''}));
+  await page.goto(site.origin+'/login/');
+  await expect.poll(()=>page.evaluate(key=>localStorage.getItem(key),key)).toBeNull();
+});
+
+test('New Material accepts Resume just before expiry even when the checkpoint settles later',async({page})=>{
+  const {root,open,click} = await assignMaterial(page,new Date('2026-12-20T12:00:00Z'));
+  await open();
+  await click(/Bars 46/);
+  await page.clock.pauseAt(new Date('2026-12-20T12:01:00Z'));
+  await click('Start');
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(2500);
+  await click('Pause');
+  await page.clock.fastForward(dayMs-1);
+  await injectJournalFault(page,{write:'unpaused',fault:'delay'});
+  await click('Resume');
+  await releaseDelayedWrite(page,500);
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(2000);
+  await click('Finish visit');
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([4]);
+});
