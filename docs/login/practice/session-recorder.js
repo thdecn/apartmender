@@ -1,6 +1,6 @@
 export const scopedPartition = userId => userId + ":slots-v2";
 
-const PAUSE_LIMIT_MS = 24 * 60 * 60 * 1000;
+export const PAUSE_LIMIT_MS = 24 * 60 * 60 * 1000;
 export const pauseExpired = (pausedAt, instant) => pausedAt !== null && instant - pausedAt >= PAUSE_LIMIT_MS;
 const ACKNOWLEDGED = new Set(["accepted", "duplicate"]);
 const PERMANENT = new Set([
@@ -160,7 +160,7 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
         throw error;
       }
     },
-    async pause(elapsedMs, {lastActiveAt = now(), pausedAt = lastActiveAt} = {}) {
+    async pause(elapsedMs, {lastActiveAt = now(), pausedAt = lastActiveAt, reason = "interrupted"} = {}) {
       if (!activeId) return;
       await journal.change(partitionKey, (partition) => {
         const marker = partition.open[activeId];
@@ -168,6 +168,7 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
         marker.elapsedMs = elapsedMs;
         marker.lastActiveAt = lastActiveAt;
         marker.pausedAt = pausedAt;
+        marker.pauseReason = reason;
       });
     },
     async resume() {
@@ -181,6 +182,7 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
           return false;
         }
         marker.pausedAt = null;
+        delete marker.pauseReason;
         return true;
       });
       if (!resumed) {
@@ -199,7 +201,7 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
         // An explicit end comes from the sheet's last active instant.
         // Forced exits from ordinary practice still honor the pause marker.
         const paused = endedAt === undefined && marker.pausedAt !== null;
-        finalize(partition, id, paused ? marker.pausedAt : finishedAt, paused ? marker.elapsedMs : elapsedMs);
+        finalize(partition, id, paused ? marker.lastActiveAt : finishedAt, paused ? marker.elapsedMs : elapsedMs);
       });
       // A closed sheet has no retry button. Retry the same event once, then
       // release ownership so another visit can recover the durable checkpoint.

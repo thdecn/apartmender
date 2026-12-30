@@ -1268,3 +1268,108 @@ test('Student Home pairs the two Coordination accents and keeps the ordinary slo
   }
   await expect(buttons.last()).toHaveCSS('border-inline-start-width','1px');
 });
+
+const dayMs = 24 * 60 * 60 * 1000;
+
+async function timedVisit(page) {
+  await page.clock.install({time:new Date('2026-03-01T23:59:00Z')});
+  await page.reload();
+  const first = page.getByRole('button',{name:/Slot 1 .*Left hand/});
+  await expect(first).toBeVisible();
+  await page.clock.pauseAt(new Date('2026-03-01T23:59:57Z'));
+  await first.click();
+  await measure(page,4);
+  await page.clock.fastForward(2500);
+}
+
+async function visibility(page, value) {
+  await page.evaluate(state => {
+    Object.defineProperty(document,'visibilityState',{configurable:true,value:state});
+    document.dispatchEvent(new Event('visibilitychange'));
+  },value);
+}
+
+async function marker(page) {
+  return page.evaluate(async id => {
+    const {createSessionJournal} = await import('/login/practice/session-journal.js');
+    const partition = await createSessionJournal(indexedDB).read(id+':slots-v2');
+    return Object.values(partition.open)[0];
+  },student);
+}
+
+test('lifecycle: a short pause crossing midnight keeps one event and excludes hidden time',async({page})=>{
+  await timedVisit(page);
+  await visibility(page,'hidden');
+  await expect.poll(()=>marker(page)).toMatchObject({elapsedMs:2500,pauseReason:'hidden'});
+  await page.clock.fastForward(dayMs-1);
+  await visibility(page,'visible');
+  await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
+  await page.clock.fastForward(1800);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.length).toBe(1);
+  expect(uploads[0]).toMatchObject({durationSeconds:4,clientEndedAt:'2026-03-03T00:00:01.299Z'});
+});
+
+test('lifecycle: continuous pause expires in portrait at exactly 24 hours, without a resume',async({page})=>{
+  await timedVisit(page);
+  await visibility(page,'hidden');
+  await page.clock.fastForward(1000);
+  await page.setViewportSize({width:640,height:960});
+  await visibility(page,'visible');
+  await expect(page.locator('#rotate-hint')).toBeVisible();
+  await expect(page.locator('#practice')).toHaveJSProperty('inert',true);
+  await page.clock.fastForward(dayMs-1001);
+  await expect(page.locator('#home')).toBeHidden();
+  await page.clock.fastForward(1);
+  await expect(page.locator('#home')).toBeVisible();
+  await expect(page.locator('#rotate-hint')).toBeHidden();
+  await expect.poll(()=>uploads.length).toBe(1);
+  expect(uploads[0]).toMatchObject({durationSeconds:2,clientEndedAt:'2026-03-01T23:59:59.500Z'});
+});
+
+test('lifecycle: abrupt reload loses visible time since the last durable checkpoint',async({page})=>{
+  await timedVisit(page);
+  await page.setViewportSize({width:640,height:960});
+  await expect.poll(()=>marker(page)).toMatchObject({elapsedMs:2500,pauseReason:'portrait'});
+  await page.setViewportSize({width:1024,height:768});
+  await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
+  await page.clock.fastForward(90000);
+  expect(await marker(page)).toMatchObject({elapsedMs:2500,pausedAt:null});
+  // Simulate process loss without any final lifecycle callbacks.
+  await page.evaluate(()=>{
+    for (const type of ['pagehide','visibilitychange']) {
+      window.addEventListener(type,event=>event.stopImmediatePropagation(),true);
+    }
+  });
+  await page.reload();
+  await expect(page.locator('#home')).toBeVisible();
+  await expect.poll(()=>uploads.length).toBe(1);
+  expect(uploads[0]).toMatchObject({durationSeconds:2,clientEndedAt:'2026-03-01T23:59:59.500Z'});
+  expect(await marker(page)).toBeUndefined();
+});
+
+test('lifecycle: a failed checkpoint retries the same instant and persistent failure releases the sheet',async({page})=>{
+  await timedVisit(page);
+  await page.evaluate(()=>{
+    const put = IDBObjectStore.prototype.put;
+    window.failures = 1;
+    IDBObjectStore.prototype.put = function(...args) {
+      if (this.name==='students' && window.failures>0) {
+        window.failures--;
+        throw new Error('injected storage error');
+      }
+      return put.apply(this,args);
+    };
+  });
+  await visibility(page,'hidden');
+  await expect.poll(()=>marker(page)).toMatchObject({elapsedMs:2500,pauseReason:'hidden'});
+  expect(await page.evaluate(()=>window.failures)).toBe(0);
+  await visibility(page,'visible');
+  await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
+  await page.evaluate(()=>{window.failures=4;});
+  await page.setViewportSize({width:640,height:960});
+  await expect(page.locator('#home')).toBeVisible();
+  await expect(page.getByText(/Practice could not be saved/)).toBeVisible();
+  expect(uploads).toEqual([]);
+  expect(await marker(page)).toMatchObject({elapsedMs:2500});
+});

@@ -190,6 +190,8 @@ test("shared Practice controls keep General Practice separate from recorded Stud
     let paused = 0;
     mountPractice({ pieces: [catalog[1]], lifecycle: {
       async open() { return true; },
+      pauseLimitMs: 86400000,
+      canContinue: () => true,
       async pause() { paused += 1; },
       async resume() { signalResume(); await pending; return true; },
     } });

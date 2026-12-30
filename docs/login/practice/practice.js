@@ -4,10 +4,10 @@ import { clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './rev
 import { attemptJournal, hasMemoryAttempts } from './coordination/attempts.js';
 import { coordinationVisit } from './coordination/visit.js';
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
-import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=2";
+import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=2&recovery=1";
 import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1&focus=1&coordination=2";
 import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js?coordination=1";
-import { createSessionRecorder, scopedPartition } from "./session-recorder.js?coordination=1&passages=1&visits=1";
+import { createSessionRecorder, scopedPartition, PAUSE_LIMIT_MS } from "./session-recorder.js?coordination=1&passages=1&visits=1&recovery=1";
 import { createUploadStatus } from "./upload-status.js";
 import { createSessionOwnership } from "./session-ownership.js";
 import { createPracticeStart, practiceAccessLost, readUntilCancelled, stillAssigned } from "./practice-start.js?passages=1&coordination=1";
@@ -54,7 +54,7 @@ async function initialize() {
   }
   window.addEventListener("pagehide", () => {
     pageDeparted = true;
-    restoreHome = Boolean(visitToken || visitOpening || coordination);
+    restoreHome = Boolean(visitToken || visitOpening || coordination || (practiceHost && !practiceHost.isHome()));
     coordination?.abort();
     slotCheck?.abort();
     if (visitToken) fingeringCard.clear();
@@ -439,6 +439,7 @@ async function initialize() {
     }
   }
   practiceHost = mountPractice({ pieces: initialPieces, presentation: fingeringCard, lifecycle: {
+    pauseLimitMs: PAUSE_LIMIT_MS,
     onHome: refreshHome,
     timeNotice: () => uploadMessage.textContent,
     loadingNotice: () => hasVolatileWork() ? 'Unsaved practice. Keep this tab open.' : uploadMessage.textContent,
@@ -546,8 +547,11 @@ async function initialize() {
       return resumed;
     },
     finish: async (elapsedMs, policy) => {
-      await recorder.finish(elapsedMs, policy ?? {closedSheet:accessBlocked});
-      closeVisit();
+      try {
+        await recorder.finish(elapsedMs, policy ?? {closedSheet:accessBlocked});
+      } finally {
+        closeVisit();
+      }
     },
     onUnavailable: (message) => {
       if (accessBlocked) activityMessage.textContent = 'Practice time could not be saved. Reopen Practice to recover the last checkpoint.';

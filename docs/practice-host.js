@@ -167,7 +167,9 @@ function updateRotateHint() {
   const portraitPhone = window.matchMedia(
     "(orientation: portrait) and (hover: none) and (pointer: coarse)",
   ).matches;
-  rotateHintEl.hidden = !(portraitPhone && !practiceEl.hidden);
+  const portrait = lifecycle ? !window.matchMedia("(orientation: landscape)").matches : portraitPhone;
+  rotateHintEl.hidden = !portrait || practiceEl.hidden;
+  practiceEl.inert = Boolean(lifecycle && (portrait || paused || finishing));
 }
 
 function mayTimePractice() {
@@ -175,28 +177,83 @@ function mayTimePractice() {
     (!lifecycle || window.matchMedia("(orientation: landscape)").matches);
 }
 
-async function updateActiveTiming() {
-  if (practiceEl.hidden || !practiceFlow) return;
-  if (!mayTimePractice()) {
+// Keep one checkpoint across overlapping visibility and orientation changes.
+// Stop the in-memory clock synchronously, before any storage work.
+let paused;
+let finishing;
+function updateActiveTiming(departing = false) {
+  if (practiceEl.hidden || !practiceFlow || finishing) return;
+  if (departing || !mayTimePractice()) {
     if (timerInterval !== null) {
       pausePracticeTimer();
-      await lifecycle?.pause?.(currentElapsedPracticeMs());
+      if (lifecycle) {
+        const lastActiveAt = Date.now();
+        const reason = departing ? "departure" : document.visibilityState === "visible" ? "portrait" : "hidden";
+        paused = { lastActiveAt, reason, elapsed: currentElapsedPracticeMs() };
+        paused.pending = checkpoint(paused);
+      }
     }
-  } else if (timerInterval === null) {
-    if (lifecycle && !(await lifecycle.resume())) {
-      await goHome({ finalized: true });
-      return;
-    }
-    if (practiceEl.hidden || !practiceFlow) return;
-    if (!mayTimePractice() || lifecycle?.canContinue?.() === false) {
-      if (!mayTimePractice()) await lifecycle?.pause?.(currentElapsedPracticeMs());
-      updateRotateHint();
-      return;
-    }
+  } else if (!lifecycle && timerInterval === null) {
     startPracticeTimer();
     void requestWakeLock();
   }
   updateRotateHint();
+  if (paused) reconcilePause(paused);
+}
+
+async function checkpoint(state) {
+  const { lastActiveAt, reason, elapsed } = state;
+  const save = () => lifecycle.pause(elapsed, { lastActiveAt, reason });
+  try {
+    await save().catch(save);
+  } catch {
+    if (paused === state && !finishing) void goHome();
+  }
+}
+
+function reconcilePause(state) {
+  clearTimeout(state.deadline);
+  const remaining = lifecycle.pauseLimitMs - (Date.now() - state.lastActiveAt);
+  if (remaining <= 0) {
+    void goHome();
+  } else {
+    state.deadline = window.setTimeout(() => {
+      if (state === paused && !finishing) reconcilePause(state);
+    }, remaining);
+    if (!state.resuming && mayTimePractice() && lifecycle.canContinue()) {
+      state.resuming = true;
+      state.pending = state.pending.then(() => resumePractice(state));
+    }
+  }
+}
+
+async function resumePractice(state) {
+  if (finishing || paused !== state) return;
+  if (!mayTimePractice() || !lifecycle.canContinue()) {
+    state.resuming = false;
+    return;
+  }
+  try {
+    if (!(await lifecycle.resume())) {
+      if (!finishing && paused === state) void goHome({ finalized: true });
+      return;
+    }
+  } catch {
+    if (!finishing && paused === state) void goHome();
+    return;
+  }
+  if (finishing || paused !== state) return;
+  if (Date.now() - state.lastActiveAt >= lifecycle.pauseLimitMs) return void goHome();
+  if (!mayTimePractice() || !lifecycle.canContinue()) {
+    state.resuming = false;
+    state.pending = checkpoint(state);
+    return;
+  }
+  clearTimeout(state.deadline);
+  paused = undefined;
+  startPracticeTimer();
+  updateRotateHint();
+  void requestWakeLock();
 }
 
 function renderHome(otherEntries = []) {
@@ -309,7 +366,7 @@ function navigatePlayableCard(direction) {
 }
 
 async function startPiece(piece) {
-  if (opening || !practiceEl.hidden) return;
+  if (opening || finishing || !practiceEl.hidden) return;
   if (lifecycle && !mayTimePractice()) {
     lifecycle.onUnavailable?.("Rotate your device to landscape to open this Piece.");
     return;
@@ -359,16 +416,27 @@ async function startPiece(piece) {
   await requestWakeLock();
 }
 
-async function goHome({ finalized = false } = {}) {
+function goHome({ finalized = false } = {}) {
+  if (finishing) return finishing;
+  finishing = closePractice(finalized).finally(() => { finishing = undefined; });
+  return finishing;
+}
+
+async function closePractice(finalized) {
+  let failed = false;
+  if (paused) clearTimeout(paused.deadline);
   if (!finalized && lifecycle && practiceFlow) {
     pausePracticeTimer();
+    practiceEl.inert = true;
+    const endedAt = paused?.lastActiveAt ?? Date.now();
     try {
-      await lifecycle.finish(currentElapsedPracticeMs());
+      await paused?.pending;
+      await lifecycle.finish(currentElapsedPracticeMs(), { closedSheet: true, endedAt });
     } catch {
-      lifecycle.onUnavailable?.("Practice could not be saved. Please try again.");
-      return;
+      failed = true;
     }
   }
+  paused = undefined;
   resetPracticeTimer();
   resetFit?.();
   resetFit = null;
@@ -383,7 +451,8 @@ async function goHome({ finalized = false } = {}) {
   cardImageEl.removeAttribute("src");
   updateRotateHint();
   await releaseWakeLock();
-  void lifecycle?.onHome?.();
+  if (failed) lifecycle.onUnavailable?.("Practice could not be saved. Reopen Practice to recover the last checkpoint.");
+  else void lifecycle?.onHome?.();
 }
 
 function onMistake() {
@@ -490,11 +559,7 @@ document.addEventListener("visibilitychange", () => {
 
 window.addEventListener("orientationchange", () => { void updateActiveTiming(); });
 window.addEventListener("resize", () => { void updateActiveTiming(); });
-window.addEventListener("pagehide", () => {
-  if (practiceEl.hidden || timerInterval === null) return;
-  pausePracticeTimer();
-  void lifecycle?.pause?.(currentElapsedPracticeMs());
-});
+window.addEventListener("pagehide", () => updateActiveTiming(true));
 
 export function mountPractice({ pieces: availablePieces, lifecycle: visitLifecycle = null, presentation = null }) {
   // Cached public entry modules pass the entire catalogue, before curation.
