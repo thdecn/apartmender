@@ -7,7 +7,7 @@ import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages
 import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=2&recovery=1";
 import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1&focus=1&coordination=2";
 import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js?coordination=1";
-import { createSessionRecorder, scopedPartition, pauseRemaining } from "./session-recorder.js?coordination=1&passages=1&visits=1&recovery=1";
+import { createSessionRecorder, scopedPartition } from "./session-recorder.js?coordination=1&passages=1&visits=1&recovery=1";
 import { createUploadStatus } from "./upload-status.js";
 import { createSessionOwnership } from "./session-ownership.js";
 import { createPracticeStart, practiceAccessLost, readUntilCancelled, stillAssigned } from "./practice-start.js?passages=1&coordination=1";
@@ -440,7 +440,6 @@ async function initialize() {
     }
   }
   practiceHost = mountPractice({ pieces: initialPieces, presentation: fingeringCard, lifecycle: {
-    pauseRemaining,
     onHome: refreshHome,
     timeNotice: () => uploadMessage.textContent,
     loadingNotice: () => hasVolatileWork() ? 'Unsaved practice. Keep this tab open.' : uploadMessage.textContent,
@@ -547,16 +546,15 @@ async function initialize() {
       if (!resumed) closeVisit();
       return resumed;
     },
-    finish: async (elapsedMs, {endedAt, allowRetry = false}) => {
-      // The separate coordination sheet always closes before calling finish.
-      const policy = {endedAt, closedSheet: !allowRetry};
+    finish: async (elapsedMs, policy = {closedSheet:accessBlocked}) => {
+      const retryUnavailable = policy.closedSheet;
       try {
         await recorder.finish(elapsedMs, policy);
       } catch (error) {
         // Access may have changed during an ordinary, retryable write.
-        if (!accessBlocked && allowRetry) throw error;
+        if (!accessBlocked && !retryUnavailable) throw error;
         closeVisit();
-        if (!allowRetry) throw error;
+        if (retryUnavailable) throw error;
         return recorder.finish(elapsedMs, {...policy, closedSheet:true});
       }
       closeVisit();

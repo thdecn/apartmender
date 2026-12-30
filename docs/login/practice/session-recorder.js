@@ -1,7 +1,7 @@
+import { pauseRemaining } from "../../practice-pause.js";
+
 export const scopedPartition = userId => userId + ":slots-v2";
 
-const PAUSE_LIMIT_MS = 24 * 60 * 60 * 1000;
-export const pauseRemaining = (pausedAt, instant) => PAUSE_LIMIT_MS - (instant - pausedAt);
 export const pauseExpired = (pausedAt, instant) => pausedAt !== null && pauseRemaining(pausedAt, instant) <= 0;
 const ACKNOWLEDGED = new Set(["accepted", "duplicate"]);
 const PERMANENT = new Set([
@@ -191,21 +191,21 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
       }
       return resumed;
     },
-    async finish(elapsedMs, {closedSheet = false, endedAt} = {}) {
+    async finish(elapsedMs, {closedSheet: retryUnavailable = false, endedAt} = {}) {
       if (!activeId) return;
       const id = activeId;
       const finishedAt = endedAt ?? now();
       const commit = () => journal.change(partitionKey, (partition) => {
         const marker = partition.open[id];
         if (!marker) return;
-        // An explicit end comes from the sheet's last active instant.
+        // The caller can freeze the end instant before a delayed write or retry.
         // Forced exits from ordinary practice still honor the pause marker.
         const paused = endedAt === undefined && marker.pausedAt !== null;
         finalize(partition, id, paused ? marker.lastActiveAt : finishedAt, paused ? marker.elapsedMs : elapsedMs);
       });
-      // A closed sheet has no retry button. Retry the same event once, then
+      // Without a retry button, retry the same event once, then
       // release ownership so another visit can recover the durable checkpoint.
-      if (closedSheet) {
+      if (retryUnavailable) {
         try { await commit().catch(commit); }
         finally { await releaseVisit(); }
       } else {

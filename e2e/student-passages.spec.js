@@ -1305,20 +1305,26 @@ async function expectRecoveredVisit() {
   expect(uploads[0]).toMatchObject({durationSeconds:2,clientEndedAt:'2026-03-01T23:59:59.500Z'});
 }
 
-async function interruptResume(page, mode) {
-  await page.evaluate(mode=>{
+async function injectJournalFault(page, {resume, failures = 0}) {
+  await page.evaluate(({resume,failures})=>{
+    window.failures = failures;
     const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function(partition,...args) {
-      if (this.name==='students' && Object.values(partition.open).some(marker=>marker.pausedAt===null)) {
+      if (this.name!=='students') return put.call(this,partition,...args);
+      if (window.failures>0) {
+        window.failures--;
+        throw new Error('injected storage error');
+      }
+      if (resume && Object.values(partition.open).some(marker=>marker.pausedAt===null)) {
         IDBObjectStore.prototype.put = put;
-        if (mode==='fail') throw new Error('injected resume failure');
+        if (resume==='fail') throw new Error('injected resume failure');
         const transaction = this.transaction;
         const complete = transaction.oncomplete;
         transaction.oncomplete = ()=>{ window.acknowledgeResume = complete; };
       }
       return put.call(this,partition,...args);
     };
-  },mode);
+  },{resume,failures});
 }
 
 test('lifecycle: a short pause crossing midnight keeps one event and excludes hidden time',async({page})=>{
@@ -1327,7 +1333,7 @@ test('lifecycle: a short pause crossing midnight keeps one event and excludes hi
   await expect(page.locator('#practice')).toHaveJSProperty('inert',true);
   await page.clock.fastForward(dayMs-1);
   // Hold the resume acknowledgement across the deadline.
-  await interruptResume(page,'delay');
+  await injectJournalFault(page,{resume:'delay'});
   await visibility(page,'visible');
   await expect.poll(()=>page.evaluate(()=>Boolean(window.acknowledgeResume))).toBe(true);
   await page.clock.fastForward(2);
@@ -1387,23 +1393,9 @@ test('lifecycle: abrupt reload loses visible time since the last durable checkpo
   await expectRecoveredVisit();
 });
 
-async function failWrites(page, count) {
-  await page.evaluate(failures=>{
-    const put = IDBObjectStore.prototype.put;
-    window.failures = failures;
-    IDBObjectStore.prototype.put = function(...args) {
-      if (this.name==='students' && window.failures>0) {
-        window.failures--;
-        throw new Error('injected storage error');
-      }
-      return put.apply(this,args);
-    };
-  },count);
-}
-
 test('lifecycle: ordinary Home preserves a frozen end and duration through retry',async({page})=>{
   await timedVisit(page);
-  await failWrites(page,1);
+  await injectJournalFault(page,{failures:1});
   await page.locator('#home-btn').click();
   const retry = page.getByRole('button',{name:'Retry saving'});
   await expect(retry).toBeVisible();
@@ -1416,7 +1408,7 @@ test('lifecycle: ordinary Home preserves a frozen end and duration through retry
 
 test('lifecycle: a failed checkpoint retries the same instant and persistent failure releases the sheet',async({page})=>{
   await timedVisit(page);
-  await failWrites(page,1);
+  await injectJournalFault(page,{failures:1});
   await visibility(page,'hidden');
   await expect(page.locator('#practice')).toHaveJSProperty('inert',true);
 
@@ -1436,7 +1428,7 @@ test('lifecycle: a transient resume failure keeps the same visit',async({page})=
   await timedVisit(page);
   await visibility(page,'hidden');
   await page.clock.fastForward(10000);
-  await interruptResume(page,'fail');
+  await injectJournalFault(page,{resume:'fail'});
   await visibility(page,'visible');
   await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
   await page.clock.fastForward(2000);
@@ -1469,4 +1461,30 @@ test('lifecycle: portrait history restore leaves unsaved work guidance accessibl
   });
   await expect(page.locator('#rotate-hint')).toBeHidden();
   await page.getByRole('link',{name:'Discard unsaved progress and continue'}).click({trial:true});
+});
+
+test('lifecycle: cached Student entry can pause, resume and force-close through the current host',async({page})=>{
+  // Recreate the pre-recovery entry contract with the previous module URL.
+  await page.route('**/practice-host.js?*recovery=1',route=>route.fulfill({
+    contentType:'text/javascript',body:`
+      import {mountPractice as mount} from './practice-host.js?passages=1&focus=1&coordination=2';
+      export function mountPractice({lifecycle, ...options}) {
+        const {open,canContinue,cancel,pause,resume,finish,onHome,onUnavailable} = lifecycle;
+        return mount({...options,lifecycle:{open,canContinue,cancel,pause,onHome,onUnavailable,
+          resume:()=>resume(),finish:(ms,policy)=>finish(ms,policy)}});
+      }`
+  }));
+  await timedVisit(page);
+  await visibility(page,'hidden');
+  await page.clock.fastForward(10000);
+  await visibility(page,'visible');
+  await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
+  await page.clock.fastForward(2000);
+  await visibility(page,'hidden');
+  await page.clock.setSystemTime(new Date('2026-03-04T00:00:00Z'));
+  await injectJournalFault(page,{failures:1});
+  await visibility(page,'visible');
+  await expect(page.locator('#home')).toBeVisible();
+  await expect.poll(()=>uploads.length).toBe(1);
+  expect(uploads[0]).toMatchObject({durationSeconds:4,clientEndedAt:'2026-03-02T00:00:11.500Z'});
 });

@@ -1,3 +1,4 @@
+import { pauseRemaining } from "./practice-pause.js";
 import { createPracticeFlow } from "./practice-flow.js?passages=1&focus=1";
 import { mountPracticeScreen } from "./practice-screen.js";
 import { attachCardSwipes } from "./card-swipes.js";
@@ -199,7 +200,7 @@ function showEndRetry() {
 }
 
 const currentPause = state => paused === state && !finishing;
-const canResume = () => mayTimePractice() && lifecycle.canContinue();
+const canResume = () => mayTimePractice() && lifecycle.canContinue?.() !== false;
 
 function updateActiveTiming(departing = false) {
   if (practiceEl.hidden || !practiceFlow || finishing || pendingEnd) return;
@@ -238,7 +239,7 @@ function reconcilePause(state) {
   const eligible = canResume();
   if (!eligible) state.attempt = undefined;
   const observed = state.attempt?.at ?? Date.now();
-  const remaining = lifecycle.pauseRemaining(state.lastActiveAt, observed);
+  const remaining = pauseRemaining(state.lastActiveAt, observed);
   if (remaining <= 0) {
     void goHome();
   } else if (!eligible) {
@@ -453,11 +454,13 @@ async function closePractice(finalized) {
     practiceEl.inert = true;
     pendingEnd ??= { elapsed: currentElapsedPracticeMs(), endedAt: paused?.lastActiveAt ?? Date.now() };
     const { elapsed, endedAt } = pendingEnd;
+    const canRetry = () => !paused && !practiceEl.hidden;
     await paused?.pending;
     try {
-      await lifecycle.finish(elapsed, { allowRetry: !paused && !practiceEl.hidden, endedAt });
+      // Cached Student entries forward the closedSheet option unchanged.
+      await lifecycle.finish(elapsed, { closedSheet: !canRetry(), endedAt });
     } catch {
-      if (!paused && !practiceEl.hidden) {
+      if (canRetry()) {
         pendingEnd.dialog ??= showEndRetry();
         return;
       }
@@ -596,6 +599,7 @@ export function mountPractice({ pieces: availablePieces, lifecycle: visitLifecyc
   // Cached public entry modules pass the entire catalogue, before curation.
   pieces = visitLifecycle ? availablePieces : availablePieces.filter(piece => !piece.assignmentOnly);
   lifecycle = visitLifecycle;
+  if (lifecycle) rotateHintEl.classList.add("assigned");
   cardPresentation = presentation;
   renderHome();
   renderPracticeMode();
