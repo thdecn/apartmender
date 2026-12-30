@@ -1459,8 +1459,8 @@ async function restoreFromHistory(page) {
   });
 }
 
-for (const scenario of ['single','backlog','rejected']) test('lifecycle: portrait history restore keeps memory-only work, '+scenario,async({page})=>{
-  const backlog = scenario==='backlog';
+for (const scenario of ['single','backlog','rejected','reject-first','reject-last']) test('lifecycle: portrait history restore keeps memory-only work, '+scenario,async({page})=>{
+  const backlog = scenario==='backlog' || scenario.startsWith('reject-');
   await useMemoryTiming(page);
   slots = [redSlot(),null,null];
   holdUploads = true;
@@ -1487,10 +1487,13 @@ for (const scenario of ['single','backlog','rejected']) test('lifecycle: portrai
     await expect.poll(()=>uploads.length).toBe(1);
     expect(uploads[0].durationSeconds).toBe(5);
   }
-  if (scenario==='rejected') {
-    await page.route('**/rpc/student_ingest_practice_session_v2',route=>route.fulfill({
-      json:{contractVersion:2,outcome:'instruction_not_found'}
-    }));
+  if (scenario.startsWith('reject')) {
+    const rejectedId = scenario==='reject-last' ? null : uploads[0].eventId;
+    await page.route('**/rpc/student_ingest_practice_session_v2',route=>{
+      const {eventId} = route.request().postDataJSON().payload;
+      const reject = rejectedId ? eventId===rejectedId : eventId!==uploads[0].eventId;
+      return route.fulfill({json:{contractVersion:2,eventId,outcome:reject?'instruction_not_found':'accepted'}});
+    });
     await page.locator('#retry-sync').click();
     await expect(redExerciseButton(page)).toBeVisible();
     await expect(page.locator('#sync-status')).toContainText('was rejected');

@@ -6,7 +6,7 @@ import { coordinationVisit } from './coordination/visit.js?recovery=1';
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
 import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=2&recovery=1";
 import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1&focus=1&coordination=2";
-import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js?coordination=1";
+import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js?coordination=1&recovery=1";
 import { createSessionRecorder, scopedPartition } from "./session-recorder.js?coordination=1&passages=1&visits=1&recovery=1";
 import { createUploadStatus } from "./upload-status.js";
 import { createSessionOwnership } from "./session-ownership.js";
@@ -46,9 +46,8 @@ async function initialize() {
   let pageDeparted = false;
   let visitOpening = false;
   let restoreHome = false;
-  const canContinue = () => !leaving && !accessBlocked && !pageDeparted;
   let uploadExit;
-  let uploadRejected = false;
+  const canContinue = () => !leaving && !accessBlocked && !pageDeparted && !uploadExit;
   let recoveringRating = false;
   const fingeringCard = createFingeringCard({ browserData, visitContext: () => ({visitToken, expectedActorId:currentUserId}) });
   function closeVisit() {
@@ -119,14 +118,19 @@ async function initialize() {
     void refreshHome();
   }
   function returnToStudentHome() {
-    // A successful upload can now trigger navigation. Prevent another
-    // opening (including through an outstanding assignment refresh).
-    pageDeparted = true;
     recoveringRating = false;
     piecesSection.hidden = true;
     pieceList.replaceChildren();
-    if (uploadRejected && !hasVolatileWork()) showRecoveryAssignments();
-    else uploadExit = leaveOrWarn(location.href);
+    // A final acceptance can report idle before the batch reports an
+    // earlier rejection. Check the memory queue before discarding the page.
+    if (hasVolatileWork()) {
+      uploadExit ??= leaveOrWarn(location.href);
+      return;
+    }
+    uploadExit?.remove();
+    uploadExit = undefined;
+    if (journal.hasRejected?.()) showRecoveryAssignments();
+    else window.location.reload();
   }
   if (!notationPilot.student) {
     const notice = document.createElement('p');
@@ -282,15 +286,7 @@ async function initialize() {
       retrySync.hidden = true;
       return;
     }
-    uploadRejected = status === "rejected";
-    if (uploadExit && !hasVolatileWork() && (uploadRejected || status === "idle")) {
-      uploadExit.remove();
-      uploadExit = undefined;
-      // Memory-only rejection notices disappear on reload. Preserve this
-      // page and re-read the signed-in Student's assignments instead.
-      if (uploadRejected) showRecoveryAssignments();
-      else return window.location.reload();
-    }
+    if (uploadExit && (status === "idle" || status === "rejected")) returnToStudentHome();
     if (timeUnsaved()) {
       uploadMessage.textContent = "Practice time is unsaved on this device. Keep this page open until it syncs.";
       retrySync.hidden = status !== "retry";
