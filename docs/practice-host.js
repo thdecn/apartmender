@@ -164,18 +164,20 @@ async function releaseWakeLock() {
   }
 }
 
+const isLandscape = () => window.matchMedia("(orientation: landscape)").matches;
+
 function updateRotateHint() {
   const portraitPhone = window.matchMedia(
     "(orientation: portrait) and (hover: none) and (pointer: coarse)",
   ).matches;
-  const portrait = lifecycle ? !window.matchMedia("(orientation: landscape)").matches : portraitPhone;
+  const portrait = lifecycle ? !isLandscape() : portraitPhone;
   rotateHintEl.hidden = !portrait || practiceEl.hidden;
   practiceEl.inert = Boolean(lifecycle && (portrait || paused || finishing));
 }
 
 function mayTimePractice() {
   return document.visibilityState === "visible" &&
-    (!lifecycle || window.matchMedia("(orientation: landscape)").matches);
+    (!lifecycle || isLandscape());
 }
 
 // Keep one checkpoint across overlapping visibility and orientation changes.

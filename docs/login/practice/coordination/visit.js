@@ -1,4 +1,4 @@
-import { openCoordinationSheet } from './sheet.js';
+import { openCoordinationSheet } from './sheet.js?recovery=1';
 import { coordinationStore } from './store.js';
 
 // Keep the host busy until the sheet and its single instruction have closed.
@@ -34,9 +34,9 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
     });
     return finishing;
   }
-  async function resume() {
+  async function resume(eligibleAt) {
     await checkpoints;
-    if (signal.aborted || !await lifecycle.resume()) { leave(); return false; }
+    if (signal.aborted || !await lifecycle.resume(eligibleAt)) { leave(); return false; }
     return true;
   }
   signal.addEventListener('abort', leave, {once:true});

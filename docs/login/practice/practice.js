@@ -390,11 +390,12 @@ async function initialize() {
   }
   const initialPieces = assignmentHome(assignmentRead.assignments);
   let homeRead = 0;
+  const canRefreshHome = () => !pageDeparted && !leaving && !accessBlocked && practiceHost?.isHome();
   async function refreshHome() {
-    if (pageDeparted || leaving || accessBlocked || !practiceHost?.isHome()) return;
+    if (!canRefreshHome()) return;
     const request = ++homeRead;
     const latest = await readPlan();
-    if (request !== homeRead || pageDeparted || leaving || accessBlocked || !practiceHost.isHome()) return;
+    if (request !== homeRead || !canRefreshHome()) return;
     if (latest.outcome === "assignments_loaded") practiceHost.updatePieces(assignmentHome(latest.assignments));
     if (practiceAccessLost(latest.outcome)) onRecorderStatus(latest.outcome);
   }

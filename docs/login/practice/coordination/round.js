@@ -17,6 +17,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
   const remaining = () => ranges.filter(range => !progress.groups[range.first].graduated);
   let bpm = progress.bpm, order = [], index = 0, phase = remaining().length ? 'setup' : 'complete';
   let elapsed = 0, prior = 0, since = null, browsing, pending, saving = false;
+  let resumeRequestedAt;
   let pausedAt = null, interrupted = false, acceptAfter = -Infinity;
   const current = () => order[index] && describeGroup(progress, order[index]);
   const measuredElapsed = () => elapsed + (since === null ? 0 : Math.max(0, now() - since));
@@ -35,7 +36,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
     saveCheckpoint();
   }
   function expired() {
-    if (pauseExpired(pausedAt, wallTime())) {
+    if (pauseExpired(pausedAt, resumeRequestedAt ?? wallTime())) {
       phase = 'closed';
       pausedAt = null;
       onExpire?.();
@@ -52,6 +53,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
     if (!interrupted) since = now();
   }
   function pause() {
+    resumeRequestedAt = undefined;
     if (order.length && !['complete','closed'].includes(phase)) pausedAt ??= wallTime();
     if (!interrupted && pausedAt !== null && since === null) saveCheckpoint();
     interrupted = true;
@@ -137,9 +139,26 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
       browsing = Math.max(first, Math.min(last, browsing + delta));
     },
     pause,
-    restorePause() { if (pausedAt !== null) saveCheckpoint(); },
+    // Keep render ticks and the recorder on the same cutoff decision while
+    // persistence is pending. A new interruption cancels this reservation.
+    async authorizeResume(authorize) {
+      resumeRequestedAt = wallTime();
+      let approved = false;
+      try {
+        if (expired() || phase !== 'paused' || pending) return false;
+        approved = !authorize || await authorize(resumeRequestedAt);
+        return approved;
+      } finally {
+        if (!approved) resumeRequestedAt = undefined;
+      }
+    },
+    restorePause() {
+      resumeRequestedAt = undefined;
+      if (pausedAt !== null) saveCheckpoint();
+    },
     resume() {
       if (!expired() && phase === 'paused' && !pending) {
+        resumeRequestedAt = undefined;
         pausedAt = null;
         interrupted = false;
         if (elapsed === limitMs) phase = 'final';

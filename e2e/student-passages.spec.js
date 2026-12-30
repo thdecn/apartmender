@@ -1305,8 +1305,8 @@ async function expectRecoveredVisit(durationSeconds = 2, clientEndedAt = '2026-0
   expect(uploads[0]).toMatchObject({durationSeconds,clientEndedAt});
 }
 
-async function injectJournalFault(page, {resume, failures = 0}) {
-  await page.evaluate(({resume,failures})=>{
+async function injectJournalFault(page, {write, fault, failures = 0}) {
+  await page.evaluate(({write,fault,failures})=>{
     window.failures = failures;
     const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function(partition,...args) {
@@ -1315,16 +1315,22 @@ async function injectJournalFault(page, {resume, failures = 0}) {
         window.failures--;
         throw new Error('injected storage error');
       }
-      if (resume && Object.values(partition.open).some(marker=>(marker.pausedAt===null)===(resume!=='delay-pause'))) {
+      if (write && Object.values(partition.open).some(marker=>write===(marker.pausedAt===null?'resume':'pause'))) {
         IDBObjectStore.prototype.put = put;
-        if (resume==='fail') throw new Error('injected resume failure');
+        if (fault==='fail') throw new Error('injected resume failure');
         const transaction = this.transaction;
         const complete = transaction.oncomplete;
         transaction.oncomplete = ()=>{ window.acknowledgeWrite = complete; };
       }
       return put.call(this,partition,...args);
     };
-  },{resume,failures});
+  },{write,fault,failures});
+}
+
+async function releaseDelayedWrite(page, delayMs) {
+  await expect.poll(()=>page.evaluate(()=>Boolean(window.acknowledgeWrite))).toBe(true);
+  await page.clock.fastForward(delayMs);
+  await page.evaluate(()=>window.acknowledgeWrite());
 }
 
 test('lifecycle: a short pause crossing midnight keeps one event and excludes hidden time',async({page})=>{
@@ -1333,11 +1339,9 @@ test('lifecycle: a short pause crossing midnight keeps one event and excludes hi
   await expect(page.locator('#practice')).toHaveJSProperty('inert',true);
   await page.clock.fastForward(dayMs-1);
   // Hold the resume acknowledgement across the deadline.
-  await injectJournalFault(page,{resume:'delay'});
+  await injectJournalFault(page,{write:'resume',fault:'delay'});
   await visibility(page,'visible');
-  await expect.poll(()=>page.evaluate(()=>Boolean(window.acknowledgeWrite))).toBe(true);
-  await page.clock.fastForward(2);
-  await page.evaluate(()=>window.acknowledgeWrite());
+  await releaseDelayedWrite(page,2);
   await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
   await page.clock.fastForward(1800);
   await page.locator('#home-btn').click();
@@ -1427,7 +1431,7 @@ test('lifecycle: a transient resume failure keeps the same visit',async({page})=
   await timedVisit(page);
   await visibility(page,'hidden');
   await page.clock.fastForward(10000);
-  await injectJournalFault(page,{resume:'fail'});
+  await injectJournalFault(page,{write:'resume',fault:'fail'});
   await visibility(page,'visible');
   await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
   await page.clock.fastForward(2000);
@@ -1472,7 +1476,7 @@ for (const backlog of [false,true]) test('lifecycle: portrait history restore ke
   expect(new Set(uploads.map(event=>event.eventId)).size).toBe(backlog ? 2 : 1);
 });
 
-test('lifecycle: cached Student entry can pause, resume and force-close through the current host',async({page})=>{
+test('lifecycle: previous Student callback signatures support pause, resume and forced closure',async({page})=>{
   // Recreate the pre-recovery entry contract with the previous module URL.
   await page.route('**/practice-host.js?*recovery=1',route=>route.fulfill({
     contentType:'text/javascript',body:`
@@ -1484,7 +1488,7 @@ test('lifecycle: cached Student entry can pause, resume and force-close through 
       }`
   }));
   await timedVisit(page);
-  await injectJournalFault(page,{resume:'delay-pause'});
+  await injectJournalFault(page,{write:'pause',fault:'delay'});
   await visibility(page,'hidden');
   await expect.poll(()=>page.evaluate(()=>Boolean(window.acknowledgeWrite))).toBe(true);
   await page.clock.fastForward(dayMs-1);
@@ -1499,4 +1503,22 @@ test('lifecycle: cached Student entry can pause, resume and force-close through 
   await visibility(page,'visible');
   await expect(page.locator('#home')).toBeVisible();
   await expectRecoveredVisit(4,'2026-03-03T00:00:01.501Z');
+});
+
+test('lifecycle: coordination Resume just before cutoff survives a delayed acknowledgement',async({page})=>{
+  const {open,sheet} = await assignCoordination(page,false);
+  await expect(page.getByRole('button',{name:'Coordination & Continuity'})).toBeVisible();
+  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+60000)));
+  await startSeededGroup(open,sheet);
+  await page.clock.fastForward(2500);
+  await sheet.getByText('Pause',{exact:true}).click();
+  await injectJournalFault(page,{write:'resume',fault:'delay'});
+  await page.clock.fastForward(dayMs-1);
+  await sheet.getByText('Resume',{exact:true}).click();
+  await releaseDelayedWrite(page,200);
+  await expect(sheet.getByText('Pause',{exact:true})).toBeEnabled();
+  await page.clock.fastForward(2000);
+  await sheet.getByText('Home',{exact:true}).click();
+  await expect.poll(()=>uploads.length).toBe(1);
+  expect(uploads[0].durationSeconds).toBe(4);
 });

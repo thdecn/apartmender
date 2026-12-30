@@ -1,4 +1,4 @@
-import { openRound, limitMs } from './round.js';
+import { openRound, limitMs } from './round.js?recovery=1';
 import { writtenBars, ratingLabels } from './progress.js';
 import { createClick } from './click.js';
 import { fitInk } from '../../../card-viewport.js';
@@ -103,7 +103,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   button('Previous bar', () => round.browse(-1)); button('Next bar', () => round.browse(1));
   for (const [action,label] of Object.entries(ratingLabels)) button(label, () => round.rate(action));
   button('Pause', interrupt);
-  button('Resume', () => begin(resume, round.resume, round.restorePause));
+  button('Resume', () => begin(() => round.authorizeResume(resume), round.resume, round.restorePause));
   button('Metronome', async () => {
     if (clickWanted) { silence(); return; }
     clickWanted = true;
