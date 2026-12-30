@@ -1,7 +1,8 @@
+import { manualRetryUnavailable, pauseRemaining, retryOnce } from "../../practice-pause.js";
+
 export const scopedPartition = userId => userId + ":slots-v2";
 
-const PAUSE_LIMIT_MS = 24 * 60 * 60 * 1000;
-export const pauseExpired = (pausedAt, instant) => pausedAt !== null && instant - pausedAt >= PAUSE_LIMIT_MS;
+export const pauseExpired = (pausedAt, instant) => pausedAt !== null && pauseRemaining(pausedAt, instant) <= 0;
 const ACKNOWLEDGED = new Set(["accepted", "duplicate"]);
 const PERMANENT = new Set([
   "invalid_event", "unsupported_version", "assignment_not_found", "instruction_not_found",
@@ -104,7 +105,6 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
           finalize(partition, id, marker.lastActiveAt, marker.elapsedMs);
         }
       });
-      await sync();
     } finally { await release(); }
   }
 
@@ -112,22 +112,24 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
     if (awaitingOwner) return;
     awaitingOwner = (async () => {
       const release = await ownership.claim({ wait: true });
-      if (release) await recoverWithLock(release);
+      if (release) {
+        await recoverWithLock(release);
+        await sync();
+      }
     })().catch(() => onStatus("retry")).finally(() => { awaitingOwner = null; });
   }
 
   return Object.freeze({
-    async recover() {
+    async recover({backgroundSync = false} = {}) {
       const release = await ownership.claim();
-      if (!release) {
-        if (ownership.supported === false) await sync();
-        else {
-          awaitOwnerExit();
-          if (syncWhenAnotherTabActive) await sync();
-        }
-        return;
+      if (release) await recoverWithLock(release);
+      else if (ownership.supported !== false) {
+        awaitOwnerExit();
+        if (!syncWhenAnotherTabActive) return;
       }
-      await recoverWithLock(release);
+      // Home needs the local checkpoint. Weekly Summary also waits for ingestion.
+      if (backgroundSync) void sync().catch(() => onStatus("retry"));
+      else await sync();
     },
     async open({ assignmentId, instructionId, pieceVersion, credentialGeneration }, authorizeEvent) {
       if (!assignmentId || !pieceVersion || !Number.isSafeInteger(credentialGeneration)
@@ -160,7 +162,7 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
         throw error;
       }
     },
-    async pause(elapsedMs, {lastActiveAt = now(), pausedAt = lastActiveAt} = {}) {
+    async pause(elapsedMs, {lastActiveAt = now(), pausedAt = lastActiveAt, reason = "interrupted"} = {}) {
       if (!activeId) return;
       await journal.change(partitionKey, (partition) => {
         const marker = partition.open[activeId];
@@ -168,11 +170,12 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
         marker.elapsedMs = elapsedMs;
         marker.lastActiveAt = lastActiveAt;
         marker.pausedAt = pausedAt;
+        if (pausedAt === null) delete marker.pauseReason;
+        else marker.pauseReason = reason;
       });
     },
-    async resume() {
+    async resume(resumedAt = now()) {
       if (!activeId) return false;
-      const resumedAt = now();
       const resumed = await journal.change(partitionKey, (partition) => {
         const marker = partition.open[activeId];
         if (!marker) return false;
@@ -181,6 +184,7 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
           return false;
         }
         marker.pausedAt = null;
+        delete marker.pauseReason;
         return true;
       });
       if (!resumed) {
@@ -189,22 +193,23 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
       }
       return resumed;
     },
-    async finish(elapsedMs, {closedSheet = false, endedAt} = {}) {
+    async finish(elapsedMs, policy = {}) {
+      const {endedAt} = policy;
       if (!activeId) return;
       const id = activeId;
       const finishedAt = endedAt ?? now();
       const commit = () => journal.change(partitionKey, (partition) => {
         const marker = partition.open[id];
         if (!marker) return;
-        // An explicit end comes from the sheet's last active instant.
+        // The caller can freeze the end instant before a delayed write or retry.
         // Forced exits from ordinary practice still honor the pause marker.
         const paused = endedAt === undefined && marker.pausedAt !== null;
-        finalize(partition, id, paused ? marker.pausedAt : finishedAt, paused ? marker.elapsedMs : elapsedMs);
+        finalize(partition, id, paused ? marker.lastActiveAt : finishedAt, paused ? marker.elapsedMs : elapsedMs);
       });
-      // A closed sheet has no retry button. Retry the same event once, then
+      // Without a retry button, retry the same event once, then
       // release ownership so another visit can recover the durable checkpoint.
-      if (closedSheet) {
-        try { await commit().catch(commit); }
+      if (manualRetryUnavailable(policy)) {
+        try { await retryOnce(commit); }
         finally { await releaseVisit(); }
       } else {
         await commit();

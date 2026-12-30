@@ -243,16 +243,16 @@ test('pausing during a rating save starts a new pause without adding active time
   let time = 0;
   const checkpoints = [];
   const round = await openRound({student:scope.student,store,signal:new AbortController().signal,
-    now:() => time,wallTime:() => time,checkpoint:(ms,{pausedAt}) => checkpoints.push([ms,pausedAt])});
+    now:() => time,wallTime:() => time,checkpoint:(ms,{pausedAt,reason}) => checkpoints.push([ms,pausedAt,reason])});
   await round.ready();
   time = 3000;
   const saving = round.rate('correct');
   time += 2000;
-  round.pause();
+  round.pause('portrait');
   await saving;
   time += 1000;
   round.restorePause();
-  assert.deepEqual(checkpoints,[[3000,null],[3000,5000],[3000,5000]]);
+  assert.deepEqual(checkpoints,[[3000,null,undefined],[3000,5000,'portrait'],[3000,5000,'portrait']]);
   time += 86398000;
   round.resume();
   assert.equal(round.snapshot().phase,'playing');

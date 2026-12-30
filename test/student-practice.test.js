@@ -21,6 +21,10 @@ test("shared Practice controls keep General Practice separate from recorded Stud
       await this.listeners.get(type)?.({ target: this });
     }
 
+    append(...children) {
+      this.children.push(...children);
+    }
+
     replaceChildren(...children) {
       this.children = children;
     }

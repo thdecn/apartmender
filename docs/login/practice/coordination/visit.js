@@ -1,4 +1,5 @@
-import { openCoordinationSheet } from './sheet.js';
+import { resumeCheckpoint, timingCheckpoint, writeCheckpoint } from "../../../practice-pause.js";
+import { openCoordinationSheet } from './sheet.js?recovery=1';
 import { coordinationStore } from './store.js';
 
 // Keep the host busy until the sheet and its single instruction have closed.
@@ -6,7 +7,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
   const {signal} = controller;
   const root = document.querySelector('#coordination');
   const home = document.querySelector('#home');
-  let leave, opening, total = 0, lastActive, finishing, denied = false;
+  let leave, opening, finishing, denied = false;
   const done = new Promise(resolve => { leave = resolve; });
   const unwatch = browserData.watchPracticeIdentity(student, () => onAccessLost('identity_changed'));
   function start() {
@@ -15,17 +16,24 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
   }
   let dismissAuth;
   let checkpoints = Promise.resolve();
-  function checkpoint(activeMs, {lastActiveAt, pausedAt}) {
-    lastActive = lastActiveAt;
-    total = activeMs;
-    checkpoints = checkpoints.then(() => lifecycle.pause(activeMs,{lastActiveAt,pausedAt:pausedAt ?? lastActiveAt})).catch(() => {
+  let latestCheckpoint = {elapsed:0};
+  function checkpoint(elapsed, detail) {
+    const snapshot = timingCheckpoint(elapsed, detail);
+    latestCheckpoint = snapshot;
+    checkpoints = checkpoints.then(() => writeCheckpoint(lifecycle, snapshot)).catch(() => {
       lifecycle.onUnavailable('Timing checkpoint failed. Return Home and check your connection.');
       leave();
     });
   }
+  let homeAt;
+  function returnHome(homeRequest) {
+    // Expiry calls onHome without a user action.
+    if (homeRequest) homeAt = Date.now();
+    leave();
+  }
   async function finalize() {
     await checkpoints;
-    if (await opening) await lifecycle.finish(total, {closedSheet:true, endedAt:lastActive ?? Date.now()});
+    if (await opening) await lifecycle.finish(latestCheckpoint.elapsed, {closedSheet:true, endedAt:homeAt ?? latestCheckpoint.lastActiveAt ?? Date.now()});
   }
   function finish() {
     finishing ??= finalize().catch(() => {
@@ -34,9 +42,12 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
     });
     return finishing;
   }
-  async function resume() {
-    await checkpoints;
-    if (signal.aborted || !await lifecycle.resume()) { leave(); return false; }
+  async function resume(eligibleAt) {
+    // Home must drain Resume (including its retry) before another visit can open.
+    const checkpointAtResume = latestCheckpoint;
+    const result = checkpoints.then(() => !signal.aborted && resumeCheckpoint(lifecycle, eligibleAt, checkpointAtResume));
+    checkpoints = result.catch(() => {}); // The sheet reports failures and allows retry.
+    if (!await result || signal.aborted) { leave(); return false; }
     return true;
   }
   signal.addEventListener('abort', leave, {once:true});
@@ -65,7 +76,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
         leave();
       }});
     const mounted = openCoordinationSheet(root, {student, store, signal, start, checkpoint, resume,
-      onHome:leave, onComplete:finish, timeNotice:lifecycle.timeNotice});
+      onHome:returnHome, onComplete:finish, timeNotice:lifecycle.timeNotice});
     await Promise.race([mounted, done]);
     await done;
   } catch {

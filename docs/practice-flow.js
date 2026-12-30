@@ -23,6 +23,7 @@ export function createPracticeFlow(
   { mode = "normal", singleHand = false, cardDurationMs = 0, now = () => performance.now(), random = Math.random } = {},
 ) {
   let elapsedPracticeMs = 0;
+  let overtimeMs = 0;
   let timerStartedAt = now();
   const targetOrder = progressionOrder(cards.length, mode, random);
   if (singleHand && mode === "normal") targetOrder.reverse();
@@ -36,15 +37,20 @@ export function createPracticeFlow(
     return (targetPosition + 1) * cardDurationMs;
   }
 
-  function elapsed() {
-    const total = elapsedPracticeMs + (timerStartedAt === null ? 0 : now() - timerStartedAt);
+  function measuredElapsed() {
+    return elapsedPracticeMs + (timerStartedAt === null ? 0 : now() - timerStartedAt);
+  }
+
+  function elapsed(total = measuredElapsed()) {
     // A delayed callback must not credit overtime or shorten the next card.
     return cardDurationMs ? Math.min(total, cardDeadline()) : total;
   }
 
   function pauseTimer() {
     if (timerStartedAt === null) return;
-    elapsedPracticeMs = elapsed();
+    const measured = measuredElapsed();
+    elapsedPracticeMs = elapsed(measured);
+    overtimeMs = Math.floor(measured - elapsedPracticeMs);
     timerStartedAt = null;
   }
 
@@ -61,6 +67,7 @@ export function createPracticeFlow(
       }
       if (event.type === "timer-resumed" && timerStartedAt === null) {
         timerStartedAt = now();
+        overtimeMs = 0;
         return;
       }
       if (event.type === "advance" && currentIndex !== targetIndex) {
@@ -116,7 +123,7 @@ export function createPracticeFlow(
         canBrowsePrevious: !cardDurationMs && status === "active" && currentIndex > 0,
         canBrowseNext: !cardDurationMs && status === "active" && currentIndex < lastBrowsableIndex(),
         elapsedPracticeMs: elapsedMs,
-        ...(cardDurationMs ? {remainingMs: cardDeadline() - elapsedMs} : {}),
+        ...(cardDurationMs ? {remainingMs: cardDeadline() - elapsedMs, overtimeMs, finalCard: targetPosition === targetOrder.length - 1} : {}),
       };
     },
   };

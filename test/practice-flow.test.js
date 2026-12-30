@@ -326,4 +326,5 @@ test('red cards require two active minutes, independent of streak, idle time and
   }
   assert.equal(flow.snapshot().status, 'complete');
   assert.equal(flow.snapshot().elapsedPracticeMs, 360000);
+  assert.equal(flow.snapshot().overtimeMs,1499);
 });
