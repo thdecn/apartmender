@@ -192,7 +192,7 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
       }
       return resumed;
     },
-    async finish(elapsedMs, {closedSheet: retryUnavailable = false, endedAt} = {}) {
+    async finish(elapsedMs, {closedSheet: manualRetryUnavailable = false, endedAt} = {}) {
       if (!activeId) return;
       const id = activeId;
       const finishedAt = endedAt ?? now();
@@ -206,7 +206,7 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
       });
       // Without a retry button, retry the same event once, then
       // release ownership so another visit can recover the durable checkpoint.
-      if (retryUnavailable) {
+      if (manualRetryUnavailable) {
         try { await retryOnce(commit); }
         finally { await releaseVisit(); }
       } else {

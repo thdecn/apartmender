@@ -92,6 +92,22 @@ async function initialize() {
     piecesSection.before(retrySync);
     await finishActiveVisit();
     if (accessBlocked || leaving) return;
+    if (hasMemoryAttempts(currentUserId)) {
+      // A reload would discard a pending rating. Recheck the signed-in
+      // Student's assignments before offering the sheet that can replay it.
+      pageDeparted = false;
+      coordinationAvailable = false;
+      pendingProgress();
+      pieceStatus.textContent = "Reconnect to reload your assignments.";
+      piecesSection.hidden = false;
+      retryPlan = document.createElement("button");
+      retryPlan.className = "text-btn";
+      retryPlan.textContent = "Recheck assignments";
+      retryPlan.onclick = () => void refreshHome();
+      pieceList.replaceChildren(retryPlan);
+      void refreshHome();
+      return;
+    }
     waitingForUpload = timeUnsaved();
     leaveOrWarn(location.href);
   });
@@ -390,13 +406,18 @@ async function initialize() {
   }
   const initialPieces = assignmentHome(assignmentRead.assignments);
   let homeRead = 0;
+  let retryPlan;
   const canRefreshHome = () => !pageDeparted && !leaving && !accessBlocked && practiceHost?.isHome();
   async function refreshHome() {
     if (!canRefreshHome()) return;
     const request = ++homeRead;
     const latest = await readPlan();
     if (request !== homeRead || !canRefreshHome()) return;
-    if (latest.outcome === "assignments_loaded") practiceHost.updatePieces(assignmentHome(latest.assignments));
+    if (latest.outcome === "assignments_loaded") {
+      retryPlan?.remove();
+      retryPlan = undefined;
+      practiceHost.updatePieces(assignmentHome(latest.assignments));
+    }
     if (practiceAccessLost(latest.outcome)) onRecorderStatus(latest.outcome);
   }
 
@@ -564,14 +585,14 @@ async function initialize() {
       return resumed;
     },
     finish: async (elapsedMs, policy = {closedSheet:accessBlocked}) => {
-      const retryUnavailable = policy.closedSheet;
+      const manualRetryUnavailable = policy.closedSheet;
       try {
         await recorder.finish(elapsedMs, policy);
       } catch (error) {
         // Access may have changed during an ordinary, retryable write.
-        if (!accessBlocked && !retryUnavailable) throw error;
+        if (!accessBlocked && !manualRetryUnavailable) throw error;
         closeVisit();
-        if (retryUnavailable) throw error;
+        if (manualRetryUnavailable) throw error;
         return recorder.finish(elapsedMs, {...policy, closedSheet:true});
       }
       closeVisit();

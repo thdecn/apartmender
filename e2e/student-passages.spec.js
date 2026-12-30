@@ -932,14 +932,18 @@ async function cancelDeparture(page,selector) {
   await expect(page).toHaveURL(site.origin+'/login/practice/');
 }
 
-test('coordination retains an unsent rating when Weekly Summary navigation is cancelled', async ({page}) => {
-  const {open,sheet} = await assignCoordination(page,false);
-  await startSeededGroup(open,sheet);
+async function leaveWithUnsentRating(page,sheet) {
   await fillAttemptStorage(page);
   await page.route('**/rpc/apply_orange_progress_v1',route => route.abort(),{times:1});
   await sheet.getByText('Correct',{exact:true}).click();
   await expect(sheet).toContainText('Save unconfirmed');
   await sheet.getByText('Home',{exact:true}).click();
+}
+
+test('coordination retains an unsent rating when Weekly Summary navigation is cancelled', async ({page}) => {
+  const {open,sheet} = await assignCoordination(page,false);
+  await startSeededGroup(open,sheet);
+  await leaveWithUnsentRating(page,sheet);
   await cancelDeparture(page,'#weekly-summary-link');
   await open();
   await sheet.getByText('Ready',{exact:true}).click(); await expect(sheet).toContainText('3/5 correct');
@@ -1439,6 +1443,14 @@ test('lifecycle: a transient resume failure keeps the same visit',async({page})=
   await expectRecoveredVisit(4,'2026-03-02T00:00:11.500Z');
 });
 
+async function restoreFromHistory(page) {
+  await page.evaluate(()=>{
+    for (const type of ['pagehide','pageshow']) {
+      window.dispatchEvent(new PageTransitionEvent(type,{persisted:true}));
+    }
+  });
+}
+
 for (const backlog of [false,true]) test('lifecycle: portrait history restore keeps memory-only work, backlog='+backlog,async({page})=>{
   await useMemoryTiming(page);
   slots = [redSlot(),null,null];
@@ -1458,11 +1470,7 @@ for (const backlog of [false,true]) test('lifecycle: portrait history restore ke
   await open();
   await page.setViewportSize({width:640,height:960});
   await expect(page.locator('#rotate-hint')).toBeVisible();
-  await page.evaluate(()=>{
-    for (const type of ['pagehide','pageshow']) {
-      window.dispatchEvent(new PageTransitionEvent(type,{persisted:true}));
-    }
-  });
+  await restoreFromHistory(page);
   await expect(page.locator('#rotate-hint')).toBeHidden();
   await page.getByRole('link',{name:'Discard unsaved progress and continue'}).click({trial:true});
   await expect(page.locator('#sync-status')).toContainText('unsaved');
@@ -1552,4 +1560,22 @@ for (const write of ['pause','resume']) test('lifecycle: coordination Resume jus
   await sheet.getByText('Pause',{exact:true}).click();
   await page.clock.fastForward(dayMs-1);
   await finishResumedCoordination(page,sheet,200);
+});
+
+test('lifecycle: history restore after Red preserves an unsent rating behind a fresh assignment check',async({page})=>{
+  const red = redSlot();
+  red.instructionId = makeSlot(4).instructionId;
+  slots[0] = red;
+  const {open,sheet} = await assignCoordination(page,false);
+  await startSeededGroup(open,sheet);
+  await leaveWithUnsentRating(page,sheet);
+  await redExerciseButton(page).click();
+  await expect(page.locator('#practice')).toBeVisible();
+  await page.route('**/rpc/student_practice_slots_v1',route=>route.abort(),{times:1});
+  await restoreFromHistory(page);
+  await expect(redExerciseButton(page)).toBeHidden();
+  await page.getByRole('button',{name:'Recheck assignments'}).click();
+  await open();
+  await sheet.getByText('Ready',{exact:true}).click();
+  await expect(sheet).toContainText('3/5 correct');
 });
