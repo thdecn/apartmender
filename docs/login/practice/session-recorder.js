@@ -113,14 +113,20 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
     return ownership.abandoned(Object.keys((await journal.read(partitionKey)).open), recoverPeer);
   }
 
+  function recoverAbandoned(partition, stale) {
+    let recovered = false;
+    for (const [id, marker] of Object.entries(partition.open)) {
+      if (stale && !stale.has(id)) continue;
+      finalize(partition, id, marker.lastActiveAt, marker.elapsedMs);
+      recovered = true;
+    }
+    return recovered;
+  }
+
   async function recoverWithLock(release) {
     try {
       const stale = await abandoned();
-      await journal.change(partitionKey, (partition) => {
-        for (const [id, marker] of Object.entries(partition.open)) {
-          if (!stale || stale.has(id)) finalize(partition, id, marker.lastActiveAt, marker.elapsedMs);
-        }
-      });
+      await journal.change(partitionKey, partition => recoverAbandoned(partition, stale));
     } finally { await release(); }
   }
 
@@ -162,11 +168,7 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
         const stale = await abandoned();
         const startedAt = now();
         await journal.change(partitionKey, (partition) => {
-          for (const [openId, marker] of Object.entries(partition.open)) {
-            if (stale && !stale.has(openId)) continue;
-            finalize(partition, openId, marker.lastActiveAt, marker.elapsedMs);
-            recovered = true;
-          }
+          recovered = recoverAbandoned(partition, stale);
           partition.open[id] = { assignmentId, pieceVersion, credentialGeneration,
             ...(instructionId ? {instructionId} : {}),
             startedAt, lastActiveAt: startedAt, elapsedMs: 0, pausedAt: null };

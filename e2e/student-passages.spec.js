@@ -32,8 +32,9 @@ async function holdRequest(page,endpoint) {
   return release;
 }
 
+const visitsByLogin = new WeakMap();
 async function openStudent(page) {
-  let visit;
+  const login = page.context();
   await page.route(/https:\/\/fonts\./, route => route.abort());
   await page.route('**/login/supabase.js?*', route => route.fulfill({contentType:'text/javascript',body:`
     import {createBrowserData} from '/login/browser-data.js?auth=operator-onboarding-v1&passages=1';
@@ -66,14 +67,16 @@ async function openStudent(page) {
     if (name==='student_open_fingering_visit_v1') {
       const slot = slots.find(s => s?.instructionId === args.requested_instruction_id);
       if (!slot) return route.fulfill({status:403,json:{code:'42501'}});
-      visit = {...slot,editionId:args.requested_edition_id,visitToken:crypto.randomUUID()};
+      const visit = {...slot,editionId:args.requested_edition_id,visitToken:crypto.randomUUID()};
+      visitsByLogin.set(login, visit);
       return route.fulfill({json:{contractVersion:1,outcome:'opened',...visit,credentialGeneration:1}});
     }
     if (name==='student_close_fingering_visit_v1') {
-      if (visit?.visitToken === args.visit_token) visit = null;
+      if (visitsByLogin.get(login)?.visitToken === args.visit_token) visitsByLogin.delete(login);
       return route.fulfill({json:{contractVersion:1,outcome:'closed'}});
     }
     if (name==='student_fingering_visit_card_v1') {
+      const visit = visitsByLogin.get(login);
       if (!visit || visit.visitToken !== args.visit_token) return route.fulfill({status:403,json:{code:'42501'}});
       return route.fulfill({json:{contractVersion:1,studentId:student,studentName:'Student',
         assignmentId,slug:visit.slug,editionId:visit.editionId,outcome:'fingerings',
@@ -2150,8 +2153,68 @@ test('handoff: an invalidated personalized score explains how to return to editi
   await pausedTab(page,true);
   await foreground(page);
   await pausedTab(page,false);
-  await page.route('**/rpc/student_fingering_visit_card_v1',route=>route.fulfill({status:403,json:{code:'42501'}}));
   await page.getByText('Reload fingerings',{exact:true}).click();
   await expect(page.locator('.fingering-status')).toContainText('Return Home and reopen');
   await expect(page.locator('.fingering-card svg')).toHaveCount(0);
+});
+
+test('handoff: a restricted tab waits for the durable owner without localStorage writes',async({page})=>{
+  const other = await practicePeer(page);
+  await useMemoryTiming(other);
+  await other.addInitScript(()=>{ Storage.prototype.setItem = () => { throw new Error('restricted'); }; });
+  await timedVisit(page);
+  await injectJournalFault(page,{write:'pause',fault:'delay'});
+  const opening = startPeer(other);
+  await waitForHeldWrite(page);
+  await pausedTab(page,true);
+  await expect(other.locator('#practice')).toBeHidden();
+  await releaseDelayedWrite(page,5000);
+  await opening;
+  await page.clock.fastForward(2500);
+  await foreground(page);
+  await pausedTab(other,true);
+  await pausedTab(page,false);
+  await foreground(other);
+  await pausedTab(other,false);
+  await other.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([2]);
+});
+
+for (const stage of ['generation','visit']) test('handoff: a delayed '+stage+' cannot replace the newer editor',async({page})=>{
+  const other = await practicePeer(page);
+  const endpoint = stage==='generation'?'**/rpc/student_practice_generation_v1':'**/rpc/student_open_fingering_visit_v1';
+  const release = await holdRequest(page,endpoint);
+  const request = page.waitForRequest(endpoint);
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await request;
+  const authorized = other.waitForResponse('**/rpc/student_practice_generation_v1');
+  await other.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await authorized;
+  if (stage==='generation') await measure(other,4);
+  const settled = page.waitForResponse(endpoint);
+  release();
+  await settled;
+  await measure(other,4);
+  await other.getByText('Reload fingerings',{exact:true}).click();
+  await measure(other,4);
+  await expect(page.locator('#practice')).toBeHidden();
+});
+
+test('handoff: interrupted Orange Ready can start again',async({page})=>{
+  const other = await practicePeer(page);
+  const {open,sheet} = await assignCoordination(page,false);
+  await open();
+  const endpoint = '**/rpc/student_practice_generation_v1';
+  const release = await holdRequest(page,endpoint);
+  const checking = page.waitForRequest(endpoint);
+  const ready = sheet.getByText('Ready',{exact:true});
+  await ready.click();
+  await checking;
+  await startPeer(other);
+  release();
+  await expect(sheet).toContainText('Practice could not start');
+  await foreground(page);
+  await ready.click();
+  await expect(sheet).toContainText('2/5 correct');
+  await pausedTab(other,true);
 });

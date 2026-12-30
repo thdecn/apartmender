@@ -103,11 +103,17 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
     if (!owns) interrupt('ownership');
     else render();
   }
-  button('Ready', () => begin(start && (() => start(timingChanged)), round.ready, () => {
-    const saved = round.ready();
-    round.pause();
-    return saved;
-  }));
+  function ready() {
+    // A previous Ready may have lost ownership during authorization.
+    // Setup has no running timer, so allow a fresh attempt to claim it.
+    owns = true;
+    return begin(start && (() => start(timingChanged)), round.ready, () => {
+      const saved = round.ready();
+      round.pause();
+      return saved;
+    });
+  }
+  button('Ready', ready);
   button('Previous bar', () => round.browse(-1)); button('Next bar', () => round.browse(1));
   for (const [action,label] of Object.entries(ratingLabels)) button(label, () => round.rate(action));
   button('Pause', () => interrupt('manual'), {allowSaving:true});

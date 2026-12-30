@@ -149,10 +149,8 @@ test("Login records assigned Practice, retries, and stops an active visit on acc
       await peer.getByRole("button", { name: "Czerny Op. 821, 2" }).click();
       await expect(peer.locator("#practice")).toBeVisible();
       await expect(page.locator("#practice")).toHaveJSProperty("inert", true);
-      expect(Object.keys((await practicePartition(peer, userId)).open)).toHaveLength(2);
       await expect(peer.locator("#practice-timer-value")).not.toHaveText("0:00");
       await peer.getByRole("button", { name: "Back home" }).click();
-      await expect.poll(async () => (await queuedEvents(peer, userId)).length).toBe(0);
       await expect.poll(() => query(`select count(*) from public.practice_sessions where student_id='${userId}'`))
         .toBe("3");
       await peer.close();

@@ -520,22 +520,33 @@ async function initialize() {
     async open(piece, signal, changed = practiceHost.timingChanged) {
       let opened = false;
       try {
-        if (!await timing.enter(changed, signal) || signal.aborted) return false;
-        opened = await lifecycle.openVisit(piece, signal);
+        if (!canContinue()) return false;
+        homeRead++;
+        // Authorization may run during handoff, but mutation of the login's
+        // single editing grant must wait for the previous request to settle.
+        const [acquired, authority] = await Promise.all([
+          timing.enter(async owns => {
+            await changed(owns);
+            if (!owns) await previousVisitStart;
+          }, signal),
+          authorizeStart(piece, signal),
+        ]);
+        if (signal.aborted || !canContinue()) return false;
+        if (!acquired || !timing.owns()) {
+          pieceStatus.textContent = "Practice timing unavailable. Return to this tab and reopen the Piece.";
+          return false;
+        }
+        opened = await lifecycle.openVisit(piece, signal, authority);
         if (opened && !timing.owns()) {
           opened = false;
           await lifecycle.cancel();
         }
         return opened;
       } finally {
-        if (!opened) timing.leave();
+        if (!opened) timing.leave(previousVisitStart);
       }
     },
-    openVisit: async (piece, signal) => {
-      if (!canContinue()) return false;
-      homeRead++;
-      const authority = await authorizeStart(piece, signal);
-      if (signal?.aborted || leaving || accessBlocked) return false;
+    openVisit: async (piece, signal, authority) => {
       if (authority.outcome === "archived") {
         practiceHost.updatePieces(assignmentHome(authority.assignments));
         pieceStatus.textContent = piece.instructionId ? "The assignments changed. Choose a current slot." : "This Piece is no longer assigned.";
@@ -565,7 +576,7 @@ async function initialize() {
         // Each successful start replaces the login's token. Home may stop
         // waiting, but the next start must follow the bounded prior request.
         const start = previousVisitStart.then(async () => {
-          if (signal?.aborted || !canContinue()) return {outcome:'cancelled'};
+          if (signal?.aborted || !canContinue() || !timing.owns()) return {outcome:'cancelled'};
           const result = await browserData.openFingeringVisit(piece, eventId, authority.credentialGeneration, currentUserId);
           // A late response owns only its own token, never a later visit.
           if (signal?.aborted && result.outcome === "opened") void browserData.closeFingeringVisit(result.visitToken, currentUserId);
@@ -621,23 +632,23 @@ async function initialize() {
     async cancel() {
       closeVisit();
       try { await recorder.cancelOpen(); }
-      finally { timing.leave(); }
+      finally { timing.leave(previousVisitStart); }
     },
     pause: (elapsedMs, checkpoint) => recorder.pause(elapsedMs, checkpoint),
     resume: async resumedAt => {
       const resumed = await recorder.resume(resumedAt);
-      if (!resumed) { closeVisit(); timing.leave(); }
+      if (!resumed) { closeVisit(); timing.leave(previousVisitStart); }
       return resumed;
     },
     finish: async (elapsedMs, policy = {closedSheet:accessBlocked}) => {
       try {
         await recorder.finish(elapsedMs, policy);
       } catch (error) {
-        if (manualRetryUnavailable(policy)) { closeVisit(); timing.leave(); }
+        if (manualRetryUnavailable(policy)) { closeVisit(); timing.leave(previousVisitStart); }
         throw error;
       }
       closeVisit();
-      timing.leave();
+      timing.leave(previousVisitStart);
     },
     onUnavailable: (message) => {
       if (accessBlocked) activityMessage.textContent = 'Practice time could not be saved. Reopen Practice to recover the last checkpoint.';
