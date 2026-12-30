@@ -160,13 +160,20 @@ test('pickup bar 0 opens as one written bar and stale slot selection never opens
   await scoreThree(page); await expect(page.locator('#home')).toBeVisible();
 });
 
-test('lifecycle: portrait shows image failure and lets the student reopen from Home',async({page})=>{
-  slots[0] = {...makeSlot(4,'together',0,0),slug:'chopin-op28-no4-prelude'};
+for (const legacy of [false,true]) test('lifecycle: portrait image recovery, legacy='+legacy,async({page})=>{
+  const piece = 'chopin-op28-no4-prelude';
+  if (legacy) {
+    await page.route('**/rpc/student_practice_slots_v1',route=>route.fulfill({status:404,json:{code:'PGRST202'}}));
+    await page.route('**/rpc/student_active_assignments_v1',route=>route.fulfill({json:{
+      contractVersion:1,outcome:'assignments',assignments:[{assignmentId,slug:piece,position:1}]
+    }}));
+  } else slots[0] = {...makeSlot(4,'together',0,0),slug:piece};
   await page.reload();
-  const slot = page.getByRole('button',{name:/Slot 1 .*Hands together .*Bar 0$/});
+  const slot = page.locator('[data-practice-piece]').first();
   await page.route('**/cards/chopin-op28-no4-prelude/*.png',route=>route.abort(),{times:1});
   await slot.click();
   await expect(page.locator('#card-image')).toHaveAttribute('alt',/Card unavailable/);
+  await expect(page.locator('#good-btn')).toBeDisabled();
   await page.setViewportSize({width:640,height:960});
   const hint = page.locator('#rotate-hint');
   await expect(hint.getByText(/Return Home and reopen/)).toBeVisible();

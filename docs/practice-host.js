@@ -379,9 +379,10 @@ function showCard() {
     cardPresentation?.clear();
     cardImageEl.onload = () => onDisplay(true);
     cardImageEl.onerror = () => {
-      onDisplay(false);
-      if (generation !== displayGeneration || !activePiece?.instructionId) return;
-      cardImageEl.alt = "Card unavailable. Return Home and reopen the slot to retry.";
+      if (!lifecycle || generation !== displayGeneration || !practiceFlow || !activePiece) return;
+      displayed = false;
+      updateControls();
+      cardImageEl.alt = "Card unavailable. Return Home and reopen the Piece to retry.";
       portraitCardError.textContent = cardImageEl.alt;
       portraitCardError.hidden = false;
     };
