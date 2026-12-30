@@ -467,13 +467,13 @@ async function closePractice(finalized) {
     await paused?.pending;
     // A restore or access change can hide the sheet during a retryable write.
     // In that case settle the frozen visit once more without retaining ownership.
-    let manualRetryUnavailable = !canRetry();
+    let closeWithoutRetry = !canRetry();
     while (true) {
       try {
-        await lifecycle.finish(elapsed, { closedSheet: manualRetryUnavailable, endedAt });
+        await lifecycle.finish(elapsed, { closedSheet: closeWithoutRetry, endedAt });
         break;
       } catch {
-        if (manualRetryUnavailable) {
+        if (closeWithoutRetry) {
           failed = true;
           break;
         }
@@ -481,7 +481,7 @@ async function closePractice(finalized) {
           pendingEnd.dialog ??= showEndRetry();
           return;
         }
-        manualRetryUnavailable = true;
+        closeWithoutRetry = true;
       }
     }
   }

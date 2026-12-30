@@ -470,12 +470,13 @@ async function initialize() {
     cancel.onclick = onCancel;
     return () => screen.remove();
   }
+  const recheckPlan = signal => readUntilCancelled(signal, () => readPlan(signal));
   async function checkDeniedSlot(piece) {
     if (!canContinue()) return;
     slotCheck = new AbortController();
     const {signal} = slotCheck;
     const dismiss = accessScreen(() => slotCheck.abort());
-    const plan = await readUntilCancelled(signal, () => readPlan(signal)).finally(() => {
+    const plan = await recheckPlan(signal).finally(() => {
       dismiss();
       slotCheck = undefined;
     });
@@ -541,7 +542,12 @@ async function initialize() {
       let entryFailure;
       const needsVisit = piece.instructionId && fingeringCard.supports(piece);
       async function authorizeVisit(eventId) {
-        const visit = await browserData.openFingeringVisit(piece, eventId, authority.credentialGeneration, currentUserId);
+        const visit = await readUntilCancelled(signal, async () => {
+          const result = await browserData.openFingeringVisit(piece, eventId, authority.credentialGeneration, currentUserId);
+          // A late response owns only its own token, never a later visit.
+          if (signal?.aborted && result.outcome === "opened") void browserData.closeFingeringVisit(result.visitToken, currentUserId);
+          return result;
+        });
         if (visit.outcome !== "opened") {
           entryFailure = visit.outcome;
           return false;
@@ -567,8 +573,8 @@ async function initialize() {
         visitOpening = false;
       }
       if (!opened && entryFailure === "visit_denied") {
-        const latest = await readPlan();
-        if (!canContinue()) return false;
+        const latest = await recheckPlan(signal);
+        if (signal?.aborted || !canContinue()) return false;
         if (latest.outcome === "assignments_loaded") practiceHost.updatePieces(assignmentHome(latest.assignments));
         if (practiceAccessLost(latest.outcome)) onRecorderStatus(latest.outcome);
         pieceStatus.textContent = "The passage could not be opened. Choose a current slot.";

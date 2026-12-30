@@ -1658,6 +1658,34 @@ test('lifecycle: history restore during a failed Home save releases the visit',a
   await expect(page.locator('#practice')).toBeVisible();
 });
 
+for (const stage of ['visit','denial recheck']) test('lifecycle: portrait Home cancels a held '+stage,async({page})=>{
+  const {open,sheet} = await assignCoordination(page,false);
+  await startSeededGroup(open,sheet);
+  await leaveWithUnsentRating(page,sheet);
+  const {held,release} = delayedResponse(page);
+  const visit = '**/rpc/student_open_fingering_visit_v1';
+  const plan = '**/rpc/student_practice_slots_v1';
+  let waiting = false;
+  const stall = async route=>{
+    waiting = true;
+    await held;
+    await route.fallback();
+  };
+  await page.route(visit,async route=>{
+    if (stage==='visit') return stall(route);
+    await page.route(plan,stall,{times:1});
+    await route.fulfill({status:403,json:{code:'42501'}});
+  },{times:1});
+  const first = page.getByRole('button',{name:/Slot 1 .*Left hand/});
+  await first.click();
+  await expect.poll(()=>waiting).toBe(true);
+  await page.setViewportSize({width:640,height:960});
+  await restoreFromHistory(page);
+  await expect(first).toBeVisible();
+  await expect(page.locator('#weekly-summary-link')).toBeVisible();
+  release();
+});
+
 test('lifecycle: portrait Home recovers while interrupted drill preparation is still pending',async({page})=>{
   await startRatingRecovery(page);
   const {held,release} = delayedResponse(page);
