@@ -318,7 +318,7 @@ async function initialize() {
     legacyRecorder = createRecorder(current.userId);
     scopedRecorder = createRecorder(scopedPartition(current.userId));
     for (const entry of recorders) {
-      await entry.recover();
+      await entry.recover({backgroundSync:true});
       if (accessBlocked || leaving) return;
     }
   } catch {

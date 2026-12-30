@@ -35,7 +35,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
     since = null;
     saveCheckpoint();
   }
-  function expired() {
+  function expireIfDue() {
     if (pauseExpired(pausedAt, resumeRequestedAt ?? wallTime())) {
       phase = 'closed';
       pausedAt = null;
@@ -43,9 +43,9 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
     }
     return phase === 'closed';
   }
-  const canResume = () => !expired() && phase === 'paused' && !pending;
+  const canResume = () => phase === 'paused' && !pending;
   function tick() {
-    if (expired()) return;
+    if (expireIfDue()) return;
     if (phase === 'playing' && used() >= limitMs) { stop(); browsing = current().start; phase = 'final'; }
   }
   function showPrompt() {
@@ -70,13 +70,13 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
   // Keep the entire request, including the original attempt instant, until
   // acknowledged. A failed next-group open must never resubmit a rating.
   async function flush() {
-    if (expired() || !pending || saving || signal.aborted) return;
+    if (expireIfDue() || !pending || saving || signal.aborted) return;
     saving = true;
     try {
       while (pending && !signal.aborted) {
         const {operation, onApplied} = pending;
         const result = await store.apply(scope, operation);
-        if (signal.aborted || expired()) return;
+        if (signal.aborted || expireIfDue()) return;
         pending = null;
         if (['rejected','reopen'].includes(result.outcome)) {
           phase = result.outcome;
@@ -149,7 +149,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
       resumeRequestedAt = wallTime();
       let approved = false;
       try {
-        if (!canResume()) return false;
+        if (expireIfDue() || !canResume()) return false;
         approved = !authorize || await authorize(resumeRequestedAt);
         return approved;
       } finally {
@@ -161,6 +161,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
       if (pausedAt !== null) saveCheckpoint();
     },
     resume() {
+      if (expireIfDue()) return;
       if (canResume()) {
         resumeRequestedAt = undefined;
         pausedAt = null;

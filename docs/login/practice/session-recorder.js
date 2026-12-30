@@ -105,7 +105,6 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
           finalize(partition, id, marker.lastActiveAt, marker.elapsedMs);
         }
       });
-      await sync();
     } finally { await release(); }
   }
 
@@ -113,22 +112,24 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
     if (awaitingOwner) return;
     awaitingOwner = (async () => {
       const release = await ownership.claim({ wait: true });
-      if (release) await recoverWithLock(release);
+      if (release) {
+        await recoverWithLock(release);
+        await sync();
+      }
     })().catch(() => onStatus("retry")).finally(() => { awaitingOwner = null; });
   }
 
   return Object.freeze({
-    async recover() {
+    async recover({backgroundSync = false} = {}) {
       const release = await ownership.claim();
-      if (!release) {
-        if (ownership.supported === false) await sync();
-        else {
-          awaitOwnerExit();
-          if (syncWhenAnotherTabActive) await sync();
-        }
-        return;
+      if (release) await recoverWithLock(release);
+      else if (ownership.supported !== false) {
+        awaitOwnerExit();
+        if (!syncWhenAnotherTabActive) return;
       }
-      await recoverWithLock(release);
+      // Home needs the local checkpoint. Weekly Summary also waits for ingestion.
+      if (backgroundSync) void sync().catch(() => onStatus("retry"));
+      else await sync();
     },
     async open({ assignmentId, instructionId, pieceVersion, credentialGeneration }, authorizeEvent) {
       if (!assignmentId || !pieceVersion || !Number.isSafeInteger(credentialGeneration)

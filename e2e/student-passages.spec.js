@@ -1200,6 +1200,7 @@ test('coordination shows the uncounted rating even when the score fails to load'
   await expect(sheet).toContainText('Score unavailable');
   await expect(sheet).toContainText('Not counted: correct');
   await sheet.getByText('Dismiss notice').click();
+  await page.setViewportSize({width:640,height:960});
   await expect(sheet).toContainText('Score unavailable');
   await expect(sheet).not.toContainText('Not counted');
 });
@@ -1413,6 +1414,23 @@ test('lifecycle: abrupt reload loses visible time since the last durable checkpo
   await expectRecoveredVisit();
 });
 
+test('lifecycle: reload releases Home and timing ownership before the recovered upload completes',async({page})=>{
+  await timedVisit(page);
+  await visibility(page,'hidden');
+  await visibility(page,'visible');
+  await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
+  const {held,release} = delayedResponse(page);
+  const endpoint = '**/rpc/student_ingest_practice_session_v2';
+  await page.route(endpoint,async route=>{ await held; await route.fallback(); });
+  const request = page.waitForRequest(endpoint);
+  await abruptReload(page);
+  expect((await request).postDataJSON().payload.durationSeconds).toBe(2);
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await measure(page,4);
+  release();
+  await expectRecoveredVisit();
+});
+
 test('lifecycle: portrait Home explains an aborted recovery write',async({page})=>{
   await page.setViewportSize({width:640,height:960});
   await page.addInitScript(()=>{
@@ -1616,6 +1634,10 @@ async function startRatingRecovery(page) {
   const red = redSlot();
   red.instructionId = makeSlot(4).instructionId;
   slots[0] = red;
+  return startWithUnsentRating(page);
+}
+
+async function startWithUnsentRating(page) {
   const {open,sheet} = await assignCoordination(page,false);
   await startSeededGroup(open,sheet);
   await leaveWithUnsentRating(page,sheet);
@@ -1659,9 +1681,7 @@ test('lifecycle: history restore during a failed Home save releases the visit',a
 });
 
 for (const stage of ['visit','denial recheck']) test('lifecycle: portrait Home cancels a held '+stage,async({page})=>{
-  const {open,sheet} = await assignCoordination(page,false);
-  await startSeededGroup(open,sheet);
-  await leaveWithUnsentRating(page,sheet);
+  await startWithUnsentRating(page);
   const {held,release} = delayedResponse(page);
   const visit = '**/rpc/student_open_fingering_visit_v1';
   const plan = '**/rpc/student_practice_slots_v1';

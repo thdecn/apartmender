@@ -172,7 +172,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
       available.add('Dismiss notice');
     }
     if (state.retry) available.add('Retry save');
-    if (inPortrait()) prompt.textContent = 'Rotate to landscape to continue.';
+    if (inPortrait() && (inGroup || (state.phase === 'setup' && !unavailable))) prompt.textContent = 'Rotate to landscape to continue.';
     for (const [label,control] of buttons) {
       control.hidden = !available.has(label);
       const rating = Object.values(ratingLabels).includes(label);
