@@ -38,8 +38,11 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
     return finishing;
   }
   async function resume(eligibleAt) {
-    await checkpoints;
-    if (signal.aborted || !await resumeCheckpoint(lifecycle, eligibleAt, latestCheckpoint)) { leave(); return false; }
+    // Home must drain Resume (including its retry) before another visit can open.
+    const checkpointAtResume = latestCheckpoint;
+    const result = checkpoints.then(() => !signal.aborted && resumeCheckpoint(lifecycle, eligibleAt, checkpointAtResume));
+    checkpoints = result.catch(() => {}); // The sheet reports failures and allows retry.
+    if (!await result || signal.aborted) { leave(); return false; }
     return true;
   }
   signal.addEventListener('abort', leave, {once:true});

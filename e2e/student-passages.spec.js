@@ -1320,24 +1320,20 @@ async function injectJournalFault(page, {write, fault, failures = 0}) {
     const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function(partition,...args) {
       if (this.name!=='students') return put.call(this,partition,...args);
-      if (fault==='hold-abort') {
-        IDBObjectStore.prototype.put = put;
-        const tx = this.transaction;
-        const abort = tx.onabort;
-        tx.onabort = ()=>{ window.acknowledgeWrite = abort; };
-        tx.abort();
-        return;
-      }
       if (window.failures>0) {
         window.failures--;
         throw new Error('injected storage error');
       }
-      if (write && Object.values(partition.open).some(marker=>write===(marker.pausedAt===null?'unpaused':'pause'))) {
+      const matches = !write || Object.values(partition.open).some(marker=>
+        write===(marker.pausedAt===null?'unpaused':'pause'));
+      if (fault && matches) {
         IDBObjectStore.prototype.put = put;
         if (fault==='fail') throw new Error('injected resume failure');
         const transaction = this.transaction;
-        const complete = transaction.oncomplete;
-        transaction.oncomplete = ()=>{ window.acknowledgeWrite = complete; };
+        const event = fault==='hold-abort'?'onabort':'oncomplete';
+        const acknowledge = transaction[event];
+        transaction[event] = ()=>{ window.acknowledgeWrite = acknowledge; };
+        if (event==='onabort') return transaction.abort();
       }
       return put.call(this,partition,...args);
     };
@@ -1467,10 +1463,10 @@ async function restoreFromHistory(page) {
   });
 }
 
-for (const {name,backlog,reject,notReady} of [
+for (const {name,backlog,reject,notReady,denied} of [
   {name:'single'}, {name:'backlog',backlog:true}, {name:'rejected',reject:'first'},
   {name:'first rejected',backlog:true,reject:'first'}, {name:'last rejected',backlog:true,reject:'last'},
-  {name:'backend not ready',notReady:true},
+  {name:'backend not ready',notReady:true}, {name:'access lost',denied:true},
 ]) test('lifecycle: portrait history restore keeps memory-only work, '+name,async({page})=>{
   await useMemoryTiming(page);
   slots = [redSlot(),null,null];
@@ -1497,6 +1493,13 @@ for (const {name,backlog,reject,notReady} of [
   await expect(page.locator('#rotate-hint')).toBeHidden();
   await expect(redExerciseButton(page)).toBeVisible();
   await expect(page.locator('#sync-status')).toContainText('unsaved');
+  if (denied) {
+    await expect(page.locator('#retry-sync')).toBeVisible();
+    await peerDenial(page,'disabled');
+    await expect(redExerciseButton(page)).toBeHidden();
+    await expect(page.locator('#retry-sync')).toBeHidden();
+    return;
+  }
   if (!backlog && !notReady) {
     await expect.poll(()=>uploads.length).toBe(1);
     expect(uploads[0].durationSeconds).toBe(5);
@@ -1608,11 +1611,30 @@ async function startRatingRecovery(page) {
   return {open,sheet};
 }
 
-test('lifecycle: history restore during a failed Home save releases the visit',async({page})=>{
-  await startRatingRecovery(page);
+async function startTimedRed(page) {
   await redExerciseButton(page).click();
   await expect(page.locator('#practice')).toBeVisible();
   await page.clock.fastForward(2500);
+}
+
+test('lifecycle: Home drains a failed Coordination Resume before releasing the visit',async({page})=>{
+  const sheet = await timedCoordination(page);
+  await injectJournalFault(page,{write:'unpaused',fault:'hold-abort'});
+  await sheet.getByText('Pause',{exact:true}).click();
+  await page.clock.fastForward(dayMs-1);
+  await sheet.getByText('Resume',{exact:true}).click();
+  await waitForHeldWrite(page);
+  await sheet.getByText('Home',{exact:true}).click();
+  await page.clock.fastForward(200);
+  await expect(page.locator('#home')).toBeHidden();
+  await acknowledgeWrite(page);
+  await expect(page.locator('#home')).toBeVisible();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([2]);
+});
+
+test('lifecycle: history restore during a failed Home save releases the visit',async({page})=>{
+  await startRatingRecovery(page);
+  await startTimedRed(page);
   await injectJournalFault(page,{fault:'hold-abort'});
   await page.locator('#home-btn').click();
   await waitForHeldWrite(page);
@@ -1661,9 +1683,7 @@ test('lifecycle: a pending memory upload cannot reload a new session after ratin
     await held;
     await route.fallback();
   });
-  await redExerciseButton(page).click();
-  await expect(page.locator('#practice')).toBeVisible();
-  await page.clock.fastForward(2500);
+  await startTimedRed(page);
   await restoreFromHistory(page);
   await replayRating(open,sheet);
   await sheet.getByText('Home',{exact:true}).click();

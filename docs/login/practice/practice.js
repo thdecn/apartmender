@@ -46,7 +46,7 @@ async function initialize() {
   let pageDeparted = false;
   let visitOpening = false;
   let departedDuringVisit = false;
-  let recheckAssignments;
+  let recheckAssignmentsButton;
   const canContinue = () => !leaving && !accessBlocked && !pageDeparted;
   const fingeringCard = createFingeringCard({ browserData, visitContext: () => ({visitToken, expectedActorId:currentUserId}) });
   function closeVisit() {
@@ -102,12 +102,12 @@ async function initialize() {
     pageDeparted = false;
     coordinationAvailable = false;
     pendingProgress();
-    recheckAssignments?.remove();
-    recheckAssignments = document.createElement("button");
-    recheckAssignments.className = "text-btn";
-    recheckAssignments.textContent = "Recheck assignments";
-    recheckAssignments.onclick = () => void refreshHome();
-    piecesSection.before(recheckAssignments);
+    recheckAssignmentsButton?.remove();
+    recheckAssignmentsButton = document.createElement("button");
+    recheckAssignmentsButton.className = "text-btn";
+    recheckAssignmentsButton.textContent = "Recheck assignments";
+    recheckAssignmentsButton.onclick = () => void refreshHome();
+    piecesSection.before(recheckAssignmentsButton);
     void refreshHome();
   });
   if (!notationPilot.student) {
@@ -122,6 +122,7 @@ async function initialize() {
   const finishActiveVisit = () => activeCoordination ?? practiceHost?.finish();
   function blockPracticeAccess() {
     accessBlocked = true;
+    retrySync.hidden = true;
     maskPractice();
     clearStudentView();
   }
@@ -134,7 +135,7 @@ async function initialize() {
     piecesSection.before(syncStatus);
   }
   function clearStudentView() {
-    recheckAssignments?.remove();
+    recheckAssignmentsButton?.remove();
     display.hidden = false;
     pendingProgress();
     display.textContent = "";
@@ -263,7 +264,6 @@ async function initialize() {
       blockPracticeAccess();
       void finishActiveVisit();
       uploadMessage.textContent = "Sign in again to sync Practice.";
-      retrySync.hidden = true;
       return;
     }
     const canRetry = status === "retry" || status === "practice_not_ready";
@@ -409,6 +409,15 @@ async function initialize() {
   const initialPieces = assignmentHome(assignmentRead.assignments);
   let homeRead = 0;
   const canRefreshHome = () => canContinue() && practiceHost?.isHome();
+  function restoreVerifiedHome() {
+    if (!recheckAssignmentsButton) return;
+    display.hidden = piecesSection.hidden = modePicker.hidden = summaryLink.hidden = false;
+    commentsSection.hidden = comments.length === 0;
+    if (!hasMemoryAttempts(currentUserId)) {
+      recheckAssignmentsButton.remove();
+      recheckAssignmentsButton = undefined;
+    }
+  }
   async function refreshHome() {
     if (!canRefreshHome()) return;
     const request = ++homeRead;
@@ -416,14 +425,7 @@ async function initialize() {
     if (request !== homeRead || !canRefreshHome()) return;
     if (latest.outcome === "assignments_loaded") {
       practiceHost.updatePieces(assignmentHome(latest.assignments));
-      if (recheckAssignments) {
-        display.hidden = piecesSection.hidden = modePicker.hidden = summaryLink.hidden = false;
-        commentsSection.hidden = comments.length === 0;
-        if (!hasMemoryAttempts(currentUserId)) {
-          recheckAssignments.remove();
-          recheckAssignments = undefined;
-        }
-      }
+      restoreVerifiedHome();
     }
     if (practiceAccessLost(latest.outcome)) onRecorderStatus(latest.outcome);
   }
@@ -490,7 +492,7 @@ async function initialize() {
     loadingNotice: () => hasVolatileWork() ? 'Unsaved practice. Keep this tab open.' : uploadMessage.textContent,
     accessScreen,
     onCoordinationHome() {
-      if (recheckAssignments || !pieceStatus.textContent) void refreshHome();
+      if (recheckAssignmentsButton || !pieceStatus.textContent) void refreshHome();
     },
     async coordination(piece) {
       pieceStatus.textContent = '';
