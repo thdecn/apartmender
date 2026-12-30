@@ -1324,7 +1324,7 @@ async function injectJournalFault(page, {write, fault, failures = 0}) {
         window.failures--;
         throw new Error('injected storage error');
       }
-      if (write && Object.values(partition.open).some(marker=>write===(marker.pausedAt===null?'resume':'pause'))) {
+      if (write && Object.values(partition.open).some(marker=>write===(marker.pausedAt===null?'unpaused':'pause'))) {
         IDBObjectStore.prototype.put = put;
         if (fault==='fail') throw new Error('injected resume failure');
         const transaction = this.transaction;
@@ -1351,7 +1351,7 @@ test('lifecycle: a short pause crossing midnight keeps one event and excludes hi
   await expect(page.locator('#practice')).toHaveJSProperty('inert',true);
   await page.clock.fastForward(dayMs-1);
   // Hold the resume acknowledgement across the deadline.
-  await injectJournalFault(page,{write:'resume',fault:'delay'});
+  await injectJournalFault(page,{write:'unpaused',fault:'delay'});
   await visibility(page,'visible');
   await releaseDelayedWrite(page,2);
   await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
@@ -1443,7 +1443,7 @@ test('lifecycle: a transient resume failure keeps the same visit',async({page})=
   await timedVisit(page);
   await visibility(page,'hidden');
   await page.clock.fastForward(10000);
-  await injectJournalFault(page,{write:'resume',fault:'fail'});
+  await injectJournalFault(page,{write:'unpaused',fault:'fail'});
   await visibility(page,'visible');
   await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
   await page.clock.fastForward(2000);
@@ -1459,7 +1459,8 @@ async function restoreFromHistory(page) {
   });
 }
 
-for (const backlog of [false,true]) test('lifecycle: portrait history restore keeps memory-only work, backlog='+backlog,async({page})=>{
+for (const scenario of ['single','backlog','rejected']) test('lifecycle: portrait history restore keeps memory-only work, '+scenario,async({page})=>{
+  const backlog = scenario==='backlog';
   await useMemoryTiming(page);
   slots = [redSlot(),null,null];
   holdUploads = true;
@@ -1485,6 +1486,16 @@ for (const backlog of [false,true]) test('lifecycle: portrait history restore ke
   if (!backlog) {
     await expect.poll(()=>uploads.length).toBe(1);
     expect(uploads[0].durationSeconds).toBe(5);
+  }
+  if (scenario==='rejected') {
+    await page.route('**/rpc/student_ingest_practice_session_v2',route=>route.fulfill({
+      json:{contractVersion:2,outcome:'instruction_not_found'}
+    }));
+    await page.locator('#retry-sync').click();
+    await expect(redExerciseButton(page)).toBeVisible();
+    await expect(page.locator('#sync-status')).toContainText('was rejected');
+    await expect(page.getByText('Discard unsaved progress and continue')).toHaveCount(0);
+    return;
   }
   holdUploads = false;
   await page.locator('#retry-sync').click();
@@ -1551,7 +1562,7 @@ test('lifecycle: coordination retries a failed portrait checkpoint without endin
   await finishResumedCoordination(page,sheet);
 });
 
-for (const write of ['pause','resume']) test('lifecycle: coordination Resume just before cutoff survives delayed '+write,async({page})=>{
+for (const write of ['pause','unpaused']) test('lifecycle: coordination Resume just before cutoff survives delayed '+write,async({page})=>{
   if (write==='pause') {
     // The previous Student callback did not forward the Resume instant.
     await page.route('**/coordination/visit.js?recovery=1',route=>route.fulfill({
@@ -1582,7 +1593,7 @@ async function startRatingRecovery(page) {
 
 for (const duringOpen of [false,true]) test('lifecycle: history restore preserves an unsent rating, duringOpen='+duringOpen,async({page})=>{
   const {open,sheet} = await startRatingRecovery(page);
-  if (duringOpen) await injectJournalFault(page,{write:'resume',fault:'delay'});
+  if (duringOpen) await injectJournalFault(page,{write:'unpaused',fault:'delay'});
   await redExerciseButton(page).click();
   if (duringOpen) await waitForHeldWrite(page);
   else await expect(page.locator('#practice')).toBeVisible();

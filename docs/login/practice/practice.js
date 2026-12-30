@@ -46,7 +46,9 @@ async function initialize() {
   let pageDeparted = false;
   let visitOpening = false;
   let restoreHome = false;
-  let waitingForUpload = false;
+  const canContinue = () => !leaving && !accessBlocked && !pageDeparted;
+  let uploadExit;
+  let uploadRejected = false;
   let recoveringRating = false;
   const fingeringCard = createFingeringCard({ browserData, visitContext: () => ({visitToken, expectedActorId:currentUserId}) });
   function closeVisit() {
@@ -81,6 +83,7 @@ async function initialize() {
     proceed.href = destination;
     proceed.textContent = 'Discard unsaved progress and continue';
     logout.before(proceed);
+    return proceed;
   }
   window.addEventListener("pageshow", async event => {
     if (!event.persisted || !restoreHome) {
@@ -97,21 +100,24 @@ async function initialize() {
       // A reload would discard a pending rating. Recheck the signed-in
       // Student's assignments before offering the sheet that can replay it.
       recoveringRating = true;
-      pageDeparted = false;
-      coordinationAvailable = false;
-      pendingProgress();
-      pieceStatus.textContent = "Reconnect to reload your assignments.";
-      piecesSection.hidden = false;
-      const retryPlan = document.createElement("button");
-      retryPlan.className = "text-btn";
-      retryPlan.textContent = "Recheck assignments";
-      retryPlan.onclick = () => void refreshHome();
-      pieceList.replaceChildren(retryPlan);
-      void refreshHome();
+      showRecoveryAssignments();
       return;
     }
     returnToStudentHome();
   });
+  function showRecoveryAssignments() {
+    pageDeparted = false;
+    coordinationAvailable = false;
+    pendingProgress();
+    pieceStatus.textContent = "Reconnect to reload your assignments.";
+    piecesSection.hidden = false;
+    const retryPlan = document.createElement("button");
+    retryPlan.className = "text-btn";
+    retryPlan.textContent = "Recheck assignments";
+    retryPlan.onclick = () => void refreshHome();
+    pieceList.replaceChildren(retryPlan);
+    void refreshHome();
+  }
   function returnToStudentHome() {
     // A successful upload can now trigger navigation. Prevent another
     // opening (including through an outstanding assignment refresh).
@@ -119,8 +125,8 @@ async function initialize() {
     recoveringRating = false;
     piecesSection.hidden = true;
     pieceList.replaceChildren();
-    waitingForUpload = timeUnsaved();
-    leaveOrWarn(location.href);
+    if (uploadRejected && !hasVolatileWork()) showRecoveryAssignments();
+    else uploadExit = leaveOrWarn(location.href);
   }
   if (!notationPilot.student) {
     const notice = document.createElement('p');
@@ -276,10 +282,14 @@ async function initialize() {
       retrySync.hidden = true;
       return;
     }
-    if (waitingForUpload && status === "idle" && !hasVolatileWork()) {
-      waitingForUpload = false;
-      window.location.reload();
-      return;
+    uploadRejected = status === "rejected";
+    if (uploadExit && !hasVolatileWork() && (uploadRejected || status === "idle")) {
+      uploadExit.remove();
+      uploadExit = undefined;
+      // Memory-only rejection notices disappear on reload. Preserve this
+      // page and re-read the signed-in Student's assignments instead.
+      if (uploadRejected) showRecoveryAssignments();
+      else return window.location.reload();
     }
     if (timeUnsaved()) {
       uploadMessage.textContent = "Practice time is unsaved on this device. Keep this page open until it syncs.";
@@ -417,7 +427,7 @@ async function initialize() {
   }
   const initialPieces = assignmentHome(assignmentRead.assignments);
   let homeRead = 0;
-  const canRefreshHome = () => !pageDeparted && !leaving && !accessBlocked && practiceHost?.isHome();
+  const canRefreshHome = () => canContinue() && practiceHost?.isHome();
   async function refreshHome() {
     if (!canRefreshHome()) return;
     const request = ++homeRead;
@@ -468,7 +478,7 @@ async function initialize() {
     return () => screen.remove();
   }
   async function checkDeniedSlot(piece) {
-    if (leaving || accessBlocked || pageDeparted) return;
+    if (!canContinue()) return;
     slotCheck = new AbortController();
     const {signal} = slotCheck;
     const dismiss = accessScreen(() => slotCheck.abort());
@@ -476,7 +486,7 @@ async function initialize() {
       dismiss();
       slotCheck = undefined;
     });
-    if (leaving || accessBlocked || pageDeparted) return;
+    if (!canContinue()) return;
     if (plan.outcome === 'assignments_loaded' &&
         !stillAssigned(plan.assignments, piece)) {
       practiceHost.updatePieces(assignmentHome(plan.assignments));
@@ -499,7 +509,7 @@ async function initialize() {
     },
     async coordination(piece) {
       pieceStatus.textContent = '';
-      if (leaving || accessBlocked || pageDeparted) return;
+      if (!canContinue()) return;
       coordination = new AbortController();
       try {
         activeCoordination = coordinationVisit({piece, lifecycle:this, browserData, student:current.userId,
@@ -512,7 +522,7 @@ async function initialize() {
       }
     },
     open: async (piece, signal) => {
-      if (accessBlocked || pageDeparted || leaving) return false;
+      if (!canContinue()) return false;
       homeRead++;
       const authority = await authorizeStart(piece, signal);
       if (signal?.aborted || leaving || accessBlocked) return false;
@@ -548,7 +558,7 @@ async function initialize() {
           return false;
         }
         visitToken = visit.visitToken;
-        if (!signal?.aborted && !leaving && !accessBlocked && !pageDeparted) return true;
+        if (!signal?.aborted && canContinue()) return true;
         closeVisit();
         return false;
       }
@@ -569,7 +579,7 @@ async function initialize() {
       }
       if (!opened && entryFailure === "visit_denied") {
         const latest = await readPlan();
-        if (leaving || accessBlocked || pageDeparted) return false;
+        if (!canContinue()) return false;
         if (latest.outcome === "assignments_loaded") practiceHost.updatePieces(assignmentHome(latest.assignments));
         if (practiceAccessLost(latest.outcome)) onRecorderStatus(latest.outcome);
         pieceStatus.textContent = "The passage could not be opened. Choose a current slot.";
@@ -581,14 +591,14 @@ async function initialize() {
         pieceStatus.textContent = entryFailure ? "Personalized notation is unavailable. Reconnect and reopen the passage."
           : "Practice is already open in another tab or unavailable here.";
       }
-      if (signal?.aborted || accessBlocked || leaving || pageDeparted) {
+      if (signal?.aborted || !canContinue()) {
         closeVisit();
         await recorder.cancelOpen();
         return false;
       }
       return opened;
     },
-    canContinue: () => !accessBlocked && !leaving && !pageDeparted,
+    canContinue,
     cancel: () => { closeVisit(); return recorder.cancelOpen(); },
     pause: (elapsedMs, checkpoint) => recorder.pause(elapsedMs, checkpoint),
     resume: async resumedAt => {
