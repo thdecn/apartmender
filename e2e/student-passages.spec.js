@@ -1611,7 +1611,9 @@ test('New Material keeps an unsaved timing warning through the chooser until ret
   await expect(root).not.toContainText('Practice time is unsaved');
 });
 
-for (const outcome of ['hard_revoked','disabled','account_denied']) test('Weekly Summary '+outcome+' stops New Material in another tab without clearing newer progress',async ({page,context})=>{
+for (const [outcome,messaging] of [['hard_revoked',true],['hard_revoked',false],['missing_identity',false],['disabled',true],['account_denied',true]]) {
+test('Weekly Summary '+outcome+' stops New Material in another tab without clearing newer progress, messaging='+messaging,async ({page,context})=>{
+  if (!messaging) await page.addInitScript(()=>{ window.BroadcastChannel = undefined; });
   const summary = await context.newPage();
   await openStudent(summary);
   // A pre-Orange recorder only passed the status, omitting the rejected generation.
@@ -1639,10 +1641,11 @@ for (const outcome of ['hard_revoked','disabled','account_denied']) test('Weekly
   await expect(root).toBeHidden();
   await expect(page.locator('#pieces-section')).toBeHidden();
   const progress = () => page.evaluate(key=>Object.keys(localStorage).filter(k=>k.startsWith(key)),key);
-  if (outcome === 'hard_revoked') await expect.poll(progress).toEqual([key+'2.zone']);
+  if (['hard_revoked','missing_identity'].includes(outcome)) await expect.poll(progress).toEqual([key+'2.zone']);
   else expect(await progress()).toContain(key+'1.'+slots[2].instructionId+'.46.direction');
   await summary.close();
 });
+}
 
 test('New Material explicit finish after a pause uses the end date without counting paused time',async ({page})=>{
   const {open,click,root} = await assignMaterial(page,new Date('2026-12-20T23:59:40Z'));

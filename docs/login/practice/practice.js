@@ -1,8 +1,8 @@
 import { availableLocks } from './clock-lock.js';
 import { loadAssignedCatalog } from "../assigned-catalog.js?material=1";
 import { verifiedGeneration } from './coordination/store.js';
-import { clearMaterial, forgetMaterialMemory, retryMaterialWrites } from "./material-storage.js";
-import { notifyPracticeTabs, clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './revocation.js?material=1';
+import { clearMaterial, retryMaterialWrites } from "./material-storage.js";
+import { notifyCutoff, watchPracticeTabs, notifyPracticeTabs, clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './revocation.js?material=1';
 import { attemptJournal, hasMemoryAttempts } from './coordination/attempts.js';
 import { materialVisit } from './material.js';
 import { manualRetryUnavailable } from "../../practice-pause.js";
@@ -248,19 +248,8 @@ async function initialize() {
     // even when the old page never uploaded a rejected event.
     const through = generation - 1;
     invalidateMaterial(through);
-    try { accessChannel?.postMessage({materialRevokedThrough:through}); } catch {}
-    try {
-      const key = 'apartmender.material-generation.' + current.userId;
-      // Signal peers without retaining the Student identifier at sign-out.
-      localStorage.setItem(key,String(generation));
-      localStorage.removeItem(key);
-    } catch { /* The channel still works in quota-restricted windows. */ }
+    notifyCutoff(accessChannel,current.userId,through);
   }
-  window.addEventListener('storage',event=>{
-    if (event.key === 'apartmender.material-generation.' + current.userId) {
-      invalidateMaterial(Number(event.newValue)-1);
-    }
-  });
   try {
     if (window.BroadcastChannel) {
       accessChannel = new window.BroadcastChannel(`apartmender-practice-access:${current.userId}`);
@@ -268,7 +257,7 @@ async function initialize() {
   } catch { /* Cross-tab notices are unavailable in this browser. */ }
   function onRecorderStatus(status, fromPeer = false, generation) {
     const revoked = revokesPractice(status);
-    if (!fromPeer) notifyPracticeTabs(accessChannel, status, generation);
+    if (!fromPeer) notifyPracticeTabs(accessChannel, current.userId, status, generation);
     if (revoked) {
       blockPracticeAccess();
       // Finish the active visit first. It may belong to a newer generation
@@ -324,14 +313,10 @@ async function initialize() {
     }[status] ?? "";
     retrySync.hidden = status !== "retry";
   }
-  accessChannel?.addEventListener("message", (event) => {
-    invalidateMaterial(event.data?.materialRevokedThrough);
-    if (blocksPracticeTabs(event.data?.status)) {
-      if (event.data.status === 'account_denied' && Number.isSafeInteger(event.data.revokedThrough)) {
-        forgetMaterialMemory(current.userId, event.data.revokedThrough);
-      }
-      onRecorderStatus(event.data.status, true);
-    }
+  watchPracticeTabs(accessChannel,current.userId,notice=>{
+    if (Number.isSafeInteger(notice?.revokedThrough)) {
+      invalidateMaterial(notice.revokedThrough);
+    } else if (blocksPracticeTabs(notice?.status)) onRecorderStatus(notice.status,true);
   });
   let switchToMemory;
   try {
