@@ -46,6 +46,7 @@ async function initialize() {
   let visitToken;
   let pageDeparted = false;
   let visitOpening = false;
+  let previousVisitStart = Promise.resolve();
   let departedDuringVisit = false;
   let recoveringHome = false;
   const recheckAssignmentsButton = document.createElement("button");
@@ -544,12 +545,17 @@ async function initialize() {
       let entryFailure;
       const needsVisit = piece.instructionId && fingeringCard.supports(piece);
       async function authorizeVisit(eventId) {
-        const visit = await readUntilCancelled(signal, async () => {
+        // Each successful start replaces the login's token. Home may stop
+        // waiting, but the next start must follow the bounded prior request.
+        const start = previousVisitStart.then(async () => {
+          if (signal?.aborted || !canContinue()) return {outcome:'cancelled'};
           const result = await browserData.openFingeringVisit(piece, eventId, authority.credentialGeneration, currentUserId);
           // A late response owns only its own token, never a later visit.
           if (signal?.aborted && result.outcome === "opened") void browserData.closeFingeringVisit(result.visitToken, currentUserId);
           return result;
         });
+        previousVisitStart = start.then(() => undefined, () => undefined);
+        const visit = await readUntilCancelled(signal, () => start);
         if (visit.outcome !== "opened") {
           entryFailure = visit.outcome;
           return false;

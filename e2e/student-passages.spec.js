@@ -248,7 +248,7 @@ test('a cached pre-visit host can display an assigned card with its active-assig
   expect(displayed).toBe(true);
 });
 
-test('lifecycle: portrait retries an unsaved fingering without replacing its request',async({page})=>{
+for (const discard of [false,true]) test('lifecycle: unsaved fingering recovery, discard='+discard,async({page})=>{
   const attempts = [];
   const opened = page.waitForResponse('**/rpc/student_open_fingering_visit_v1');
   await page.route('**/rpc/student_save_fingering_visit_note_v1',async route=>{
@@ -276,6 +276,19 @@ test('lifecycle: portrait retries an unsaved fingering without replacing its req
   await expect(page.locator('#practice')).toHaveJSProperty('inert',true);
   await page.setViewportSize({width:1024,height:768});
   await expect(page.getByRole('button',{name:'Retry fingering',exact:true})).toBeVisible();
+  if (discard) {
+    const reload = page.getByRole('button',{name:'Reload fingerings'});
+    page.once('dialog',dialog=>dialog.dismiss());
+    await reload.click();
+    await expect(page.locator('.fingering-status')).toContainText('unsaved');
+    page.once('dialog',dialog=>dialog.accept());
+    const refreshed = page.waitForResponse('**/rpc/student_fingering_visit_card_v1');
+    await reload.click();
+    await refreshed;
+    await measure(page,4);
+    expect(attempts).toHaveLength(2);
+    return;
+  }
   await page.setViewportSize({width:640,height:960});
   await hint.getByRole('button',{name:'Retry unsaved fingerings'}).click();
   await expect(hint).toContainText('Fingerings saved');
@@ -1794,7 +1807,14 @@ for (const stage of ['visit','denial recheck']) test('lifecycle: portrait Home c
   await restoreFromHistory(page);
   await expect(first).toBeVisible();
   await expect(page.locator('#weekly-summary-link')).toBeVisible();
+  await page.setViewportSize({width:1024,height:768});
+  const generation = page.waitForResponse('**/rpc/student_practice_generation_v1');
+  await first.click();
+  await generation;
   release();
+  await measure(page,4);
+  await page.getByRole('button',{name:'Reload fingerings'}).click();
+  await measure(page,4);
 });
 
 test('lifecycle: portrait Home recovers while interrupted drill preparation is still pending',async({page})=>{

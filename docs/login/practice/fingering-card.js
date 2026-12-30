@@ -23,13 +23,17 @@ export function createFingeringCard({ browserData, visitContext, loadEdition = l
   function updateControls() {
     editor.show(snapshot,selected,edition?.score.index);
     const drafts = snapshot?.drafts ?? [];
-    reload.hidden = drafts.length > 0;
+    reload.hidden = footer.parentNode !== panel && drafts.length > 0;
     retry.hidden = footer.parentNode === panel || !drafts.some(d => d.status === 'unsaved');
     if (!retry.hidden) status.textContent = 'Fingering unsaved. Retry before leaving this card.';
   }
   function select(id){selected=id;updateControls();}
   reload.type='button';reload.textContent='Reload fingerings';
-  reload.addEventListener('click',()=>{if(active)void show(active);});
+  reload.addEventListener('click',()=>{
+    if (!active) return;
+    if (snapshot?.drafts?.length && !window.confirm('Discard pending fingering edits and reload saved fingerings?')) return;
+    void show(active);
+  });
   footer.append(status,reload,retry);panel.append(scoreArea,controls,footer);
   // Note clicks must reach the renderer instead of starting the host's swipe capture.
   for (const type of ['pointerdown','pointerup']) panel.addEventListener(type, event => {
