@@ -1,5 +1,8 @@
 import { pauseExpired } from './session-recorder.js?coordination=1&passages=1&visits=1';
-import { calendarDay, passageState } from './material-schedule.js';
+import { materialStorage } from './material-storage.js';
+import { materialEdition } from './material-edition.js';
+import { practiceAccessLost } from './practice-start.js?passages=1&coordination=1';
+import { studentCalendar, passageState } from './material-schedule.js';
 import { createScreenAwake } from '../../warm-up/screen-awake.js';
 import { imagePassageEdition } from '../../passage-catalog.js';
 
@@ -15,8 +18,7 @@ function button(label, action) {
   return node;
 }
 
-function chooser(root, passages, select, back, fail) {
-  const date = calendarDay();
+function chooser(root, passages, select, back, fail, date) {
   const finished = [];
   root.replaceChildren(element('h2','New Material'));
   for (const passage of passages) {
@@ -54,14 +56,20 @@ function chooser(root, passages, select, back, fail) {
   root.append(button('Back', back));
 }
 
-export async function materialVisit({piece, lifecycle, browserData, student, controller, onAccessLost}) {
-  const root = document.querySelector('#material');
+export async function materialVisit({piece, lifecycle, browserData, student, generation, controller, onAccessLost}) {
+  const sheet = document.querySelector('#material');
+  const root = element('div');
+  const notice = element('small');
+  notice.setAttribute('role','status');
+  sheet.replaceChildren(notice, root);
+  const storage = materialStorage(student, generation);
+  let calendarDay;
   const home = document.querySelector('#home');
   const {signal} = controller;
   const awake = createScreenAwake(navigator);
   const portrait = matchMedia('(orientation: portrait)');
   const eligible = () => !document.hidden && !matchMedia('(orientation: portrait)').matches;
-  let leave, selected, runningSince, endedAt, date, timer, closed = false, elapsed = 0;
+  let leave, selected, runningSince, endedAt, cutoff, timer, closed = false, elapsed = 0;
   let opening, pending = Promise.resolve(), interrupted = false, busy = false;
   const done = new Promise(resolve => { leave = resolve; });
   const unwatch = browserData.watchPracticeIdentity(student, () => onAccessLost('identity_changed'));
@@ -72,8 +80,11 @@ export async function materialVisit({piece, lifecycle, browserData, student, con
 
   function stop() {
     if (runningSince === undefined) return;
-    elapsed = Math.min(limit, elapsed + Math.max(0, performance.now() - runningSince));
-    endedAt = Date.now();
+    const measured = elapsed + Math.max(0, performance.now() - runningSince);
+    const now = Date.now();
+    const late = Math.max(0, measured - limit, now - cutoff);
+    elapsed = Math.max(elapsed, measured - late);
+    endedAt = now - Math.floor(late);
     runningSince = undefined;
     awake.setActive(false);
   }
@@ -81,7 +92,7 @@ export async function materialVisit({piece, lifecycle, browserData, student, con
     if (closed) return;
     closed = true;
     stop();
-    root.hidden = true;
+    sheet.hidden = true;
     leave(credit || elapsed === limit);
   }
   function fail() {
@@ -89,6 +100,8 @@ export async function materialVisit({piece, lifecycle, browserData, student, con
     close();
   }
   function tick() {
+    notice.textContent = lifecycle.timeNotice();
+    if (runningSince !== undefined && Date.now() >= cutoff) return close();
     const active = elapsed + (runningSince === undefined ? 0 : performance.now() - runningSince);
     if (runningSince === undefined && endedAt && pauseExpired(endedAt, Date.now())) return close();
     if (active >= limit) return close(true);
@@ -116,14 +129,29 @@ export async function materialVisit({piece, lifecycle, browserData, student, con
     try {
       await pending;
       if (closed || interrupted || !eligible()) return;
+      const eligibleToday = () => {
+        const status = selected.state.read(calendarDay());
+        return !status.rest && !status.complete;
+      };
+      if (!eligibleToday()) return close();
       if (!opening) {
-        date = calendarDay();
-        const status = selected.state.read(date);
-        if (status.rest || status.complete) return close();
         opening = lifecycle.open(piece, signal);
         if (!await opening) return close();
       } else if (!await lifecycle.resume()) return close();
       if (closed) return;
+      if (!eligibleToday()) return close();
+      // An extra visit may run into a mandatory rest day. Find its first
+      // instant even when a delayed callback spans the day boundary.
+      cutoff = Infinity;
+      let low = Date.now(), high = low + limit;
+      if (selected.state.read(calendarDay(high)).rest) {
+        while (high - low > 1) {
+          const mid = Math.floor((high + low)/2);
+          if (selected.state.read(calendarDay(mid)).rest) high = mid;
+          else low = mid;
+        }
+        cutoff = high;
+      }
       runningSince = performance.now();
       if (interrupted || !eligible()) return interrupt();
       start.textContent = 'Pause';
@@ -139,13 +167,12 @@ export async function materialVisit({piece, lifecycle, browserData, student, con
       const cards = passage.cards.slice();
       if (passage.state.backward()) cards.reverse();
       root.replaceChildren(element('p','Loading cards…'), button('Home', () => close()));
-      const images = await Promise.all(cards.map(async ({cardId, number}) => {
-        const image = new Image();
-        image.src = new URL('../../cards/' + piece.id + '/' + cardId, import.meta.url);
+      const edition = await materialEdition(piece, signal);
+      const images = cards.map(({cardId, number}) => {
+        const image = edition.get('cards/' + piece.id + '/' + cardId);
         image.alt = 'Bar ' + number;
-        await image.decode();
         return image;
-      }));
+      });
       if (closed) return;
       let index = 0;
       const previous = button('Previous bar', () => show(index - 1));
@@ -161,40 +188,51 @@ export async function materialVisit({piece, lifecycle, browserData, student, con
       show(0);
       visibility();
       tick();
-    } catch { fail(); }
+    } catch { if (!closed) fail(); }
   }
   const abort = () => close();
   signal.addEventListener('abort', abort, {once:true});
   document.addEventListener('visibilitychange', visibility, {signal});
   portrait.addEventListener('change', visibility, {signal});
   home.hidden = true;
-  root.hidden = false;
+  sheet.hidden = false;
   try {
+    notice.textContent = lifecycle.timeNotice();
+    root.replaceChildren(element('p','Loading schedule…'),button('Back',abort));
+    timer = setInterval(tick, 250);
+    const result = await Promise.race([browserData.readWeeklySummary(), done]);
+    if (closed) return;
+    if (practiceAccessLost(result.outcome)) return onAccessLost(result.outcome);
+    const zone = result.summary?.week?.studentTimeZone ?? storage.getItem('zone');
+    if (!zone) throw Error('Missing Student Timezone');
+    calendarDay = studentCalendar(zone);
+    storage.setItem('zone', zone);
     const bars = imagePassageEdition(piece).bars;
     const passages = [0,4].map(offset => ({
       label:'Bars ' + bars[offset].number + '–' + bars[offset+3].number,
       cards:bars.slice(offset,offset+4),
-      state:passageState(localStorage, student, piece.instructionId, bars[offset].number),
+      state:passageState(storage, piece.instructionId, bars[offset].number),
     }));
     function render() {
-      try { chooser(root, passages, select, abort, fail); } catch { fail(); }
+      try { chooser(root, passages, select, abort, fail, calendarDay()); } catch { fail(); }
     }
     let today = calendarDay();
     render();
     window.addEventListener('storage', () => { if (!selected) render(); }, {signal});
+    clearInterval(timer);
     timer = setInterval(() => {
-      if (selected) tick();
-      else if (today !== calendarDay()) { today = calendarDay(); render(); }
+      tick();
+      if (!selected && today !== calendarDay()) { today = calendarDay(); render(); }
     }, 250);
     const credit = await done;
-    if (credit && !signal.aborted) selected.state.complete(date);
+    if (credit && !signal.aborted) selected.state.complete(calendarDay(endedAt));
   } catch { fail(); }
   finally {
     controller.abort();
     clearInterval(timer);
     awake.dispose();
-    root.replaceChildren();
-    root.hidden = true;
+    sheet.replaceChildren();
+    sheet.hidden = true;
     try {
       await pending;
       if (await opening) await lifecycle.finish(elapsed, {closedSheet:true, endedAt});

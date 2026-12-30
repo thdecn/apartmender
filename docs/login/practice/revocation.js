@@ -1,3 +1,4 @@
+import { clearMaterial } from './material-storage.js';
 import { clearAttempts, hasMemoryAttempts } from './coordination/attempts.js';
 
 export const revokesPractice = status => status === 'hard_revoked' || status === 'missing_identity';
@@ -7,8 +8,9 @@ export const blocksPracticeTabs = status => revokesPractice(status) ||
 
 async function erase(recorders, student, through) {
   const removed = clearAttempts(student, through);
+  const materialRemoved = clearMaterial(student, through);
   const results = await Promise.allSettled(recorders.map(recorder => recorder.clear(through)));
-  return removed && results.every(result => result.status === 'fulfilled');
+  return removed && materialRemoved && results.every(result => result.status === 'fulfilled');
 }
 
 // Called only for a definitive ingestion response. A permission error

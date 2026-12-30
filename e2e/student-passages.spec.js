@@ -1269,10 +1269,15 @@ test('Student Home pairs the two Coordination accents and keeps the ordinary slo
   await expect(buttons.last()).toHaveCSS('border-inline-start-width','1px');
 });
 
-async function assignMaterial(page) {
+async function assignMaterial(page, time) {
+  await page.route('**/rpc/student_weekly_summary_v1',route => route.fulfill({json:{
+    contractVersion:1,outcome:'summary',asOf:'2026-12-29T12:00:00Z',
+    week:{studentTimeZone:'UTC',isoWeekNumber:53,isoWeekYear:2026},
+    pieces:[],days:[],totalSeconds:0,
+  }}));
   slots[2] = {...makeSlot(2,'together',null,null),slug:'mozart-k545-1-new-material',
     assignmentId:'55555555-5555-4555-8555-555555555555'};
-  await page.clock.install();
+  await page.clock.install({time});
   await page.reload();
   const root = page.locator('#material');
   const open = () => page.getByRole('button',{name:'New Material',exact:true}).click();
@@ -1353,9 +1358,9 @@ test('New Material caps time, pauses in portrait and Home saves without completi
 test('New Material rests and retires independently and handles a missing supplement', async ({page})=>{
   const {root,open} = await assignMaterial(page);
   await page.evaluate(({student,id})=>{
-    const key = 'apartmender.material.v1.'+student+'.'+id+'.';
+    const key = 'apartmender.material.v1.'+student+'.1.'+id+'.';
     const now = new Date();
-    const date = Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/86400000-1;
+    const date = Math.floor(now.getTime()/86400000)-1;
     localStorage.setItem(key+'50', JSON.stringify({day:3,date,visits:2}));
     localStorage.setItem(key+'46', JSON.stringify({day:9,date,visits:1}));
   },{student,id:slots[2].instructionId});
@@ -1367,4 +1372,74 @@ test('New Material rests and retires independently and handles a missing supplem
   await page.reload();
   await expect(page.locator('[data-practice-piece]')).toHaveCount(1);
   await expect(page.getByRole('button',{name:'New Material'})).toHaveCount(0);
+});
+
+test('New Material verifies the other passage too before starting', async ({page})=>{
+  const {root,open,click} = await assignMaterial(page);
+  await page.route('**/cards/mozart-k545-1-new-material/*-m53-*',r=>r.fulfill({body:'broken'}));
+  await open();
+  await click(/Bars 46/);
+  await expect(root).toBeHidden();
+  await expect(page.locator('#piece-status')).toContainText('New Material unavailable');
+  expect(uploads).toHaveLength(0);
+});
+
+test('New Material overnight completion follows the Student date and actual timer end',async ({page})=>{
+  const {open,click,root} = await assignMaterial(page,new Date('2026-12-20T23:54:45Z'));
+  await open();
+  await click(/Bars 46/);
+  await click('Start');
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(325000);
+  await open();
+  await expect(root.getByRole('button',{name:/Bars 46/})).toContainText('Day 2');
+  await page.clock.setSystemTime(new Date('2026-12-21T23:59:50Z'));
+  await click(/Bars 50/);
+  await click('Start');
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(20000);
+  await click('Finish visit');
+  await open();
+  await expect(root.getByRole('button',{name:/Bars 50/})).toContainText('Day 1 of 9 · 1 of 3');
+});
+
+test('New Material cannot resume on a rest day',async ({page})=>{
+  const {open,click,root} = await assignMaterial(page,new Date('2026-12-20T23:59:40Z'));
+  await page.evaluate(({student,id})=>{
+    localStorage.setItem('apartmender.material.v1.'+student+'.1.'+id+'.46',
+      JSON.stringify({day:3,date:Math.floor(Date.now()/86400000),visits:1}));
+  },{student,id:slots[2].instructionId});
+  await open();
+  await click(/Bars 46/);
+  await click('Start');
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(5000);
+  await click('Pause');
+  await page.clock.fastForward(25000);
+  await click('Resume');
+  await expect(root).toBeHidden();
+  await expect.poll(()=>uploads.map(x=>x.durationSeconds)).toEqual([5]);
+  await open();
+  await expect(root.getByRole('button',{name:/Bars 46/})).toBeDisabled();
+});
+
+test('New Material keeps an unsaved timing warning through the chooser until retry',async ({page})=>{
+  await useMemoryTiming(page);
+  holdUploads = true;
+  const {open,click,root} = await assignMaterial(page);
+  await open();
+  await click(/Bars 46/);
+  await click('Start');
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(5000);
+  await click('Finish visit');
+  await expect.poll(()=>uploads.length).toBe(1);
+  await open();
+  await expect(root).toContainText('Practice time is unsaved');
+  await click(/Bars 50/);
+  await expect(root).toContainText('Practice time is unsaved');
+  holdUploads = false;
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await expect.poll(()=>uploads.length).toBe(2);
+  await expect(root).not.toContainText('Practice time is unsaved');
 });

@@ -1,6 +1,6 @@
 import { loadAssignedCatalog } from "../assigned-catalog.js?material=1";
 import { verifiedGeneration } from './coordination/store.js';
-import { clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './revocation.js';
+import { clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './revocation.js?material=1';
 import { attemptJournal, hasMemoryAttempts } from './coordination/attempts.js';
 import { materialVisit } from './material.js';
 import { coordinationVisit } from './coordination/visit.js';
@@ -454,7 +454,7 @@ async function initialize() {
       try {
         const visit = piece.material ? materialVisit : coordinationVisit;
         activeSheet = visit({piece, lifecycle:this, browserData, student:current.userId,
-          controller:sheetController, openJournal, onAccessLost:onRecorderStatus, checkDeniedSlot});
+          controller:sheetController, generation:generationRead.credentialGeneration, openJournal, onAccessLost:onRecorderStatus, checkDeniedSlot});
         await activeSheet;
       } finally {
         activeSheet = undefined;
@@ -486,6 +486,10 @@ async function initialize() {
       if (accessBlocked) return false;
       if (piece.instructionId && piece.hands !== "together" && !fingeringCard.supports(piece)) {
         pieceStatus.textContent = "The assigned hand is unavailable in this edition.";
+        return false;
+      }
+      if (piece.material && generationRead.credentialGeneration !== authority.credentialGeneration) {
+        pieceStatus.textContent = 'Practice access changed. Reload this page.';
         return false;
       }
       if (piece.coordination && attempts.discardIfObsolete(authority.credentialGeneration)) return false;

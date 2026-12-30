@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {schedule, passageState, calendarDay} from '../docs/login/practice/material-schedule.js';
+import {schedule, passageState, studentCalendar} from '../docs/login/practice/material-schedule.js';
 
 test('missed days stay due, rests advance, day nine retires each passage independently', () => {
   const values = new Map();
   const storage = {getItem:k => values.get(k) ?? null, setItem:(k,v) => values.set(k,v)};
-  const passage = passageState(storage,'student','slot',46);
+  const passage = passageState(storage,'slot',46);
   passage.setDirection('backward');
-  assert.equal(passageState(storage,'student','slot',46).backward(),true);
+  assert.equal(passageState(storage,'slot',46).backward(),true);
   assert.deepEqual(passage.read(50), {day:1,visits:0});
   for (const [date, day] of [[51,1],[52,2],[56,3],[59,5],[61,7],[64,9]]) {
     assert.equal(passage.read(date).day,day);
@@ -21,11 +21,31 @@ test('missed days stay due, rests advance, day nine retires each passage indepen
     }
   }
   assert.deepEqual(passage.read(100),{day:9,complete:true});
-  for (const args of [['other','slot',46],['student','new',46],['student','slot',50]]) {
+  for (const args of [['new',46],['slot',50]]) {
     const other = passageState(storage,...args);
     assert.equal(other.backward(),false);
     assert.equal(other.read(100).day,1);
   }
   assert.throws(()=>schedule({day:4},100));
-  assert.equal(calendarDay(new Date(2026,2,30))-calendarDay(new Date(2026,2,29)),1);
+  const day = studentCalendar('Europe/Brussels');
+  assert.equal(day(Date.parse('2026-03-29T22:00Z')) - day(Date.parse('2026-03-28T23:00Z')),1);
+});
+
+import {clearMaterial,materialStorage} from '../docs/login/practice/material-storage.js';
+
+test('revocation removes only older generations in memory and on disk', () => {
+  for (const available of [true,false]) {
+    const disk = {
+      setItem(k,v) {this[k]=v;}, getItem(k) {return this[k] ?? null;}, removeItem(k) {delete this[k];}
+    };
+    globalThis.window = {get localStorage(){ if (!available) throw Error(); return disk; }};
+    try {
+      const scoped = [materialStorage('a',1),materialStorage('a',2),materialStorage('b',1)];
+      for (const store of scoped) store.setItem('direction','forward');
+      clearMaterial('a',1);
+      assert.deepEqual(scoped.map(s=>s.getItem('direction')),[null,'forward','forward']);
+      clearMaterial('a',2);
+      clearMaterial('b',1);
+    } finally { delete globalThis.window; }
+  }
 });

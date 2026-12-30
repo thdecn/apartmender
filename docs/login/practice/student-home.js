@@ -42,17 +42,12 @@ const handLabel = {left:"Left hand", right:"Right hand", together:"Hands togethe
 function scopedPiece(piece, slot) {
   const {firstBar, lastBar, hands, position, assignmentId, instructionId} = slot;
   const assigned = {...piece, assignmentId, instructionId, hands, firstBar, lastBar, position};
-  if (piece.id === materialDeck.slug) {
-    if (position !== materialDeck.position || !instructionId || hands !== 'together' || firstBar !== null || lastBar !== null) {
-      throw Error('Invalid New Material slot');
+  const deck = [materialDeck, coordinationDeck].find(entry => entry.slug === piece.id);
+  if (deck) {
+    if (position !== deck.position || !instructionId || hands !== 'together' || firstBar !== null || lastBar !== null) {
+      throw Error('Invalid assigned deck');
     }
-    return {...assigned, material:true, slotLabel:piece.label};
-  }
-  if (piece.id === coordinationDeck.slug) {
-    if (position !== coordinationDeck.position || !instructionId || hands !== 'together' || firstBar !== null || lastBar !== null) {
-      throw Error('Invalid coordination slot');
-    }
-    return {...assigned, coordination:true, slotLabel:piece.label};
+    return {...assigned, material:deck === materialDeck, coordination:deck === coordinationDeck, slotLabel:piece.label};
   }
   const passageCards = cardsForPassage(imagePassageEdition(piece), {firstBar, lastBar});
   if (piece.id === 'mozart-k545-1-red' && hands === 'together' && firstBar === null && lastBar === null) {

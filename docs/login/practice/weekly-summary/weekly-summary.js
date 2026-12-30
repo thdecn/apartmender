@@ -1,5 +1,6 @@
 import { loadAssignedCatalog } from "../../assigned-catalog.js?material=1";
-import { blocksPracticeTabs } from '../revocation.js';
+import { blocksPracticeTabs, revokesPractice } from '../revocation.js?material=1';
+import { clearMaterial } from '../material-storage.js';
 import { browserData } from "../../supabase.js?auth=operator-onboarding-v1&passages=1";
 import { createSessionJournal } from "../session-journal.js";
 import { createSessionRecorder, scopedPartition } from "../session-recorder.js?passages=1";
@@ -71,7 +72,8 @@ async function initialize() {
     syncWhenAnotherTabActive: true,
     submit: (event) => authorizedOnline && navigator.onLine
       ? browserData.ingestPractice(event, userId) : Promise.resolve({ outcome: "retry" }),
-    onStatus: (state) => {
+    onStatus: (state, generation) => {
+      if (revokesPractice(state)) clearMaterial(userId, generation);
       if (accessBlocked) return;
       if (state === "password_completion_required") {
         denyAccess();

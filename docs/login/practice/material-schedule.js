@@ -1,6 +1,10 @@
-// Local calendar dates, including days with a daylight saving transition.
-export function calendarDay(now = new Date()) {
-  return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000;
+// Use calendar dates in the Student Timezone, including daylight saving days.
+export function studentCalendar(timeZone) {
+  const format = new Intl.DateTimeFormat('en-CA', {timeZone, year:'numeric', month:'2-digit', day:'2-digit'});
+  return (instant = Date.now()) => {
+    const parts = Object.fromEntries(format.formatToParts(instant).map(p => [p.type,p.value]));
+    return Date.UTC(parts.year, parts.month - 1, parts.day) / 86400000;
+  };
 }
 
 const practiceDays = [1,2,3,5,7,9];
@@ -17,8 +21,8 @@ export function schedule(last, today) {
   return {day:next, visits:0};
 }
 
-export function passageState(storage, student, instruction, first) {
-  const key = 'apartmender.material.v1.' + student + '.' + instruction + '.' + first;
+export function passageState(storage, instruction, first) {
+  const key = instruction + '.' + first;
   const read = today => schedule(JSON.parse(storage.getItem(key)), today);
   return {
     read,
