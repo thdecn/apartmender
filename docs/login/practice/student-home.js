@@ -47,7 +47,8 @@ function scopedPiece(piece, slot) {
     if (position !== deck.position || !instructionId || hands !== 'together' || firstBar !== null || lastBar !== null) {
       throw Error('Invalid assigned deck');
     }
-    return {...assigned, material:deck === materialDeck, coordination:deck === coordinationDeck, slotLabel:piece.label};
+    // Cached hosts still inspect the coordination flag before opening ordinary cards.
+    return {...assigned, coordination:deck === coordinationDeck, sheet:deck === materialDeck ? "material" : "coordination", slotLabel:piece.label};
   }
   const passageCards = cardsForPassage(imagePassageEdition(piece), {firstBar, lastBar});
   if (piece.id === 'mozart-k545-1-red' && hands === 'together' && firstBar === null && lastBar === null) {

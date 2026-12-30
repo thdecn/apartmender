@@ -49,3 +49,22 @@ test('revocation removes only older generations in memory and on disk', () => {
     } finally { delete globalThis.window; }
   }
 });
+
+test('a transient failed schedule read cannot overwrite a completed passage',()=>{
+  let failed = false;
+  const disk = {
+    setItem(k,v) {this[k]=v;}, getItem(k) {if (failed) throw Error('retry'); return this[k] ?? null;},
+    removeItem(k) {delete this[k];}
+  };
+  globalThis.window = {localStorage:disk};
+  try {
+    const store = materialStorage('student',1);
+    const state = passageState(store,'instruction',46);
+    store.setItem('instruction.46',JSON.stringify({day:9,date:50,visits:1}));
+    failed = true;
+    assert.throws(()=>state.complete(51),/retry/);
+    failed = false;
+    assert.equal(state.read(51).complete,true);
+    clearMaterial('student',1);
+  } finally { delete globalThis.window; }
+});

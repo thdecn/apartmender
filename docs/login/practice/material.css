@@ -25,3 +25,9 @@
 #material .steps .today { background: currentColor; }
 #material img { width: 100%; height: calc(100dvh - 9rem); object-fit: contain; background: white; }
 #material output { font-variant-numeric: tabular-nums; }
+#material .material-cards {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+}
+#material .material-cards img { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; }

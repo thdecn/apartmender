@@ -174,18 +174,28 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
         return image;
       });
       if (closed) return;
-      let index = 0;
-      const previous = button('Previous bar', () => show(index - 1));
-      const next = button('Next bar', () => show(index + 1));
-      function show(i) {
-        index = i;
-        previous.disabled = i === 0;
-        next.disabled = i === cards.length - 1;
-        const heading = element('h2', passage.label + ' · Bar ' + cards[i].number + ' · ');
-        heading.append(clock);
-        root.replaceChildren(heading, images[i], previous, next, start, finish, button('Home', () => close()));
+      const strip = element('div');
+      strip.className = 'material-cards';
+      strip.append(...images);
+      const heading = element('h2');
+      const previous = button('Previous bar', () => move(-1));
+      const next = button('Next bar', () => move(1));
+      function move(delta) {
+        strip.scrollBy({left:delta * strip.clientWidth});
+        show();
       }
-      show(0);
+      function show() {
+        if (!strip.clientWidth) return;
+        const index = Math.max(0, Math.min(cards.length-1, Math.round(strip.scrollLeft / strip.clientWidth)));
+        previous.disabled = index === 0;
+        next.disabled = index === cards.length - 1;
+        images.forEach((image,i) => image.setAttribute('aria-hidden',String(index !== i)));
+        heading.replaceChildren(passage.label + ' · Bar ' + cards[index].number + ' · ', clock);
+      }
+      root.replaceChildren(heading, strip, previous, next, start, finish, button('Home', () => close()));
+      strip.onscroll = show;
+      window.addEventListener('resize', show, {signal});
+      show();
       visibility();
       tick();
     } catch { if (!closed) fail(); }

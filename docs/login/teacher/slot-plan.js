@@ -59,7 +59,7 @@ export function allowedInSlot(slug, position) {
 }
 
 export function requestedSlot(draft, catalogue, position) {
-  if (position && !allowedInSlot(draft.slug, position)) throw Error('This deck belongs in slot two.');
+  if (position && !allowedInSlot(draft.slug, position)) throw Error(draft.slug === materialDeck.slug ? 'This deck belongs in slot three.' : 'This deck belongs in slot two.');
   if (!draft.slug) return null;
   const {slug, hands, firstBar, lastBar, saved} = draft;
   if (saved && saved.slug === slug && saved.hands === hands &&

@@ -315,9 +315,10 @@ async function startPiece(piece) {
     return;
   }
   opening = true;
+  const usesSheet = piece.sheet || piece.coordination;
   let preparedDrillCards;
   try {
-    if ((piece.coordination || piece.material) && lifecycle) {
+    if (usesSheet && lifecycle) {
       // Cached Student entries still supply the original Orange-only callbacks.
       if (lifecycle.openSheet) await lifecycle.openSheet(piece);
       else if (piece.coordination) await lifecycle.coordination(piece);
@@ -342,7 +343,7 @@ async function startPiece(piece) {
     return;
   } finally {
     opening = false;
-    if (piece.coordination || piece.material) {
+    if (usesSheet) {
       if (lifecycle?.onSheetHome) lifecycle.onSheetHome();
       else lifecycle?.onCoordinationHome?.();
     }

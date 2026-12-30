@@ -37,15 +37,15 @@ async function supplement(file, validate) {
 // Older clients treat every entry in pieces.json as ordinary practice.
 // Only clients with the dedicated sheet may resolve this extra assignment.
 export async function loadAssignedCatalog({material = false} = {}) {
-  const [base, extra, deck] = await Promise.all([
+  const [base, coordination, materialPiece] = await Promise.all([
     readCatalog('pieces.json').catch(() => null),
     supplement(coordinationFile, validateCoordination),
     material && supplement(materialFile, validateMaterial),
   ]);
   if (!Array.isArray(base)) return null;
   const pieces = base.filter(piece => piece?.id && piece.id !== coordinationDeck.slug && piece.id !== materialDeck.slug);
-  if (deck) pieces.push(deck);
-  if (extra) pieces.push(extra);
+  if (materialPiece) pieces.push(materialPiece);
+  if (coordination) pieces.push(coordination);
   return pieces;
 }
 export const materialFile = 'new-material-v1.json';

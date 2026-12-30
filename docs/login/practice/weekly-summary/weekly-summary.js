@@ -1,6 +1,5 @@
 import { loadAssignedCatalog } from "../../assigned-catalog.js?material=1";
-import { blocksPracticeTabs, revokesPractice } from '../revocation.js?material=1';
-import { clearMaterial } from '../material-storage.js';
+import { blocksPracticeTabs, revokesPractice, clearRevokedPractice } from '../revocation.js?material=1';
 import { browserData } from "../../supabase.js?auth=operator-onboarding-v1&passages=1";
 import { createSessionJournal } from "../session-journal.js";
 import { createSessionRecorder, scopedPartition } from "../session-recorder.js?passages=1";
@@ -61,8 +60,9 @@ async function initialize() {
   const uploads = createUploadStatus();
   // Use the same access block as a denied summary read. A peer notice
   // alone never authorizes deleting a queue.
+  let channel;
   try {
-    const channel = new BroadcastChannel('apartmender-practice-access:' + userId);
+    channel = new BroadcastChannel('apartmender-practice-access:' + userId);
     channel.addEventListener('message', ({data}) => {
       if (blocksPracticeTabs(data?.status)) denyAccess();
     });
@@ -73,7 +73,14 @@ async function initialize() {
     submit: (event) => authorizedOnline && navigator.onLine
       ? browserData.ingestPractice(event, userId) : Promise.resolve({ outcome: "retry" }),
     onStatus: (state, generation) => {
-      if (revokesPractice(state)) clearMaterial(userId, generation);
+      if (revokesPractice(state)) {
+        // Only this uploader knows the rejected generation. Older peers
+        // must block the screen without deleting newer queues.
+        try { channel?.postMessage({status:'account_denied'}); } catch { /* Optional peer notification. */ }
+        denyAccess();
+        void clearRevokedPractice(userId, generation, recorders, browserData);
+        return;
+      }
       if (accessBlocked) return;
       if (state === "password_completion_required") {
         denyAccess();

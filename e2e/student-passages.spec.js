@@ -1272,8 +1272,14 @@ test('Student Home pairs the two Coordination accents and keeps the ordinary slo
 async function assignMaterial(page, time) {
   await page.route('**/rpc/student_weekly_summary_v1',route => route.fulfill({json:{
     contractVersion:1,outcome:'summary',asOf:'2026-12-29T12:00:00Z',
-    week:{studentTimeZone:'UTC',isoWeekNumber:53,isoWeekYear:2026},
-    pieces:[],days:[],totalSeconds:0,
+    week:{studentTimeZone:'UTC',isoWeekNumber:53,isoWeekYear:2026,startLocalDate:'2026-12-28',
+      startsAt:'2026-12-28T00:00:00Z',endsAt:'2027-01-04T00:00:00Z'},
+    pieces:slots.flatMap((slot,i)=>slot ? [{slug:slot.slug,currentPosition:i+1,totalSeconds:0}] : []),
+    days:Array.from({length:7},(_,i)=>{
+      const start = new Date(Date.UTC(2026,11,28+i)).toISOString();
+      return {localDate:start.slice(0,10),startsAt:start,endsAt:new Date(Date.UTC(2026,11,29+i)).toISOString(),
+        totalSeconds:0,pieceSeconds:slots.filter(Boolean).map(({slug})=>({slug,seconds:0}))};
+    }),totalSeconds:0,
   }}));
   slots[2] = {...makeSlot(2,'together',null,null),slug:'mozart-k545-1-new-material',
     assignmentId:'55555555-5555-4555-8555-555555555555'};
@@ -1294,6 +1300,12 @@ test('New Material chooser persists independent direction and excludes browsing 
     }}});
   });
   const {root,open,click} = await assignMaterial(page);
+  const legacyIds = await page.evaluate(async () => {
+    const {loadAssignedCatalog} = await import('/login/assigned-catalog.js');
+    return (await loadAssignedCatalog()).map(piece => piece.id);
+  });
+  expect(legacyIds).toContain('mozart-k545-1-orange');
+  expect(legacyIds).not.toContain('mozart-k545-1-new-material');
   await open();
   await root.getByLabel('Bars 46–49 direction').selectOption('backward');
   await click('Back');
@@ -1308,6 +1320,8 @@ test('New Material chooser persists independent direction and excludes browsing 
     await expect(root.getByRole('img')).toHaveAccessibleName('Bar '+n);
   }
   await expect(root.getByRole('button',{name:'Next bar'})).toBeDisabled();
+  await root.locator('.material-cards').evaluate(strip=>strip.scrollTo(0,0));
+  await expect(root.getByRole('img')).toHaveAccessibleName('Bar 49');
   await page.clock.fastForward(8000);
   await click('Home');
   await open();
@@ -1442,4 +1456,27 @@ test('New Material keeps an unsaved timing warning through the chooser until ret
   await page.evaluate(()=>window.dispatchEvent(new Event('online')));
   await expect.poll(()=>uploads.length).toBe(2);
   await expect(root).not.toContainText('Practice time is unsaved');
+});
+
+test('Weekly Summary revocation stops New Material in another tab without clearing newer progress',async ({page,context})=>{
+  const summary = await context.newPage();
+  await openStudent(summary);
+  const {root,open,click} = await assignMaterial(page);
+  await open();
+  await root.getByLabel('Bars 46–49 direction').selectOption('backward');
+  await click(/Bars 46/);
+  await click('Start');
+  await expect(root).toContainText('Pause');
+  const key = 'apartmender.material.v1.'+student+'.';
+  await page.evaluate(key=>localStorage.setItem(key+'2.zone','UTC'),key);
+  await seedBothQueues(page);
+  await summary.route(/\/rpc\/student_ingest_practice_session_v[12]$/, route => route.fulfill({json:{
+    contractVersion:route.request().postDataJSON().payload.eventVersion,outcome:'hard_revoked'
+  }}));
+  await summary.goto(site.origin+'/login/practice/weekly-summary/');
+  await expect(root).toBeHidden();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  await expect.poll(()=>page.evaluate(key=>Object.keys(localStorage).filter(k=>k.startsWith(key)),key))
+    .toEqual([key+'2.zone']);
+  await summary.close();
 });

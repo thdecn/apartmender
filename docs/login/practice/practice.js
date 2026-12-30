@@ -347,10 +347,10 @@ async function initialize() {
       pieceStatus.textContent = "";
     }
     // Older cached shells lack the dedicated sheet. Other slots remain usable.
-    const pieces = document.querySelector('#coordination') ? home.pieces : home.pieces.filter(piece => !piece.coordination);
-    coordinationAvailable = pieces.some(piece => piece.coordination);
+    const pieces = document.querySelector('#coordination') ? home.pieces : home.pieces.filter(piece => piece.sheet !== "coordination");
+    coordinationAvailable = pieces.some(piece => piece.sheet === "coordination");
     pendingProgress();
-    return pieces.filter(piece => !piece.material || document.querySelector('#material'));
+    return pieces.filter(piece => piece.sheet !== "material" || document.querySelector('#material'));
   }
   attempts = attemptJournal(current.userId, generationRead.credentialGeneration);
   function pendingProgress() {
@@ -452,7 +452,7 @@ async function initialize() {
       if (leaving || accessBlocked || pageDeparted) return;
       sheetController = new AbortController();
       try {
-        const visit = piece.material ? materialVisit : coordinationVisit;
+        const visit = piece.sheet === "material" ? materialVisit : coordinationVisit;
         activeSheet = visit({piece, lifecycle:this, browserData, student:current.userId,
           controller:sheetController, generation:generationRead.credentialGeneration, openJournal, onAccessLost:onRecorderStatus, checkDeniedSlot});
         await activeSheet;
@@ -488,11 +488,11 @@ async function initialize() {
         pieceStatus.textContent = "The assigned hand is unavailable in this edition.";
         return false;
       }
-      if (piece.material && generationRead.credentialGeneration !== authority.credentialGeneration) {
+      if (piece.sheet === "material" && generationRead.credentialGeneration !== authority.credentialGeneration) {
         pieceStatus.textContent = 'Practice access changed. Reload this page.';
         return false;
       }
-      if (piece.coordination && attempts.discardIfObsolete(authority.credentialGeneration)) return false;
+      if (piece.sheet === "coordination" && attempts.discardIfObsolete(authority.credentialGeneration)) return false;
       recorder = piece.instructionId ? scopedRecorder : legacyRecorder;
       let entryFailure;
       const needsVisit = piece.instructionId && fingeringCard.supports(piece);
