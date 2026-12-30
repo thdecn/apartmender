@@ -1,5 +1,17 @@
 import { clockRequest } from './clock-lock.js';
 
+// Only break ties between rounded timestamps. No account or visit data.
+function focusSequence() {
+  const key = 'apartmender-clock-order';
+  let last = 0;
+  try {
+    const saved = Number(localStorage.getItem(key));
+    if (Number.isSafeInteger(saved) && saved >= 0) last = saved;
+    localStorage.setItem(key, String(last + 1));
+    return last + 1;
+  } catch { return last + 0.5; }
+}
+
 export function foregroundTiming(locks, adviseSingleTab) {
   let onOwnershipChanged, turn;
   const owns = () => Boolean(turn?.running);
@@ -39,7 +51,7 @@ export function foregroundTiming(locks, adviseSingleTab) {
     }
     // Translate each window's monotonic clock to the shared time origin.
     // Identity stays distinct even when the browser rounds timestamps.
-    const revision = {id:crypto.randomUUID(), order:performance.timeOrigin + performance.now()};
+    const revision = {id:crypto.randomUUID(), sequence:focusSequence(), order:performance.timeOrigin + performance.now()};
     if (turn) {
       // A pause sent before this focus may still be in transit.
       turn.revision = revision;
@@ -68,7 +80,7 @@ export function foregroundTiming(locks, adviseSingleTab) {
       if (!next.running) start();
     }
     if (locks?.request) {
-      next.claim = clockRequest(locks, {start, pause, done:next.done});
+      next.claim = clockRequest(locks, {start, pause, done:next.done, unavailable:limited});
       next.claim(next.revision);
     } else {
       try {
@@ -96,6 +108,7 @@ export function foregroundTiming(locks, adviseSingleTab) {
 
   return {
     owns,
+    limited: () => Boolean(turn?.limited),
     async enter(changed, signal) {
       onOwnershipChanged = changed;
       const abort = () => { if (turn) void relinquish(turn); };

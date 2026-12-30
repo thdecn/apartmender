@@ -2441,3 +2441,47 @@ test('handoff: denied window and dedicated worker lock APIs preserve an online v
   await page.locator('#home-btn').click();
   await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([2]);
 });
+
+test('handoff: a cached exclusive client cannot sweep a live or paused visit',async({page})=>{
+  const other = await practicePeer(page);
+  await timedVisit(page);
+  const cachedClaim = () => other.evaluate(async student=>{
+    const {createSessionOwnership} = await import('/login/practice/session-ownership.js');
+    const release = await createSessionOwnership(navigator.locks,student).claim();
+    await release?.();
+    return Boolean(release);
+  },student);
+  expect(await cachedClaim()).toBe(false);
+  await visibility(page,'hidden');
+  await pausedTab(page,true);
+  expect(await cachedClaim()).toBe(false);
+  await visibility(page,'visible');
+  await pausedTab(page,false);
+  await page.locator('#home-btn').click();
+  await expect.poll(cachedClaim).toBe(true);
+});
+
+test('handoff: a worker starting after renewed focus wins in the same tick',async({page})=>{
+  const other = await practicePeer(page);
+  await useMemoryTiming(other);
+  await timedVisit(page);
+  await foreground(page);
+  await expect.poll(()=>page.evaluate(async()=> (await navigator.locks.query()).held.some(lock=>lock.name.includes(':renew:')))).toBe(true);
+  await startPeer(other);
+  await pausedTab(page,true);
+  await pausedTab(other,false);
+});
+
+for (const all of [false,true]) test('handoff: denial after Home allows guided online Practice, all='+all,async({page})=>{
+  const first = page.getByRole('button',{name:/Slot 1 .*Left hand/});
+  await expect(first).toBeVisible();
+  await page.evaluate(all=>{
+    const request = navigator.locks.request.bind(navigator.locks);
+    navigator.locks.request = (name,...args)=> all || name.endsWith(':foreground')
+      ? Promise.reject(new DOMException('Denied','SecurityError')) : request(name,...args);
+  },all);
+  await first.click();
+  await measure(page,4);
+  await expect(page.locator('#practice')).toContainText('Use one practice tab');
+  await page.locator('#home-btn').click();
+});

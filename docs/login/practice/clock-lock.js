@@ -15,7 +15,20 @@ export async function availableLocks() {
   } catch { return null; }
 }
 
-export function clockRequest(locks, {start, pause, done, worker = false}) {
+function ticketName({order, sequence, id}, renewal) {
+  return ticket + [order,sequence,renewal ? 'renew' : 'start',id].join(':');
+}
+
+function newerTicket(key, revision, renewal, worker) {
+  const [stamp, sequence, kind] = key.slice(ticket.length).split(':');
+  if (Number(stamp) !== revision.order) return Number(stamp) > revision.order;
+  if (Number(sequence) !== revision.sequence) return Number(sequence) > revision.sequence;
+  // With storage blocked and indistinguishable timestamps, prefer the
+  // pending transfer over a late renewal, and a renewal over a cold worker.
+  return renewal || (worker && kind === 'renew');
+}
+
+export function clockRequest(locks, {start, pause, done, unavailable, worker = false}) {
   let requested = false;
   let latest, unpin, pinnedTicket;
   let closed = false;
@@ -25,39 +38,43 @@ export function clockRequest(locks, {start, pause, done, worker = false}) {
   });
   return revision => {
     latest = revision;
-    const lost = () => { if (latest === revision) pause(revision); };
-    locks.request(name + ':order', async () => {
-      if (closed || latest !== revision) return;
+    const current = () => !closed && latest === revision;
+    const failed = () => { if (current()) unavailable(); };
+    async function requestTurn() {
+      if (!current()) return;
       const {held} = await locks.query();
-      if (closed || latest !== revision) return;
-      // A delayed renewal cannot overtake a pending transfer in the
-      // same tick. A cold worker also defers to a renewed foreground.
-      const superseded = held.some(lock => {
-        if (!lock.name.startsWith(ticket) || lock.name === pinnedTicket) return false;
-        const [stamp, kind] = lock.name.slice(ticket.length).split(':');
-        const order = Number(stamp);
-        const deferTie = requested || (worker && kind === 'renew');
-        return order > revision.order || (deferTie && order === revision.order);
-      });
+      if (!current()) return;
+      const superseded = held.some(lock => lock.name.startsWith(ticket) &&
+        lock.name !== pinnedTicket && newerTicket(lock.name, revision, requested, worker));
       if (superseded) {
-        lost();
+        pause(revision);
         return;
       }
       unpin?.();
       const pinned = new Promise(resolve => { unpin = resolve; });
-      pinnedTicket = ticket + revision.order + (requested ? ':renew:' : ':start:') + revision.id;
-      locks.request(pinnedTicket, () => pinned).catch(lost);
+      pinnedTicket = ticketName(revision, requested);
+      let granted = false;
+      locks.request(pinnedTicket, () => pinned).catch(failed);
       locks.request(name + ':foreground', {steal:true}, () => {
+        granted = true;
         if (!requested) {
           requested = true;
           // Keep this non-stealable lock through the durable checkpoint.
           locks.request(name, () => {
             start();
             return done;
-          }).catch(() => pause(latest));
+          }).catch(() => { if (!closed) unavailable(); });
         }
         return done;
-      }).catch(lost);
-    }).catch(lost);
+      }).catch(() => {
+        if (!current()) return;
+        // Stealing rejects the former holder only after grant. A denial
+        // before grant means the API itself cannot coordinate this visit.
+        if (granted) pause(revision);
+        else unavailable();
+      });
+    }
+    try { locks.request(name + ':order', requestTurn).catch(failed); }
+    catch { failed(); }
   };
 }

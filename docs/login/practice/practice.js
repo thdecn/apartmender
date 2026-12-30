@@ -11,7 +11,7 @@ import { buildAssignmentHome, studentComments } from "./student-home.js?passages
 import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js?coordination=1&handoff=1&recovery=1";
 import { createSessionRecorder, scopedPartition } from "./session-recorder.js?coordination=1&passages=1&visits=1&handoff=1&recovery=1";
 import { createUploadStatus } from "./upload-status.js";
-import { createSessionOwnership, createSessionMarkerOwnership } from "./session-ownership.js?handoff=1";
+import { createExclusiveSessionOwnership, createSessionMarkerOwnership } from "./session-ownership.js?handoff=1";
 import { foregroundTiming } from "./foreground-timing.js";
 import { createPracticeStart, practiceAccessLost, readUntilCancelled, stillAssigned } from "./practice-start.js?passages=1&coordination=1";
 import { safeLocalStorage, summarySnapshot } from "./weekly-summary-cache.js";
@@ -304,6 +304,7 @@ async function initialize() {
       onRecorderStatus(event.data.status, true);
     }
   });
+  let switchToMemory;
   try {
     const uploads = createUploadStatus();
     const queueStatus = (key, state, generation) => {
@@ -320,11 +321,20 @@ async function initialize() {
         syncWhenAnotherTabActive: Boolean(accessChannel)});
       recorders.push(currentRecorder);
       if (backlogJournal) recorders.push(createSessionRecorder({...options, journal:backlogJournal, onStatus:(state,generation) => queueStatus("backlog:"+partitionKey,state,generation),
-        ownership:createSessionOwnership(null, current.userId)}));
+        ownership:createExclusiveSessionOwnership(null, current.userId)}));
       return currentRecorder;
     }
-    legacyRecorder = createRecorder(current.userId);
-    scopedRecorder = createRecorder(scopedPartition(current.userId));
+    function configureRecorders() {
+      legacyRecorder = createRecorder(current.userId);
+      scopedRecorder = createRecorder(scopedPartition(current.userId));
+    }
+    configureRecorders();
+    switchToMemory = () => {
+      // Existing recorders retain their durable backlog for sync.
+      memoryOnly = true;
+      journal = createMemorySessionJournal();
+      configureRecorders();
+    };
     for (const entry of recorders) {
       await entry.recover({backgroundSync:true});
       if (accessBlocked || leaving) return;
@@ -450,12 +460,13 @@ async function initialize() {
     void refreshHome();
   });
   retrySync.addEventListener("click", () => { void syncAll().catch(() => {}); });
-  const authorizeStart = createPracticeStart({
+  const authorization = () => createPracticeStart({
     readAssignments: readPlan,
     readGeneration: signal => browserData.readPracticeGeneration(current.userId, signal),
     initialGeneration: generationRead.credentialGeneration,
     durable: !memoryOnly,
   });
+  let authorizeStart = authorization();
   async function openJournal(signal) {
     const fresh = await verifiedGeneration(browserData, current.userId, signal, onRecorderStatus);
     if (fresh === null) {
@@ -533,7 +544,7 @@ async function initialize() {
         homeRead++;
         // Authorization may run during handoff, but mutation of the login's
         // single editing grant must wait for the previous request to settle.
-        const [acquired, authority, prepared] = await Promise.all([
+        let [acquired, authority, prepared] = await Promise.all([
           timing.enter(async owns => {
             await changed(owns);
             if (!owns) await previousVisitStart;
@@ -552,6 +563,14 @@ async function initialize() {
         if (!acquired || !timing.owns()) {
           pieceStatus.textContent = "Practice timing unavailable. Return to this tab and reopen the Piece.";
           return false;
+        }
+        if (!memoryOnly && timing.limited() && authority.outcome === 'ready' && !await availableLocks()) {
+          if (signal.aborted || !canContinue() || !timing.owns()) return false;
+          switchToMemory();
+          authorizeStart = authorization();
+          authority = await authorizeStart(piece, signal);
+          if (practiceAccessLost(authority.outcome)) onRecorderStatus(authority.outcome);
+          if (signal.aborted || !canContinue() || !timing.owns()) return false;
         }
         opened = await lifecycle.openVisit(piece, signal, authority);
         if (opened && !timing.owns()) {

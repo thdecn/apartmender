@@ -10,7 +10,8 @@ if (!locks) {
   const done = new Promise(() => {});
   const start = () => self.postMessage('start');
   const pause = revision => self.postMessage({pause:revision.id});
-  const claim = clockRequest(locks, {start, pause, done, worker:true});
+  const unavailable = () => self.postMessage('unavailable');
+  const claim = clockRequest(locks, {start, pause, done, unavailable, worker:true});
   self.onmessage = ({data}) => claim(data);
   self.postMessage('ready');
 }
