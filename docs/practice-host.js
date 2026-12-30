@@ -1,5 +1,5 @@
 import { readUntilCancelled } from "./read-until-cancelled.js";
-import { interruptionReason, pauseRemaining, resumeCheckpoint, timingCheckpoint, writeCheckpoint } from "./practice-pause.js";
+import { interruptionReason, manualHomeEnd, pauseRemaining, resumeCheckpoint, timingCheckpoint, writeCheckpoint } from "./practice-pause.js";
 import { createPracticeFlow } from "./practice-flow.js?passages=1&focus=1&recovery=1";
 import { mountPracticeScreen } from "./practice-screen.js";
 import { attachCardSwipes } from "./card-swipes.js";
@@ -460,13 +460,17 @@ async function startPiece(piece) {
   await requestWakeLock();
 }
 
-function goHome({ finalized = false } = {}) {
+function userHome() {
+  return goHome({ homeAt: paused ? manualHomeEnd(paused.checkpoint) : undefined });
+}
+
+function goHome({ finalized = false, homeAt } = {}) {
   if (finishing) return finishing;
-  finishing = closePractice(finalized).finally(() => { finishing = undefined; });
+  finishing = closePractice(finalized, homeAt).finally(() => { finishing = undefined; });
   return finishing;
 }
 
-async function closePractice(finalized) {
+async function closePractice(finalized, homeAt) {
   let failed = false;
   const resumeFailed = paused?.resumeFailed;
   if (paused) clearTimeout(paused.expiryTimer);
@@ -475,7 +479,7 @@ async function closePractice(finalized) {
     practiceEl.inert = true;
     const state = practiceFlow.snapshot();
     pendingEnd ??= { elapsed: state.elapsedPracticeMs,
-      endedAt: paused?.checkpoint.lastActiveAt ?? Date.now() - (state.overtimeMs ?? 0) };
+      endedAt: homeAt ?? paused?.checkpoint.lastActiveAt ?? Date.now() - (state.overtimeMs ?? 0) };
     const { elapsed, endedAt } = pendingEnd;
     const canRetry = () => !paused && !practiceEl.hidden && !pendingEnd.interrupted;
     await paused?.pending;
@@ -609,7 +613,7 @@ const cardSwipes = attachCardSwipes({ frame: cardFrameEl,
 document.addEventListener("touchstart", onScreenTouchStart, { passive: true });
 document.addEventListener("touchend", onScreenTouchEnd, { passive: false });
 document.addEventListener("dblclick", (event) => event.preventDefault());
-homeBtn.addEventListener("click", () => goHome());
+homeBtn.addEventListener("click", userHome);
 practiceModeInputs.forEach((input) => {
   input.addEventListener("change", () => {
     if (!input.checked) return;
@@ -645,7 +649,7 @@ export function mountPractice({ pieces: availablePieces, lifecycle: visitLifecyc
     home.type = "button";
     home.className = "text-btn";
     home.textContent = "Home";
-    home.addEventListener("click", () => goHome());
+    home.addEventListener("click", userHome);
     portraitCardError = document.createElement("p");
     portraitCardError.setAttribute("role", "status");
     portraitCardError.hidden = true;

@@ -1,6 +1,13 @@
 const PAUSE_LIMIT_MS = 24 * 60 * 60 * 1000;
 export const pauseRemaining = (pausedAt, instant) => PAUSE_LIMIT_MS - (instant - pausedAt);
 
+// Only expiry and forced recovery backdate a paused visit. Tapping Home
+// during a short pause ends it now without adding to its duration.
+export function manualHomeEnd(checkpoint, now = Date.now()) {
+  return checkpoint?.pausedAt != null && pauseRemaining(checkpoint.pausedAt, now) <= 0
+    ? checkpoint.lastActiveAt : now;
+}
+
 // Both cached hosts and cached recorders exchange this legacy option.
 export const manualRetryUnavailable = policy => policy.closedSheet === true;
 

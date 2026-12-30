@@ -1472,6 +1472,25 @@ test('lifecycle: a short pause crossing midnight keeps one event and excludes hi
   await expectRecoveredVisit(4,'2026-03-03T00:00:01.301Z');
 });
 
+test('lifecycle: explicit portrait Home after midnight uses the tap time with frozen duration',async({page})=>{
+  await timedVisit(page);
+  await page.setViewportSize({width:640,height:960});
+  const home = page.locator('#rotate-hint').getByRole('button',{name:'Home'});
+  await expect(home).toBeVisible();
+  await page.clock.fastForward(60000);
+  await home.click();
+  await expectRecoveredVisit(2,'2026-03-02T00:00:59.500Z');
+});
+
+test('lifecycle: explicit Coordination Home ends a short pause at the tap',async({page})=>{
+  const sheet = await timedCoordination(page);
+  await sheet.getByText('Pause',{exact:true}).click();
+  await page.clock.fastForward(60000);
+  const end = await page.evaluate(()=>new Date().toISOString());
+  await sheet.getByText('Home',{exact:true}).click();
+  await expectRecoveredVisit(2,end);
+});
+
 test('lifecycle: continuous pause expires in portrait at exactly 24 hours, without a resume',async({page})=>{
   await timedVisit(page);
   await visibility(page,'hidden');
