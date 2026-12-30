@@ -248,6 +248,41 @@ test('a cached pre-visit host can display an assigned card with its active-assig
   expect(displayed).toBe(true);
 });
 
+test('lifecycle: portrait retries an unsaved fingering without replacing its request',async({page})=>{
+  const attempts = [];
+  const opened = page.waitForResponse('**/rpc/student_open_fingering_visit_v1');
+  await page.route('**/rpc/student_save_fingering_visit_note_v1',async route=>{
+    const args = route.request().postDataJSON();
+    attempts.push(args);
+    if (attempts.length < 3) return route.abort();
+    const {editionId} = await (await opened).json();
+    await route.fulfill({json:{contractVersion:1,outcome:'saved',studentId:student,studentName:'Student',
+      assignmentId,slug,editionId,snapshotRevision:'1',requestId:args.request_id,
+      acknowledgement:{revision:'1',savedAt:new Date().toISOString()},
+      current:{noteId:args.requested_note_id,measureId:'m000004',revision:'1',...args.operation}}});
+  });
+  await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await measure(page,4);
+  await page.locator('.score-viewport [data-note-id^="m000004-"]').first().click();
+  await page.getByRole('button',{name:'3',exact:true}).click();
+  await expect(page.locator('.fingering-status')).toContainText('unsaved');
+  await page.setViewportSize({width:640,height:960});
+  const hint = page.locator('#rotate-hint');
+  await expect(hint.getByText('Reload fingerings')).toBeHidden();
+  await hint.getByRole('button',{name:'Retry unsaved fingerings'}).click();
+  await expect.poll(()=>attempts.length).toBe(2);
+  expect(attempts[1]).toEqual(attempts[0]);
+  await expect(hint).toContainText('Fingering unsaved');
+  await expect(page.locator('#practice')).toHaveJSProperty('inert',true);
+  await page.setViewportSize({width:1024,height:768});
+  await expect(page.getByRole('button',{name:'Retry fingering',exact:true})).toBeVisible();
+  await page.setViewportSize({width:640,height:960});
+  await hint.getByRole('button',{name:'Retry unsaved fingerings'}).click();
+  await expect(hint).toContainText('Fingerings saved');
+  expect(attempts[2]).toEqual(attempts[0]);
+  await expect(hint.getByText('Reload fingerings')).toBeVisible();
+});
+
 test('lifecycle: a failed private card cannot be scored until its reload displays the music',async({page})=>{
   const endpoint = '**/rpc/student_fingering_visit_card_v1';
   await page.route(endpoint, route => route.abort());
