@@ -1269,7 +1269,7 @@ test('Student Home pairs the two Coordination accents and keeps the ordinary slo
   await expect(buttons.last()).toHaveCSS('border-inline-start-width','1px');
 });
 
-async function assignMaterial(page, time) {
+async function materialSummary(page) {
   await page.route('**/rpc/student_weekly_summary_v1',route => route.fulfill({json:{
     contractVersion:1,outcome:'summary',asOf:'2026-12-29T12:00:00Z',
     week:{studentTimeZone:'UTC',isoWeekNumber:53,isoWeekYear:2026,startLocalDate:'2026-12-28',
@@ -1281,6 +1281,10 @@ async function assignMaterial(page, time) {
         totalSeconds:0,pieceSeconds:slots.filter(Boolean).map(({slug})=>({slug,seconds:0}))};
     }),totalSeconds:0,
   }}));
+}
+
+async function assignMaterial(page, time) {
+  await materialSummary(page);
   slots[2] = {...makeSlot(2,'together',null,null),slug:'mozart-k545-1-new-material',
     assignmentId:'55555555-5555-4555-8555-555555555555'};
   await page.clock.install({time});
@@ -1458,7 +1462,7 @@ test('New Material keeps an unsaved timing warning through the chooser until ret
   await expect(root).not.toContainText('Practice time is unsaved');
 });
 
-for (const outcome of ['hard_revoked','disabled']) test('Weekly Summary '+outcome+' stops New Material in another tab without clearing newer progress',async ({page,context})=>{
+for (const outcome of ['hard_revoked','disabled','account_denied']) test('Weekly Summary '+outcome+' stops New Material in another tab without clearing newer progress',async ({page,context})=>{
   const summary = await context.newPage();
   await openStudent(summary);
   // A pre-Orange recorder only passed the status, omitting the rejected generation.
@@ -1476,6 +1480,9 @@ for (const outcome of ['hard_revoked','disabled']) test('Weekly Summary '+outcom
   const key = 'apartmender.material.v1.'+student+'.';
   await page.evaluate(key=>localStorage.setItem(key+'2.zone','UTC'),key);
   await seedBothQueues(page);
+  if (outcome === 'account_denied') {
+    await summary.route('**/rpc/student_weekly_summary_v1',route=>route.fulfill({status:403,json:{code:'42501'}}));
+  } else await materialSummary(summary);
   await summary.route(/\/rpc\/student_ingest_practice_session_v[12]$/, route => route.fulfill({json:{
     contractVersion:route.request().postDataJSON().payload.eventVersion,outcome
   }}));

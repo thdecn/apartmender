@@ -1,6 +1,7 @@
 import { loadAssignedCatalog } from "../assigned-catalog.js?material=1";
 import { verifiedGeneration } from './coordination/store.js';
-import { clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './revocation.js?material=1';
+import { unsavedMaterial } from "./material-storage.js";
+import { notifyPracticeTabs, clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './revocation.js?material=1';
 import { attemptJournal, hasMemoryAttempts } from './coordination/attempts.js';
 import { materialVisit } from './material.js';
 import { coordinationVisit } from './coordination/visit.js';
@@ -55,6 +56,7 @@ async function initialize() {
   }
   window.addEventListener("pagehide", () => {
     pageDeparted = true;
+    if (!accessBlocked) unsavedMaterial(currentUserId);
     restoreHome = Boolean(visitToken || visitOpening || sheetController);
     sheetController?.abort();
     slotCheck?.abort();
@@ -63,7 +65,7 @@ async function initialize() {
   });
   let journal;
   const timeUnsaved = () => journal?.hasPending?.() ?? false;
-  const hasVolatileWork = () => timeUnsaved() || hasMemoryAttempts(currentUserId);
+  const hasVolatileWork = () => unsavedMaterial(currentUserId) || timeUnsaved() || hasMemoryAttempts(currentUserId);
   function confirmDeparture() {
     return !hasVolatileWork() || window.confirm('Leave this page and discard unsaved practice?');
   }
@@ -199,12 +201,7 @@ async function initialize() {
   } catch { /* Cross-tab notices are unavailable in this browser. */ }
   function onRecorderStatus(status, fromPeer = false, generation) {
     const revoked = revokesPractice(status);
-    if (!fromPeer && blocksPracticeTabs(status)) {
-      // A cached listener clears every queue on hard_revoked. Only the tab
-      // with the ingestion response knows which upload was refused.
-      try { accessChannel?.postMessage({status:revoked ? "account_denied" : status}); }
-      catch { /* Retry remains local. */ }
-    }
+    if (!fromPeer) notifyPracticeTabs(accessChannel, status);
     if (revoked) {
       blockPracticeAccess();
       // Finish the active visit first. It may belong to a newer generation
@@ -361,6 +358,11 @@ async function initialize() {
       notice.textContent = 'Practice time is unsaved. Leaving this page could lose it.';
       return;
     }
+    if (!leaving && !accessBlocked && unsavedMaterial(currentUserId)) {
+      notice.hidden = false;
+      notice.textContent = 'New Material changes are unsaved. Keep this tab open and retry before leaving.';
+      return;
+    }
     notice.hidden = leaving || !attempts?.pending();
     if (notice.hidden) { notice.textContent = ''; return; }
     if (!accessBlocked && !coordinationAvailable) {
@@ -442,6 +444,8 @@ async function initialize() {
   practiceHost = mountPractice({ pieces: initialPieces, presentation: fingeringCard, lifecycle: {
     onHome: refreshHome,
     timeNotice: () => uploadMessage.textContent,
+    materialNotice: () => !accessBlocked && unsavedMaterial(currentUserId)
+      ? 'New Material changes are unsaved. Keep this tab open.' : '',
     loadingNotice: () => hasVolatileWork() ? 'Unsaved practice. Keep this tab open.' : uploadMessage.textContent,
     accessScreen,
     onSheetHome() {

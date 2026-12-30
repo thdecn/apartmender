@@ -125,7 +125,7 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
     close();
   }
   function tick() {
-    notice.textContent = lifecycle.timeNotice();
+    notice.textContent = [lifecycle.timeNotice(), lifecycle.materialNotice()].filter(Boolean).join(' ');
     if (runningSince !== undefined && Date.now() >= cutoff) return close();
     const active = elapsed + (runningSince === undefined ? 0 : performance.now() - runningSince);
     if (runningSince === undefined && endedAt && pauseExpired(endedAt, Date.now())) return close();
@@ -200,7 +200,7 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
   home.hidden = true;
   sheet.hidden = false;
   try {
-    notice.textContent = lifecycle.timeNotice();
+    notice.textContent = [lifecycle.timeNotice(), lifecycle.materialNotice()].filter(Boolean).join(' ');
     root.replaceChildren(element('p','Loading schedule…'),button('Back',abort));
     timer = setInterval(tick, 250);
     const result = await Promise.race([browserData.readWeeklySummary(), done]);

@@ -6,6 +6,14 @@ export const revokesPractice = status => status === 'hard_revoked' || status ===
 export const blocksPracticeTabs = status => revokesPractice(status) ||
   ['account_denied','disabled','password_change_required'].includes(status);
 
+// Cached listeners clear every queue on hard_revoked. Only the uploader
+// knows which generation was refused, so peers receive a non-destructive block.
+export function notifyPracticeTabs(channel, status) {
+  if (!blocksPracticeTabs(status)) return;
+  try { channel?.postMessage({status:revokesPractice(status) ? 'account_denied' : status}); }
+  catch { /* Peer notification is optional. */ }
+}
+
 async function erase(recorders, student, through) {
   const removed = clearAttempts(student, through);
   const materialRemoved = clearMaterial(student, through);

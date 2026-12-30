@@ -31,60 +31,69 @@ test('missed days stay due, rests advance, day nine retires each passage indepen
   assert.equal(day(Date.parse('2026-03-29T22:00Z')) - day(Date.parse('2026-03-28T23:00Z')),1);
 });
 
-import {clearMaterial,materialStorage} from '../docs/login/practice/material-storage.js';
+import {clearMaterial,materialStorage,unsavedMaterial} from '../docs/login/practice/material-storage.js';
+
+function withStorage(run) {
+  const faults = {};
+  const disk = {
+    setItem(k,v) {if (faults.full) throw Error('quota'); this[k]=v;},
+    getItem(k) {if (faults.read) throw Error('retry'); return this[k] ?? null;},
+    removeItem(k) {delete this[k];}
+  };
+  globalThis.window = {get localStorage(){ if (faults.denied) throw Error(); return disk; }};
+  try { run(materialStorage('student',1),disk,faults); }
+  finally {
+    faults.denied = false;
+    clearMaterial('student',2);
+    clearMaterial('other',1);
+    delete globalThis.window;
+  }
+}
 
 test('revocation removes only older generations in memory and on disk', () => {
-  for (const available of [true,false]) {
-    const disk = {
-      setItem(k,v) {this[k]=v;}, getItem(k) {return this[k] ?? null;}, removeItem(k) {delete this[k];}
-    };
-    globalThis.window = {get localStorage(){ if (!available) throw Error(); return disk; }};
-    try {
-      const scoped = [materialStorage('a',1),materialStorage('a',2),materialStorage('b',1)];
-      for (const store of scoped) store.setItem('direction','forward');
-      clearMaterial('a',1);
-      assert.deepEqual(scoped.map(s=>s.getItem('direction')),[null,'forward','forward']);
-      clearMaterial('a',2);
-      clearMaterial('b',1);
-    } finally { delete globalThis.window; }
-  }
+  for (const denied of [true,false]) withStorage((store,disk,faults)=>{
+    faults.denied = denied;
+    const scoped = [store,materialStorage('student',2),materialStorage('other',1)];
+    for (const s of scoped) s.setItem('direction','forward');
+    clearMaterial('student',1);
+    assert.deepEqual(scoped.map(s=>s.getItem('direction')),[null,'forward','forward']);
+  });
 });
 
-test('a transient failed schedule read cannot overwrite a completed passage',()=>{
-  let failed = false;
-  const disk = {
-    setItem(k,v) {this[k]=v;}, getItem(k) {if (failed) throw Error('retry'); return this[k] ?? null;},
-    removeItem(k) {delete this[k];}
-  };
-  globalThis.window = {localStorage:disk};
-  try {
-    const store = materialStorage('student',1);
-    const state = passageState(store,'instruction',46);
-    store.setItem('instruction.46',JSON.stringify({day:9,date:50,visits:1}));
-    failed = true;
-    assert.throws(()=>state.complete(51),/retry/);
-    failed = false;
-    assert.equal(state.read(51).complete,true);
-    clearMaterial('student',1);
-  } finally { delete globalThis.window; }
-});
+test('a transient failed schedule read cannot overwrite a completed passage',()=>withStorage((store,disk,faults)=>{
+  const state = passageState(store,'instruction',46);
+  store.setItem('instruction.46',JSON.stringify({day:9,date:50,visits:1}));
+  faults.read = true;
+  assert.throws(()=>state.complete(51),/retry/);
+  faults.read = false;
+  assert.equal(state.read(51).complete,true);
+}));
 
-test('a failed local write cannot roll back a later graduation in another tab',()=>{
-  let full = true;
-  const disk = {
-    setItem(k,v) {if (full) throw Error('quota'); this[k]=v;}, getItem(k) {return this[k] ?? null;},
-    removeItem(k) {delete this[k];}
-  };
-  globalThis.window = {localStorage:disk};
-  try {
-    const store = materialStorage('student',1);
-    const state = passageState(store,'instruction',46);
-    state.complete(1);
-    assert.equal(state.read(2).day,2);
-    full = false;
-    disk.setItem('apartmender.material.v1.student.1.instruction.46',JSON.stringify({day:9,date:10,visits:1}));
-    state.complete(11);
-    assert.equal(state.read(11).complete,true);
-    clearMaterial('student',1);
-  } finally { delete globalThis.window; }
-});
+test('a failed local write cannot roll back a later graduation in another tab',()=>withStorage((store,disk,faults)=>{
+  const state = passageState(store,'instruction',46);
+  faults.full = true;
+  state.complete(1);
+  assert.equal(state.read(2).day,2);
+  faults.full = false;
+  disk.setItem('apartmender.material.v1.student.1.instruction.46',JSON.stringify({day:9,date:10,visits:1}));
+  state.complete(11);
+  assert.equal(state.read(11).complete,true);
+}));
+
+test('quota recovery persists zone, direction and graduation when disk has not changed',()=>withStorage((store,disk,faults)=>{
+  const key = 'apartmender.material.v1.student.1.';
+  disk.setItem(key+'zone','UTC');
+  const state = passageState(store,'instruction',46);
+  for (const day of [1,2,3,5,7]) state.complete(day);
+  faults.full = true;
+  store.setItem('zone','Europe/Brussels');
+  state.setDirection('backward');
+  state.complete(9);
+  assert.equal(store.getItem('zone'),'Europe/Brussels');
+  assert.equal(unsavedMaterial('student'),true);
+  faults.full = false;
+  assert.equal(unsavedMaterial('student'),false);
+  assert.equal(disk.getItem(key+'zone'),'Europe/Brussels');
+  assert.equal(disk.getItem(key+'instruction.46.direction'),'backward');
+  assert.equal(JSON.parse(disk.getItem(key+'instruction.46')).day,9);
+}));
