@@ -220,7 +220,7 @@ function updateActiveTiming(departing = false) {
       if (lifecycle) {
         const state = practiceFlow.snapshot();
         const pausedAt = Date.now();
-        const lastActiveAt = pausedAt - (state.overtimeMs ?? 0);
+        const lastActiveAt = activeEnd(state, pausedAt);
         const reason = interruptionReason(departing);
         const checkpoint = timingCheckpoint(state.elapsedPracticeMs, {lastActiveAt, pausedAt, reason});
         paused = { checkpoint };
@@ -460,8 +460,12 @@ async function startPiece(piece) {
   await requestWakeLock();
 }
 
+const activeEnd = (state, observedAt) => observedAt - (state.overtimeMs ?? 0);
+
 function userHome() {
-  return goHome({ homeAt: paused ? manualHomeEnd(paused.checkpoint) : undefined });
+  // A missed intermediate deadline caps duration but does not end the visit.
+  const finalDeadline = !paused && practiceFlow?.snapshot().finalCard;
+  return goHome({ homeAt: finalDeadline ? undefined : manualHomeEnd(paused?.checkpoint) });
 }
 
 function goHome({ finalized = false, homeAt } = {}) {
@@ -479,7 +483,7 @@ async function closePractice(finalized, homeAt) {
     practiceEl.inert = true;
     const state = practiceFlow.snapshot();
     pendingEnd ??= { elapsed: state.elapsedPracticeMs,
-      endedAt: homeAt ?? paused?.checkpoint.lastActiveAt ?? Date.now() - (state.overtimeMs ?? 0) };
+      endedAt: homeAt ?? paused?.checkpoint.lastActiveAt ?? activeEnd(state, Date.now()) };
     const { elapsed, endedAt } = pendingEnd;
     const canRetry = () => !paused && !practiceEl.hidden && !pendingEnd.interrupted;
     await paused?.pending;

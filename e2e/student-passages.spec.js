@@ -452,6 +452,18 @@ function redSlot() {
   return red;
 }
 
+test('lifecycle: Home before an overdue intermediate countdown uses the tap time',async({page})=>{
+  slots = [redSlot(),null,null];
+  await page.clock.install({time:new Date('2026-03-01T23:57:00Z')});
+  await page.reload();
+  await expect(redExerciseButton(page)).toBeVisible();
+  await page.clock.pauseAt(new Date('2026-03-01T23:57:59.500Z'));
+  // Queue Home ahead of the first countdown callback, then delay both.
+  await page.evaluate(()=>{ setTimeout(()=>document.querySelector('#home-btn').click(),500); });
+  await startTimedRed(page,121000);
+  await expectRecoveredVisit(120,'2026-03-02T00:00:00.500Z');
+});
+
 for (const hidden of [false,true]) test('lifecycle: delayed final countdown retains its pre-midnight end, hidden='+hidden,async({page})=>{
   slots = [redSlot(),null,null];
   await page.clock.install({time:new Date('2026-03-01T23:53:00Z')});

@@ -26,9 +26,9 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
     });
   }
   let homeAt;
-  function returnHome(action) {
+  function returnHome(homeRequest) {
     // Expiry calls onHome without a user action.
-    if (action) homeAt = manualHomeEnd(latestCheckpoint);
+    if (homeRequest) homeAt = manualHomeEnd(latestCheckpoint);
     leave();
   }
   async function finalize() {
