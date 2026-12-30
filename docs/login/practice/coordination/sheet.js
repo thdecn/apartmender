@@ -96,15 +96,35 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
       else await interrupted();
     } finally { starting = false; }
   }
-  button('Ready', () => begin(start, round.ready, () => {
-    const saved = round.ready();
-    round.pause();
-    return saved;
-  }));
+  let owns = true, resuming;
+  function timingChanged(value) {
+    owns = value;
+    if (life.signal.aborted) return;
+    if (owns) return render();
+    interrupt('ownership');
+    // A pending Resume can clear the persisted pause. Wait for begin()
+    // to restore it before the visit drains the checkpoint queue.
+    return resuming;
+  }
+  function ready() {
+    // A previous Ready may have lost ownership during authorization.
+    // Setup has no running timer, so allow a fresh attempt to claim it.
+    owns = true;
+    return begin(start && (() => start(timingChanged)), round.ready, () => {
+      const saved = round.ready();
+      round.pause();
+      return saved;
+    });
+  }
+  button('Ready', ready);
   button('Previous bar', () => round.browse(-1)); button('Next bar', () => round.browse(1));
   for (const [action,label] of Object.entries(ratingLabels)) button(label, () => round.rate(action));
   button('Pause', () => interrupt('manual'), {allowSaving:true});
-  button('Resume', () => begin(() => round.authorizeResume(resume), round.resume, round.restorePause));
+  button('Resume', async () => {
+    resuming = begin(() => round.authorizeResume(resume), round.resume, round.restorePause);
+    try { await resuming; }
+    finally { resuming = undefined; }
+  });
   button('Metronome', async () => {
     if (clickWanted) { silence(); return; }
     clickWanted = true;
@@ -182,7 +202,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
     for (const [label,{control,allowPortrait,allowSaving}] of buttons) {
       control.hidden = !available.has(label);
       const rating = Object.values(ratingLabels).includes(label);
-      control.disabled = !availableNow(allowPortrait) || (saving && !allowSaving) || (rating && !state.canRate);
+      control.disabled = (!owns && label !== "Home" && label !== "Ready") || !availableNow(allowPortrait) || (saving && !allowSaving) || (rating && !state.canRate);
     }
     buttons.get('Metronome').control.setAttribute('aria-pressed',String(clickWanted));
   }
@@ -191,7 +211,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   // event runs. Read the current viewport again before touching the recorder.
   const inPortrait = () => start && window.matchMedia('(orientation: portrait)').matches;
   const availableNow = allowPortrait => !document.hidden && (allowPortrait || !inPortrait());
-  const eligible = () => availableNow(false);
+  const eligible = () => owns && availableNow(false);
   function visibilityChanged() {
     if (eligible()) render();
     else interrupt(interruptionReason());

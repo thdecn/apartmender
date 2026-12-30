@@ -72,7 +72,7 @@ export function createFingeringCard({ browserData, visitContext, loadEdition = l
         if (data.outcome !== 'fingerings') {
           input.onDisplay?.(false); controls.hidden = true; renderer?.destroy();
           retry.hidden = true; reload.hidden = false;
-          status.textContent = 'Fingering access changed. Reopen this Piece after signing in.'; return;
+          status.textContent = 'Fingering access changed. Return Home and reopen this Piece to edit. Only one personalized score can be edited per login.'; return;
         }
         const overrides = Object.fromEntries(data.overrides.map(row => [row.noteId,row]));
         for (const draft of data.drafts) overrides[draft.noteId] = draft.operation;
@@ -92,6 +92,7 @@ export function createFingeringCard({ browserData, visitContext, loadEdition = l
         visibleNoteIds:[...card.currentNoteIds,...card.previewNoteIds],
         measureIds:[card.currentMeasureId,...(card.previewMeasureId ? [card.previewMeasureId] : [])]});
       if (stale()) return;
+      if (result.outcome === 'fingering_access_denied') { await render(result); reload.disabled = false; return; }
       if (result.outcome !== 'fingerings') throw Error('Latest fingerings could not be loaded.');
       opened = true; await render(result);
     } catch (error) {

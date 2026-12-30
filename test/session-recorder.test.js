@@ -415,3 +415,15 @@ test('the 24-hour limit starts at interruption, not the earlier rating checkpoin
   assert.equal((await marker()).pauseReason,undefined);
   await recorder.cancelOpen();
 });
+
+test("background sync reports retry when the durable queue cannot be read", async () => {
+  const status = new Promise(resolve => {
+    const recorder = createSessionRecorder({
+      userId: "student-a",
+      journal: { async read() { throw new Error("storage unavailable"); } },
+      onStatus: resolve,
+    });
+    recorder.syncInBackground();
+  });
+  assert.equal(await status, "retry");
+});
