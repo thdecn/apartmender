@@ -1489,10 +1489,12 @@ test('lifecycle: previous Student callback signatures support pause, resume and 
   }));
   await timedVisit(page);
   await injectJournalFault(page,{write:'pause',fault:'delay'});
-  await visibility(page,'hidden');
+  await page.setViewportSize({width:640,height:960});
+  await expect(page.locator('#rotate-hint')).toBeVisible();
   await expect.poll(()=>page.evaluate(()=>Boolean(window.acknowledgeWrite))).toBe(true);
   await page.clock.fastForward(dayMs-1);
-  await visibility(page,'visible');
+  await page.setViewportSize({width:1024,height:768});
+  await expect(page.locator('#rotate-hint')).toBeHidden();
   await page.clock.fastForward(2);
   await page.evaluate(()=>window.acknowledgeWrite());
   await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
@@ -1503,6 +1505,36 @@ test('lifecycle: previous Student callback signatures support pause, resume and 
   await visibility(page,'visible');
   await expect(page.locator('#home')).toBeVisible();
   await expectRecoveredVisit(4,'2026-03-03T00:00:01.501Z');
+});
+
+async function timedCoordination(page) {
+  const {open,sheet} = await assignCoordination(page,false);
+  await expect(page.getByRole('button',{name:'Coordination & Continuity'})).toBeVisible();
+  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+60000)));
+  await startSeededGroup(open,sheet);
+  await page.clock.fastForward(2500);
+  return sheet;
+}
+
+async function finishResumedCoordination(page,sheet,delayMs) {
+  await sheet.getByText('Resume',{exact:true}).click();
+  if (delayMs) await releaseDelayedWrite(page,delayMs);
+  await expect(sheet.getByText('Pause',{exact:true})).toBeVisible();
+  await page.clock.fastForward(2000);
+  await sheet.getByText('Home',{exact:true}).click();
+  await expect.poll(()=>uploads.length).toBe(1);
+  expect(uploads[0].durationSeconds).toBe(4);
+}
+
+test('lifecycle: coordination retries a failed portrait checkpoint without ending the visit',async({page})=>{
+  const sheet = await timedCoordination(page);
+  await injectJournalFault(page,{failures:1});
+  await page.setViewportSize({width:640,height:960});
+  await expect(sheet).toContainText('Rotate to landscape');
+  await page.clock.fastForward(10000);
+  await page.setViewportSize({width:1024,height:768});
+  await expect(sheet).not.toContainText('Rotate to landscape');
+  await finishResumedCoordination(page,sheet);
 });
 
 for (const write of ['pause','resume']) test('lifecycle: coordination Resume just before cutoff survives delayed '+write,async({page})=>{
@@ -1517,19 +1549,9 @@ for (const write of ['pause','resume']) test('lifecycle: coordination Resume jus
         }`
     }));
   }
-  const {open,sheet} = await assignCoordination(page,false);
-  await expect(page.getByRole('button',{name:'Coordination & Continuity'})).toBeVisible();
-  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+60000)));
-  await startSeededGroup(open,sheet);
-  await page.clock.fastForward(2500);
+  const sheet = await timedCoordination(page);
   await injectJournalFault(page,{write,fault:'delay'});
   await sheet.getByText('Pause',{exact:true}).click();
   await page.clock.fastForward(dayMs-1);
-  await sheet.getByText('Resume',{exact:true}).click();
-  await releaseDelayedWrite(page,200);
-  await expect(sheet.getByText('Pause',{exact:true})).toBeEnabled();
-  await page.clock.fastForward(2000);
-  await sheet.getByText('Home',{exact:true}).click();
-  await expect.poll(()=>uploads.length).toBe(1);
-  expect(uploads[0].durationSeconds).toBe(4);
+  await finishResumedCoordination(page,sheet,200);
 });

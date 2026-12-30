@@ -600,7 +600,14 @@ export function mountPractice({ pieces: availablePieces, lifecycle: visitLifecyc
   // Cached public entry modules pass the entire catalogue, before curation.
   pieces = visitLifecycle ? availablePieces : availablePieces.filter(piece => !piece.assignmentOnly);
   lifecycle = visitLifecycle;
-  if (lifecycle) rotateHintEl.classList.add("assigned");
+  if (lifecycle && !document.getElementById("assigned-rotation-style")) {
+    // Cached and public styles hide the hint on fine-pointer screens.
+    // Assigned Practice requires landscape regardless of input device.
+    const style = document.createElement("style");
+    style.id = "assigned-rotation-style";
+    style.textContent = "#rotate-hint:not([hidden]) { display: grid !important; }";
+    document.head?.append(style);
+  }
   cardPresentation = presentation;
   renderHome();
   renderPracticeMode();

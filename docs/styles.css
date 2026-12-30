@@ -574,7 +574,7 @@ button {
 }
 
 @media (orientation: landscape), (hover: hover), (pointer: fine) {
-  .rotate-hint:not(.assigned) {
+  .rotate-hint {
     display: none !important;
   }
 }

@@ -43,6 +43,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
     }
     return phase === 'closed';
   }
+  const canResume = () => !expired() && phase === 'paused' && !pending;
   function tick() {
     if (expired()) return;
     if (phase === 'playing' && used() >= limitMs) { stop(); browsing = current().start; phase = 'final'; }
@@ -145,7 +146,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
       resumeRequestedAt = wallTime();
       let approved = false;
       try {
-        if (expired() || phase !== 'paused' || pending) return false;
+        if (!canResume()) return false;
         approved = !authorize || await authorize(resumeRequestedAt);
         return approved;
       } finally {
@@ -157,7 +158,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
       if (pausedAt !== null) saveCheckpoint();
     },
     resume() {
-      if (!expired() && phase === 'paused' && !pending) {
+      if (canResume()) {
         resumeRequestedAt = undefined;
         pausedAt = null;
         interrupted = false;
