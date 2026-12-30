@@ -1,8 +1,8 @@
 import { loadAssignedCatalog } from "../../assigned-catalog.js?material=1";
 import { blocksPracticeTabs, revokesPractice, clearRevokedPractice } from '../revocation.js?material=1';
-import { browserData } from "../../supabase.js?auth=operator-onboarding-v1&passages=1";
+import { browserData } from "../../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
 import { createSessionJournal } from "../session-journal.js";
-import { createSessionRecorder, scopedPartition } from "../session-recorder.js?passages=1";
+import { createSessionRecorder, scopedPartition } from "../session-recorder.js?coordination=1&passages=1&visits=1";
 import { createUploadStatus } from "../upload-status.js";
 import { createSessionOwnership } from "../session-ownership.js";
 import { buildWeeklySummary } from "../weekly-summary-model.js";
@@ -73,10 +73,13 @@ async function initialize() {
     submit: (event) => authorizedOnline && navigator.onLine
       ? browserData.ingestPractice(event, userId) : Promise.resolve({ outcome: "retry" }),
     onStatus: (state, generation) => {
-      if (revokesPractice(state)) {
+      if (blocksPracticeTabs(state)) {
         // Only this uploader knows the rejected generation. Older peers
         // must block the screen without deleting newer queues.
-        try { channel?.postMessage({status:'account_denied'}); } catch { /* Optional peer notification. */ }
+        try { channel?.postMessage({status:revokesPractice(state) ? 'account_denied' : state}); }
+        catch { /* Optional peer notification. */ }
+      }
+      if (revokesPractice(state)) {
         denyAccess();
         void clearRevokedPractice(userId, generation, recorders, browserData);
         return;

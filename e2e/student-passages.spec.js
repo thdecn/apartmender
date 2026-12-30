@@ -1458,9 +1458,15 @@ test('New Material keeps an unsaved timing warning through the chooser until ret
   await expect(root).not.toContainText('Practice time is unsaved');
 });
 
-test('Weekly Summary revocation stops New Material in another tab without clearing newer progress',async ({page,context})=>{
+for (const outcome of ['hard_revoked','disabled']) test('Weekly Summary '+outcome+' stops New Material in another tab without clearing newer progress',async ({page,context})=>{
   const summary = await context.newPage();
   await openStudent(summary);
+  // A pre-Orange recorder only passed the status, omitting the rejected generation.
+  await summary.route('**/session-recorder.js?passages=1',async route=>{
+    const response = await route.fetch();
+    const body = (await response.text()).replace('onStatus(outcome.outcome, queued.event.credentialGeneration)', 'onStatus(outcome.outcome)');
+    await route.fulfill({response,body});
+  });
   const {root,open,click} = await assignMaterial(page);
   await open();
   await root.getByLabel('Bars 46–49 direction').selectOption('backward');
@@ -1471,12 +1477,13 @@ test('Weekly Summary revocation stops New Material in another tab without cleari
   await page.evaluate(key=>localStorage.setItem(key+'2.zone','UTC'),key);
   await seedBothQueues(page);
   await summary.route(/\/rpc\/student_ingest_practice_session_v[12]$/, route => route.fulfill({json:{
-    contractVersion:route.request().postDataJSON().payload.eventVersion,outcome:'hard_revoked'
+    contractVersion:route.request().postDataJSON().payload.eventVersion,outcome
   }}));
   await summary.goto(site.origin+'/login/practice/weekly-summary/');
   await expect(root).toBeHidden();
   await expect(page.locator('#pieces-section')).toBeHidden();
-  await expect.poll(()=>page.evaluate(key=>Object.keys(localStorage).filter(k=>k.startsWith(key)),key))
-    .toEqual([key+'2.zone']);
+  const progress = () => page.evaluate(key=>Object.keys(localStorage).filter(k=>k.startsWith(key)),key);
+  if (outcome === 'hard_revoked') await expect.poll(progress).toEqual([key+'2.zone']);
+  else expect(await progress()).toContain(key+'1.'+slots[2].instructionId+'.46.direction');
   await summary.close();
 });

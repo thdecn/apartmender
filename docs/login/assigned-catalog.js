@@ -6,16 +6,20 @@ export const coordinationVersion = 'sha256:65e90ba4a6ad777d9848e1175bc8a055f3e33
 export const coordinationFile = 'coordination-v1.json';
 
 export function validateCoordination(records) {
+  return fixedEdition(records, coordinationDeck.slug, coordinationVersion, writtenBars);
+}
+
+function fixedEdition(records, slug, version, expectedBars) {
   const [piece] = validateCatalog(records);
-  if (records.length !== 1 || piece.id !== coordinationDeck.slug ||
-      piece.assignmentOnly !== true || piece.version !== coordinationVersion) {
-    throw Error('Unexpected Coordination edition');
+  if (records.length !== 1 || piece.id !== slug ||
+      piece.assignmentOnly !== true || piece.version !== version) {
+    throw Error('Unexpected edition for ' + slug);
   }
   // Check written bars here so a broken supplement cannot make the
   // Teacher editor reject the rest of the catalog during slot setup.
   const {bars} = imagePassageEdition(piece);
-  if (bars.length !== writtenBars.length || bars.some((bar,i) => bar.number !== writtenBars[i])) {
-    throw Error('Unexpected Coordination bars');
+  if (bars.length !== expectedBars.length || bars.some((bar,i) => bar.number !== expectedBars[i])) {
+    throw Error('Unexpected bars for ' + slug);
   }
   return piece;
 }
@@ -56,10 +60,5 @@ export const materialDeck = {
 };
 
 export function validateMaterial(records) {
-  const [piece] = validateCatalog(records);
-  const {bars} = imagePassageEdition(piece);
-  if (records.length !== 1 || piece.id !== materialDeck.slug || !piece.assignmentOnly ||
-      piece.version !== materialDeck.version || bars.length !== 8 ||
-      bars.some((bar,i) => bar.number !== 46 + i)) throw Error('Unexpected New Material edition');
-  return piece;
+  return fixedEdition(records, materialDeck.slug, materialDeck.version, [46,47,48,49,50,51,52,53]);
 }

@@ -2,7 +2,7 @@ import { pauseExpired } from './session-recorder.js?coordination=1&passages=1&vi
 import { materialStorage } from './material-storage.js';
 import { materialEdition } from './material-edition.js';
 import { practiceAccessLost } from './practice-start.js?passages=1&coordination=1';
-import { studentCalendar, passageState } from './material-schedule.js';
+import { studentCalendar, passageState, restBoundary } from './material-schedule.js';
 import { createScreenAwake } from '../../warm-up/screen-awake.js';
 import { imagePassageEdition } from '../../passage-catalog.js';
 
@@ -54,6 +54,31 @@ function chooser(root, passages, select, back, fail, date) {
   }
   if (finished.length) root.append(element('h2','To be classified'), ...finished);
   root.append(button('Back', back));
+}
+
+function mountCards(root, passage, cards, images, clock, actions, signal) {
+  const strip = element('div');
+  strip.className = 'material-cards';
+  strip.append(...images);
+  const heading = element('h2');
+  const previous = button('Previous bar', () => move(-1));
+  const next = button('Next bar', () => move(1));
+  function move(delta) {
+    strip.scrollBy({left:delta * strip.clientWidth});
+    show();
+  }
+  function show() {
+    if (!strip.clientWidth) return;
+    const index = Math.max(0, Math.min(cards.length-1, Math.round(strip.scrollLeft / strip.clientWidth)));
+    previous.disabled = index === 0;
+    next.disabled = index === cards.length - 1;
+    images.forEach((image,i) => image.setAttribute('aria-hidden',String(index !== i)));
+    heading.replaceChildren(passage.label + ' · Bar ' + cards[index].number + ' · ', clock);
+  }
+  root.replaceChildren(heading, strip, previous, next, ...actions);
+  strip.onscroll = show;
+  window.addEventListener('resize', show, {signal});
+  show();
 }
 
 export async function materialVisit({piece, lifecycle, browserData, student, generation, controller, onAccessLost}) {
@@ -140,18 +165,7 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
       } else if (!await lifecycle.resume()) return close();
       if (closed) return;
       if (!eligibleToday()) return close();
-      // An extra visit may run into a mandatory rest day. Find its first
-      // instant even when a delayed callback spans the day boundary.
-      cutoff = Infinity;
-      let low = Date.now(), high = low + limit;
-      if (selected.state.read(calendarDay(high)).rest) {
-        while (high - low > 1) {
-          const mid = Math.floor((high + low)/2);
-          if (selected.state.read(calendarDay(mid)).rest) high = mid;
-          else low = mid;
-        }
-        cutoff = high;
-      }
+      cutoff = restBoundary(selected.state, calendarDay, Date.now(), limit);
       runningSince = performance.now();
       if (interrupted || !eligible()) return interrupt();
       start.textContent = 'Pause';
@@ -174,28 +188,7 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
         return image;
       });
       if (closed) return;
-      const strip = element('div');
-      strip.className = 'material-cards';
-      strip.append(...images);
-      const heading = element('h2');
-      const previous = button('Previous bar', () => move(-1));
-      const next = button('Next bar', () => move(1));
-      function move(delta) {
-        strip.scrollBy({left:delta * strip.clientWidth});
-        show();
-      }
-      function show() {
-        if (!strip.clientWidth) return;
-        const index = Math.max(0, Math.min(cards.length-1, Math.round(strip.scrollLeft / strip.clientWidth)));
-        previous.disabled = index === 0;
-        next.disabled = index === cards.length - 1;
-        images.forEach((image,i) => image.setAttribute('aria-hidden',String(index !== i)));
-        heading.replaceChildren(passage.label + ' · Bar ' + cards[index].number + ' · ', clock);
-      }
-      root.replaceChildren(heading, strip, previous, next, start, finish, button('Home', () => close()));
-      strip.onscroll = show;
-      window.addEventListener('resize', show, {signal});
-      show();
+      mountCards(root, passage, cards, images, clock, [start, finish, button('Home', () => close())], signal);
       visibility();
       tick();
     } catch { if (!closed) fail(); }

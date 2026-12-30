@@ -35,3 +35,16 @@ export function passageState(storage, instruction, first) {
     }
   };
 }
+
+// Stop an extra visit at the first instant of a mandatory rest day,
+// including when a delayed callback spans the day boundary.
+export function restBoundary(state, calendarDay, low, limit) {
+  let high = low + limit;
+  if (!state.read(calendarDay(high)).rest) return Infinity;
+  while (high - low > 1) {
+    const mid = Math.floor((high + low)/2);
+    if (state.read(calendarDay(mid)).rest) high = mid;
+    else low = mid;
+  }
+  return high;
+}

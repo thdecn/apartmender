@@ -68,3 +68,23 @@ test('a transient failed schedule read cannot overwrite a completed passage',()=
     clearMaterial('student',1);
   } finally { delete globalThis.window; }
 });
+
+test('a failed local write cannot roll back a later graduation in another tab',()=>{
+  let full = true;
+  const disk = {
+    setItem(k,v) {if (full) throw Error('quota'); this[k]=v;}, getItem(k) {return this[k] ?? null;},
+    removeItem(k) {delete this[k];}
+  };
+  globalThis.window = {localStorage:disk};
+  try {
+    const store = materialStorage('student',1);
+    const state = passageState(store,'instruction',46);
+    state.complete(1);
+    assert.equal(state.read(2).day,2);
+    full = false;
+    disk.setItem('apartmender.material.v1.student.1.instruction.46',JSON.stringify({day:9,date:10,visits:1}));
+    state.complete(11);
+    assert.equal(state.read(11).complete,true);
+    clearMaterial('student',1);
+  } finally { delete globalThis.window; }
+});

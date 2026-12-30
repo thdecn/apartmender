@@ -9,16 +9,20 @@ export function materialStorage(student, generation) {
   const scope = prefix(student) + generation + '.';
   return {
     getItem(key) {
-      if (volatile.has(scope + key)) return volatile.get(scope + key);
-      if (memoryOnly.has(scope)) return lastRead.get(scope + key) ?? null;
+      const cached = volatile.get(scope + key) ?? lastRead.get(scope + key) ?? null;
+      if (memoryOnly.has(scope)) return cached;
       const storage = safeLocalStorage();
       if (!storage) {
         // Stay in memory for this page. Never overwrite unknown disk state
         // when a browser grants storage again after a denied read.
         memoryOnly.add(scope);
-        return lastRead.get(scope + key) ?? null;
+        return cached;
       }
       const value = storage.getItem(scope + key); // On a failed read require a retry.
+      // A newer durable record supersedes our failed write. Never replay a
+      // stale in-memory visit over another tab's completed schedule.
+      if (volatile.has(scope + key) && value === lastRead.get(scope + key)) return cached;
+      volatile.delete(scope + key);
       lastRead.set(scope + key, value);
       return value;
     },
