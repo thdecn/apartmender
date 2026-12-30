@@ -1,5 +1,5 @@
 import { readUntilCancelled } from "./read-until-cancelled.js";
-import { pauseRemaining, resumeCheckpoint, retryOnce, timingCheckpoint } from "./practice-pause.js";
+import { pauseRemaining, resumeCheckpoint, timingCheckpoint, writeCheckpoint } from "./practice-pause.js";
 import { createPracticeFlow } from "./practice-flow.js?passages=1&focus=1";
 import { mountPracticeScreen } from "./practice-screen.js";
 import { attachCardSwipes } from "./card-swipes.js";
@@ -232,9 +232,8 @@ function updateActiveTiming(departing = false) {
 }
 
 async function saveCheckpoint(state) {
-  const save = () => lifecycle.pause(state.checkpoint.elapsed, state.checkpoint);
   try {
-    await retryOnce(save);
+    await writeCheckpoint(lifecycle, state.checkpoint);
   } catch {
     if (currentPause(state)) void goHome();
   }
@@ -247,7 +246,7 @@ function reconcilePause(state) {
   const eligible = canResume();
   if (!eligible) state.attempt = undefined;
   const observed = state.attempt?.eligibleAt ?? Date.now();
-  const remaining = pauseRemaining(state.checkpoint.lastActiveAt, observed);
+  const remaining = pauseRemaining(state.checkpoint.pausedAt, observed);
   if (remaining <= 0) {
     void goHome();
   } else if (!eligible) {

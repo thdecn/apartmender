@@ -1199,8 +1199,9 @@ test('coordination shows the uncounted rating even when the score fails to load'
   await open();
   await expect(sheet).toContainText('Score unavailable');
   await expect(sheet).toContainText('Not counted: correct');
-  await sheet.getByText('Dismiss notice').click();
   await page.setViewportSize({width:640,height:960});
+  await expect.poll(()=>page.evaluate(()=>matchMedia('(orientation: portrait)').matches)).toBe(true);
+  await sheet.getByText('Dismiss notice').click();
   await expect(sheet).toContainText('Score unavailable');
   await expect(sheet).not.toContainText('Not counted');
 });
@@ -1496,11 +1497,7 @@ async function restoreFromHistory(page) {
   });
 }
 
-for (const {name,backlog,reject,notReady,denied} of [
-  {name:'single'}, {name:'backlog',backlog:true}, {name:'rejected',reject:'first'},
-  {name:'first rejected',backlog:true,reject:'first'}, {name:'last rejected',backlog:true,reject:'last'},
-  {name:'backend not ready',notReady:true}, {name:'access lost',denied:true},
-]) test('lifecycle: portrait history restore keeps memory-only work, '+name,async({page})=>{
+async function pauseMemoryVisitInPortrait(page,backlog=false) {
   await useMemoryTiming(page);
   slots = [redSlot(),null,null];
   holdUploads = true;
@@ -1515,21 +1512,48 @@ for (const {name,backlog,reject,notReady,denied} of [
   await open();
   await page.setViewportSize({width:640,height:960});
   await expect(page.locator('#rotate-hint')).toBeVisible();
-  if (notReady) await page.route('**/rpc/student_ingest_practice_session_v2',route=>route.fulfill({
-    status:400,json:{code:'55000'}
-  }),{times:1});
+}
+
+async function restoreUnsavedVisit(page) {
   await restoreFromHistory(page);
   await expect(page.locator('#rotate-hint')).toBeHidden();
   await expect(redExerciseButton(page)).toBeVisible();
   await expect(page.locator('#sync-status')).toContainText('unsaved');
-  if (denied) {
-    await expect(page.locator('#retry-sync')).toBeVisible();
-    await peerDenial(page,'disabled');
-    await expect(redExerciseButton(page)).toBeHidden();
-    await expect(page.locator('#retry-sync')).toBeHidden();
-    return;
-  }
-  if (!backlog && !notReady) {
+}
+
+test('lifecycle: restored upload retry disappears on access loss',async({page})=>{
+  await pauseMemoryVisitInPortrait(page);
+  await restoreUnsavedVisit(page);
+  await expect(page.locator('#retry-sync')).toBeVisible();
+  await peerDenial(page,'disabled');
+  await expect(redExerciseButton(page)).toBeHidden();
+  await expect(page.locator('#retry-sync')).toBeHidden();
+});
+
+async function retryRestoredUploads(page,expectedCount) {
+  holdUploads = false;
+  await page.locator('#retry-sync').click();
+  await expect(page.locator('#sync-status')).not.toContainText('unsaved');
+  await expect(page.locator('#weekly-summary-link')).toBeVisible();
+  expect(new Set(uploads.map(event=>event.eventId)).size).toBe(expectedCount);
+}
+
+test('lifecycle: restored upload can retry when ingestion becomes ready',async({page})=>{
+  await pauseMemoryVisitInPortrait(page);
+  await page.route('**/rpc/student_ingest_practice_session_v2',route=>route.fulfill({
+    status:400,json:{code:'55000'}
+  }),{times:1});
+  await restoreUnsavedVisit(page);
+  await retryRestoredUploads(page,1);
+});
+
+for (const {name,backlog,reject} of [
+  {name:'single'}, {name:'backlog',backlog:true}, {name:'rejected',reject:'first'},
+  {name:'first rejected',backlog:true,reject:'first'}, {name:'last rejected',backlog:true,reject:'last'},
+]) test('lifecycle: portrait history restore keeps memory-only work, '+name,async({page})=>{
+  await pauseMemoryVisitInPortrait(page,backlog);
+  await restoreUnsavedVisit(page);
+  if (!backlog) {
     await expect.poll(()=>uploads.length).toBe(1);
     expect(uploads[0].durationSeconds).toBe(5);
   }
@@ -1545,11 +1569,7 @@ for (const {name,backlog,reject,notReady,denied} of [
     await expect(page.getByText('Discard unsaved progress and continue')).toHaveCount(0);
     return;
   }
-  holdUploads = false;
-  await page.locator('#retry-sync').click();
-  await expect(page.locator('#sync-status')).not.toContainText('unsaved');
-  await expect(page.locator('#weekly-summary-link')).toBeVisible();
-  expect(new Set(uploads.map(event=>event.eventId)).size).toBe(backlog ? 2 : 1);
+  await retryRestoredUploads(page,backlog ? 2 : 1);
 });
 
 test('lifecycle: previous Student callback signatures support pause, resume and forced closure',async({page})=>{

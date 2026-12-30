@@ -65,10 +65,11 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   notice.setAttribute('role','status');
   root.replaceChildren(title, prompt, card, clock, controls, notice, storageWarning);
   const buttons = new Map();
+  const portraitActions = new Set(['Home','Dismiss notice','Retry save']);
   function button(label, action) {
     const control = document.createElement('button'); control.type = 'button'; control.textContent = label;
     control.onclick = async () => {
-      if (label !== 'Home' && !eligible()) { interrupt(); return; }
+      if (!portraitActions.has(label) && !eligible()) { interrupt(); return; }
       notice.textContent = '';
       try {
         const result = action(); if (life.signal.aborted) return; render(); await result;
@@ -176,7 +177,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
     for (const [label,control] of buttons) {
       control.hidden = !available.has(label);
       const rating = Object.values(ratingLabels).includes(label);
-      control.disabled = (saving && !['Home','Pause','Retry save'].includes(label)) || (rating && !state.canRate);
+      control.disabled = (inPortrait() && !portraitActions.has(label)) || (saving && !['Home','Pause','Retry save'].includes(label)) || (rating && !state.canRate);
     }
     buttons.get('Metronome').setAttribute('aria-pressed',String(clickWanted));
   }

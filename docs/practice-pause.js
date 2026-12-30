@@ -13,6 +13,12 @@ export async function retryOnce(write) {
   catch { return write(); }
 }
 
+export function writeCheckpoint(lifecycle, checkpoint) {
+  const save = () => lifecycle.pause(checkpoint.elapsed, checkpoint);
+  // A rating checkpoint must still fail closed during an access check.
+  return checkpoint.pausedAt === null ? save() : retryOnce(save);
+}
+
 // Both hosts decide eligibility before awaiting the checkpoint. Older Student
 // entries ignore the eligibility argument and sample time again. Clear only
 // the pause flag if the write crossed the cutoff, preserving the active end.
