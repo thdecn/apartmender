@@ -494,6 +494,10 @@ async function initialize() {
       onRecorderStatus(practiceAccessLost(plan.outcome) ? plan.outcome : 'unauthenticated');
     }
   }
+  function releasePractice() {
+    closeVisit();
+    timing.leave(previousVisitStart);
+  }
   const lifecycle = {
     ownsTiming: timing.owns,
     onHome: refreshHome,
@@ -517,21 +521,22 @@ async function initialize() {
         pendingProgress();
       }
     },
-    async open(piece, signal, changed = practiceHost.timingChanged) {
+    async open(piece, signal, changed = practiceHost.timingChanged, prepare) {
       let opened = false;
       try {
         if (!canContinue()) return false;
         homeRead++;
         // Authorization may run during handoff, but mutation of the login's
         // single editing grant must wait for the previous request to settle.
-        const [acquired, authority] = await Promise.all([
+        const [acquired, authority, prepared] = await Promise.all([
           timing.enter(async owns => {
             await changed(owns);
             if (!owns) await previousVisitStart;
           }, signal),
           authorizeStart(piece, signal),
+          prepare?.(),
         ]);
-        if (signal.aborted || !canContinue()) return false;
+        if (prepared === false || signal.aborted || !canContinue()) return false;
         if (!acquired || !timing.owns()) {
           pieceStatus.textContent = "Practice timing unavailable. Return to this tab and reopen the Piece.";
           return false;
@@ -637,18 +642,17 @@ async function initialize() {
     pause: (elapsedMs, checkpoint) => recorder.pause(elapsedMs, checkpoint),
     resume: async resumedAt => {
       const resumed = await recorder.resume(resumedAt);
-      if (!resumed) { closeVisit(); timing.leave(previousVisitStart); }
+      if (!resumed) releasePractice();
       return resumed;
     },
     finish: async (elapsedMs, policy = {closedSheet:accessBlocked}) => {
       try {
         await recorder.finish(elapsedMs, policy);
       } catch (error) {
-        if (manualRetryUnavailable(policy)) { closeVisit(); timing.leave(previousVisitStart); }
+        if (manualRetryUnavailable(policy)) releasePractice();
         throw error;
       }
-      closeVisit();
-      timing.leave(previousVisitStart);
+      releasePractice();
     },
     onUnavailable: (message) => {
       if (accessBlocked) activityMessage.textContent = 'Practice time could not be saved. Reopen Practice to recover the last checkpoint.';

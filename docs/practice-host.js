@@ -422,15 +422,20 @@ async function startPiece(piece) {
       return;
     }
     // Fetch all three cards before starting the clock or opening a journal entry.
-    if (piece.drill) {
+    async function prepare() {
+      if (!piece.drill) return true;
       try {
         preparedDrillCards = await readUntilCancelled(signal, () => piece.drill.prepare(piece));
+        return !signal.aborted;
       } catch {
         lifecycle?.onUnavailable?.(piece.drill.unavailable);
-        return;
+        return false;
       }
     }
-    if (signal.aborted || (lifecycle && !(await lifecycle.open(piece, signal)))) return;
+    // A delayed drill must never make a new claim after a different window
+    // has taken over. Older and public hosts have no ownership protocol.
+    if (!lifecycle?.ownsTiming && !await prepare()) return;
+    if (signal.aborted || (lifecycle && !(await lifecycle.open(piece, signal, undefined, prepare)))) return;
     if (lifecycle && (signal.aborted || lifecycle.canContinue?.() === false || !mayTimePractice())) {
       await lifecycle.cancel?.();
       return;

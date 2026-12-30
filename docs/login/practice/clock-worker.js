@@ -4,7 +4,7 @@ import { claimClock } from './clock-lock.js';
 // the worker if possible. Otherwise serialize memory-only tabs here.
 let previous = Promise.resolve();
 let latest;
-self.onconnect = ({ports:[port]}) => {
+function claim(port) {
   let release;
   const done = new Promise(resolve => { release = resolve; });
   const start = () => port.postMessage('start');
@@ -15,6 +15,7 @@ self.onconnect = ({ports:[port]}) => {
     claimClock(navigator.locks, start, pause, done);
     return;
   }
+  if (port === self) return pause();
   latest?.();
   latest = pause;
   previous = previous.then(() => {
@@ -22,4 +23,13 @@ self.onconnect = ({ports:[port]}) => {
     return done;
   });
   done.then(() => { if (latest === pause) latest = undefined; });
-};
+}
+
+// Loading a worker can take longer than a switch to another tab. Only a
+// still-current foreground request may take the clock once the worker loads.
+function connect(port) {
+  port.onmessage = ({data}) => { if (data === 'claim') claim(port); };
+  port.postMessage('ready');
+}
+if ('onconnect' in self) self.onconnect = ({ports:[port]}) => connect(port);
+else connect(self);

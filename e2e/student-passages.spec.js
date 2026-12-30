@@ -2000,8 +2000,7 @@ async function practicePeer(page) {
   return other;
 }
 
-test('handoff: a running tab waits for the former checkpoint and returns both accumulated durations',async({page})=>{
-  const other = await practicePeer(page);
+async function delayedHandoff(page,other) {
   await timedVisit(page);
   await injectJournalFault(page,{write:'pause',fault:'delay'});
   const opening = startPeer(other);
@@ -2014,6 +2013,11 @@ test('handoff: a running tab waits for the former checkpoint and returns both ac
   await foreground(page);
   await pausedTab(other,true);
   await pausedTab(page,false);
+}
+
+test('handoff: a running tab waits for the former checkpoint and returns both accumulated durations',async({page})=>{
+  const other = await practicePeer(page);
+  await delayedHandoff(page,other);
   await page.clock.fastForward(2000);
 
   await page.locator('#home-btn').click();
@@ -2162,18 +2166,7 @@ test('handoff: a restricted tab waits for the durable owner without localStorage
   const other = await practicePeer(page);
   await useMemoryTiming(other);
   await other.addInitScript(()=>{ Storage.prototype.setItem = () => { throw new Error('restricted'); }; });
-  await timedVisit(page);
-  await injectJournalFault(page,{write:'pause',fault:'delay'});
-  const opening = startPeer(other);
-  await waitForHeldWrite(page);
-  await pausedTab(page,true);
-  await expect(other.locator('#practice')).toBeHidden();
-  await releaseDelayedWrite(page,5000);
-  await opening;
-  await page.clock.fastForward(2500);
-  await foreground(page);
-  await pausedTab(other,true);
-  await pausedTab(page,false);
+  await delayedHandoff(page,other);
   await foreground(other);
   await pausedTab(other,false);
   await other.locator('#home-btn').click();
@@ -2217,4 +2210,54 @@ test('handoff: interrupted Orange Ready can start again',async({page})=>{
   await ready.click();
   await expect(sheet).toContainText('2/5 correct');
   await pausedTab(other,true);
+});
+
+test('handoff: delayed Red cards cannot take timing back from a newer visit',async({page})=>{
+  const other = await practicePeer(page);
+  slots[1] = redSlot();
+  await page.reload();
+  const bounds = '**/display-bounds.json';
+  const release = await holdRequest(page,bounds);
+  const loading = page.waitForRequest(bounds);
+  await redExerciseButton(page).click();
+  await loading;
+  await startPeer(other);
+  release();
+  await expect(page.locator('#piece-status')).toContainText('reopen the Piece');
+  await expect(page.locator('#practice')).toBeHidden();
+  await pausedTab(other,false);
+});
+
+test('handoff: an interrupted worker startup cannot displace the foreground owner',async({page})=>{
+  const other = await practicePeer(page);
+  await useMemoryTiming(other);
+  await other.addInitScript(()=>{
+    const WorkerConstructor = window.SharedWorker;
+    window.SharedWorker = class extends WorkerConstructor {
+      constructor(...args) {
+        super(...args);
+        this.port.addEventListener('message', event=>{
+          if (event.data !== 'ready') return;
+          event.stopImmediatePropagation();
+          window.deliverReady = this.port.onmessage.bind(this.port,event);
+        });
+      }
+    };
+  });
+  await timedVisit(page);
+  await other.reload();
+  await other.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await expect.poll(()=>other.evaluate(()=>Boolean(window.deliverReady))).toBe(true);
+  await foreground(page);
+  await visibility(other,'hidden');
+  await other.evaluate(()=>window.deliverReady());
+  await expect(other.locator('#piece-status')).toContainText('reopen the Piece');
+  await pausedTab(page,false);
+});
+
+test('handoff: memory-only practice without window locks or SharedWorker still shares the clock',async({page})=>{
+  const other = await practicePeer(page);
+  await useMemoryTiming(other);
+  await other.addInitScript(()=>{ window.SharedWorker = undefined; });
+  await delayedHandoff(page,other);
 });

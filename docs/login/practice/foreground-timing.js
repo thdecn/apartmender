@@ -13,8 +13,16 @@ export function foregroundTiming(locks) {
     } finally { previous.release(); }
   }
 
+  function cancelPending() {
+    if (turn && !turn.running) void relinquish(turn);
+  }
+
   function foreground() {
-    if (!onOwnershipChanged || document.visibilityState !== 'visible') return false;
+    if (!onOwnershipChanged) return false;
+    if (document.visibilityState !== 'visible') {
+      cancelPending();
+      return false;
+    }
     if (turn) return turn.acquired;
     const next = {};
     turn = next;
@@ -31,18 +39,30 @@ export function foregroundTiming(locks) {
       claimClock(locks, start, pause, next.done);
     } else {
       try {
-        const worker = new SharedWorker(new URL('./clock-worker.js', import.meta.url), {type:'module'});
+        const url = new URL('./clock-worker.js', import.meta.url);
+        let worker;
+        try { worker = new SharedWorker(url, {type:'module'}); }
+        catch { worker = new Worker(url, {type:'module'}); }
+        const port = worker.port ?? worker;
         worker.onerror = pause;
-        worker.port.onmessage = event => event.data === 'start' ? start() : pause();
+        port.onmessage = ({data}) => {
+          if (turn !== next) return;
+          if (data === 'ready') port.postMessage('claim');
+          else if (data === 'start') start();
+          else void pause();
+        };
         next.done.then(() => {
-          worker.port.postMessage('released');
-          worker.port.close();
+          if (worker.port) {
+            port.postMessage('released');
+            port.close();
+          } else worker.terminate();
         });
       } catch { void pause(); }
     }
     return next.acquired;
   }
 
+  window.addEventListener('blur', cancelPending);
   window.addEventListener('focus', foreground);
   document.addEventListener('visibilitychange', foreground);
   window.addEventListener('pagehide', () => { if (turn) void relinquish(turn); });
