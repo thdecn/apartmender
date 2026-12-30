@@ -1,4 +1,4 @@
-import { coordinationVersion } from '../assigned-catalog.js';
+import { coordinationVersion, materialDeck } from '../assigned-catalog.js?material=1';
 import { coordinationDeck } from '../practice/coordination/progress.js';
 import { imagePassageEdition, cardsForPassage } from '../../passage-catalog.js';
 import { validateCatalog } from '../../piece-catalog.js';
@@ -22,6 +22,7 @@ export function decodeSlotPlan(data) {
 // Matches the accepted Sludge practice_piece_capabilities seed. Enable a new
 // hand edition here after its Student renderer and operator registration land.
 const registeredEditions = new Map([
+  [materialDeck.slug, {deck:true, firstBar:46, lastBar:53, imageVersion:materialDeck.version}],
   [coordinationDeck.slug, {deck:true, firstBar:4, lastBar:28, imageVersion:coordinationVersion}],
   ['mozart-k545-1-red', {deck:true, firstBar:10, lastBar:15, imageVersion:'sha256:9bc64e974f412f1d36ea676db0cfa362699b5967bbcd99a9a240b10fc58c5c0c'}],
   ['czerny-op-821-no-2', {firstBar:1, lastBar:8, imageVersion:'sha256:9435d1fec47956939db4ce4e7ad2c430936222e70e5a6d6c9dabd5343df55671'}],
@@ -53,6 +54,7 @@ export function editSlot(saved) {
 }
 
 export function allowedInSlot(slug, position) {
+  if (slug === materialDeck.slug) return position === materialDeck.position;
   return slug !== coordinationDeck.slug || position === coordinationDeck.position;
 }
 

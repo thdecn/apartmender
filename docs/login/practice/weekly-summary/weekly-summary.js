@@ -1,4 +1,4 @@
-import { loadAssignedCatalog } from "../../assigned-catalog.js";
+import { loadAssignedCatalog } from "../../assigned-catalog.js?material=1";
 import { blocksPracticeTabs } from '../revocation.js';
 import { browserData } from "../../supabase.js?auth=operator-onboarding-v1&passages=1";
 import { createSessionJournal } from "../session-journal.js";
@@ -192,7 +192,7 @@ async function initialize() {
 
   showSnapshot();
   if (snapshot) status.textContent = "Showing your saved summary.";
-  catalog = await loadAssignedCatalog() ?? [];
+  catalog = await loadAssignedCatalog({material:true}) ?? [];
   showSnapshot();
   await refreshSummary();
   await showQueue();

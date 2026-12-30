@@ -1,0 +1,55 @@
+[
+  {
+    "id": "mozart-k545-1-new-material",
+    "assignmentOnly": true,
+    "label": "New Material",
+    "cards": [
+      "21-m53-plus-m54-onsets.png",
+      "22-m52-plus-m53-onsets.png",
+      "23-m51-plus-m52-onsets.png",
+      "24-m50-plus-m51-onsets.png",
+      "25-m49-plus-m50-onsets.png",
+      "26-m48-plus-m49-onsets.png",
+      "27-m47-plus-m48-onsets.png",
+      "28-m46-plus-m47-onsets.png"
+    ],
+    "catalogVersion": 1,
+    "status": "supported",
+    "assetsAvailable": true,
+    "cardAssets": [
+      {
+        "path": "cards/mozart-k545-1-new-material/21-m53-plus-m54-onsets.png",
+        "sha256": "b8fbdf4bbe5964081b68a852c288585f6eec9d3e88b95c0dc7649e90ec80a0e3"
+      },
+      {
+        "path": "cards/mozart-k545-1-new-material/22-m52-plus-m53-onsets.png",
+        "sha256": "349094c39947a074160f012f8c69bf7eb876617bea30474d945603f5a0820d96"
+      },
+      {
+        "path": "cards/mozart-k545-1-new-material/23-m51-plus-m52-onsets.png",
+        "sha256": "a7b122d2d49a1dd85cf824c455ed1a1690edbbf4dc7f27e62ca46e7e2354793d"
+      },
+      {
+        "path": "cards/mozart-k545-1-new-material/24-m50-plus-m51-onsets.png",
+        "sha256": "70f0c0f0bae69915d6ede217dbb574db299dd0aac1db68480626a2d1d5d73d91"
+      },
+      {
+        "path": "cards/mozart-k545-1-new-material/25-m49-plus-m50-onsets.png",
+        "sha256": "31e298249462c9af85b59d366ae5eee9e0edcb0c0f36e616386f531fdebdd091"
+      },
+      {
+        "path": "cards/mozart-k545-1-new-material/26-m48-plus-m49-onsets.png",
+        "sha256": "6fe607142c6603ccf1dc95ea3174794789d95ca00de9f74826d90af6fa1c6fba"
+      },
+      {
+        "path": "cards/mozart-k545-1-new-material/27-m47-plus-m48-onsets.png",
+        "sha256": "c1f4b8164dff224a3ea9b2b819b6205b27e70e00678db8308f1da09300886c97"
+      },
+      {
+        "path": "cards/mozart-k545-1-new-material/28-m46-plus-m47-onsets.png",
+        "sha256": "05f9f06d622424d197a21aefec53e11ef8ac45933bddcb1d22458ca44588e11c"
+      }
+    ],
+    "version": "sha256:075d7c1b13c71321412d5a97db266bf46ad77b669cffe8cea715e89c56fec161"
+  }
+]

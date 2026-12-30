@@ -1268,3 +1268,103 @@ test('Student Home pairs the two Coordination accents and keeps the ordinary slo
   }
   await expect(buttons.last()).toHaveCSS('border-inline-start-width','1px');
 });
+
+async function assignMaterial(page) {
+  slots[2] = {...makeSlot(2,'together',null,null),slug:'mozart-k545-1-new-material',
+    assignmentId:'55555555-5555-4555-8555-555555555555'};
+  await page.clock.install();
+  await page.reload();
+  const root = page.locator('#material');
+  const open = () => page.getByRole('button',{name:'New Material',exact:true}).click();
+  const click = name => root.getByRole('button',{name}).click();
+  return {root,open,click};
+}
+
+test('New Material chooser persists independent direction and excludes browsing and pauses', async ({page}) => {
+  await page.addInitScript(() => {
+    window.locks = [];
+    Object.defineProperty(navigator,'wakeLock',{value:{request:async type=>{
+      window.locks.push(type);
+      return {addEventListener(){},release(){window.locks.push('released')}};
+    }}});
+  });
+  const {root,open,click} = await assignMaterial(page);
+  await open();
+  await root.getByLabel('Bars 46–49 direction').selectOption('backward');
+  await click('Back');
+  await page.reload();
+  await open();
+  await expect(root.getByLabel('Bars 46–49 direction')).toHaveValue('backward');
+  await expect(root.getByLabel('Bars 50–53 direction')).toHaveValue('forward');
+  await click(/Bars 46/);
+  await expect(root.getByRole('img')).toHaveAccessibleName('Bar 49');
+  for (const n of [48,47,46]) {
+    await click('Next bar');
+    await expect(root.getByRole('img')).toHaveAccessibleName('Bar '+n);
+  }
+  await expect(root.getByRole('button',{name:'Next bar'})).toBeDisabled();
+  await page.clock.fastForward(8000);
+  await click('Home');
+  await open();
+  await expect(root).toContainText('0 of 3');
+  expect(uploads).toHaveLength(0);
+  await click(/Bars 50/);
+  await expect(root.getByRole('img')).toHaveAccessibleName('Bar 50');
+  await click('Start');
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(4000);
+  await click('Pause');
+  await page.clock.fastForward(10000);
+  await click('Resume');
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(3000);
+  await click('Finish visit');
+  await expect.poll(()=>uploads.length).toBe(1);
+  expect(uploads[0]).toMatchObject({durationSeconds:7,instructionId:slots[2].instructionId});
+  expect(await page.evaluate(()=>window.locks)).toEqual(['screen','released','screen','released']);
+  await open();
+  await expect(root.getByRole('button',{name:/Bars 50/})).toContainText('1 of 3');
+  await expect(root.getByRole('button',{name:/Bars 46/})).toContainText('0 of 3');
+});
+
+test('New Material caps time, pauses in portrait and Home saves without completion',async ({page})=>{
+  const {root,open,click} = await assignMaterial(page);
+  for (const end of ['Home','timer']) {
+    await open();
+    await expect(root.getByRole('button',{name:/Bars 46/})).toContainText('0 of 3');
+    await click(/Bars 46/);
+    await click('Start');
+    await expect(root).toContainText('Pause');
+    if (end === 'Home') {
+      await page.clock.fastForward(5000);
+      await page.setViewportSize({width:400,height:800});
+      await expect(root).toContainText('Resume');
+      await page.clock.fastForward(5000);
+      await click('Home');
+      await page.setViewportSize({width:1024,height:768});
+    } else await page.clock.fastForward(310000);
+    await expect(root).toBeHidden();
+  }
+  await expect.poll(()=>uploads.map(x=>x.durationSeconds)).toEqual([5,300]);
+  await open();
+  await expect(root).toContainText('1 of 3');
+});
+
+test('New Material rests and retires independently and handles a missing supplement', async ({page})=>{
+  const {root,open} = await assignMaterial(page);
+  await page.evaluate(({student,id})=>{
+    const key = 'apartmender.material.v1.'+student+'.'+id+'.';
+    const now = new Date();
+    const date = Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/86400000-1;
+    localStorage.setItem(key+'50', JSON.stringify({day:3,date,visits:2}));
+    localStorage.setItem(key+'46', JSON.stringify({day:9,date,visits:1}));
+  },{student,id:slots[2].instructionId});
+  await open();
+  await expect(root.getByRole('heading').last()).toHaveText('To be classified');
+  await expect(root.locator('section button').first()).toContainText('Rest · Day 5 tomorrow');
+  await expect(root.locator('section button:disabled')).toHaveCount(2);
+  await page.route('**/new-material-v1.json',r=>r.abort());
+  await page.reload();
+  await expect(page.locator('[data-practice-piece]')).toHaveCount(1);
+  await expect(page.getByRole('button',{name:'New Material'})).toHaveCount(0);
+});

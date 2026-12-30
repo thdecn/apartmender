@@ -1,3 +1,4 @@
+import { materialDeck } from '../assigned-catalog.js?material=1';
 import { coordinationDeck } from './coordination/progress.js';
 import { redSegments } from "../../red-segments.js";
 import { cardsForPassage, imagePassageEdition } from '../../passage-catalog.js';
@@ -41,6 +42,12 @@ const handLabel = {left:"Left hand", right:"Right hand", together:"Hands togethe
 function scopedPiece(piece, slot) {
   const {firstBar, lastBar, hands, position, assignmentId, instructionId} = slot;
   const assigned = {...piece, assignmentId, instructionId, hands, firstBar, lastBar, position};
+  if (piece.id === materialDeck.slug) {
+    if (position !== materialDeck.position || !instructionId || hands !== 'together' || firstBar !== null || lastBar !== null) {
+      throw Error('Invalid New Material slot');
+    }
+    return {...assigned, material:true, slotLabel:piece.label};
+  }
   if (piece.id === coordinationDeck.slug) {
     if (position !== coordinationDeck.position || !instructionId || hands !== 'together' || firstBar !== null || lastBar !== null) {
       throw Error('Invalid coordination slot');
@@ -66,7 +73,7 @@ export function buildAssignmentHome(assignments, catalog) {
     const piece = bySlug.get(assignment.slug);
     if (piece?.assetsAvailable !== false && piece?.version && Array.isArray(piece.cards) && piece.cards.length > 0) {
       try {
-        pieces.push(assignment.instructionId || piece.id === coordinationDeck.slug
+        pieces.push(assignment.instructionId || piece.id === coordinationDeck.slug || piece.id === materialDeck.slug
           ? scopedPiece(piece, assignment) : {...piece, assignmentId:assignment.assignmentId});
       } catch { unavailable++; }
     } else {

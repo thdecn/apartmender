@@ -317,8 +317,10 @@ async function startPiece(piece) {
   opening = true;
   let preparedDrillCards;
   try {
-    if (piece.coordination && lifecycle) {
-      await lifecycle.coordination(piece);
+    if ((piece.coordination || piece.material) && lifecycle) {
+      // Cached Student entries still supply the original Orange-only callbacks.
+      if (lifecycle.openSheet) await lifecycle.openSheet(piece);
+      else if (piece.coordination) await lifecycle.coordination(piece);
       return;
     }
     // Fetch all three cards before starting the clock or opening a journal entry.
@@ -340,7 +342,10 @@ async function startPiece(piece) {
     return;
   } finally {
     opening = false;
-    if (piece.coordination) lifecycle?.onCoordinationHome?.();
+    if (piece.coordination || piece.material) {
+      if (lifecycle?.onSheetHome) lifecycle.onSheetHome();
+      else lifecycle?.onCoordinationHome?.();
+    }
   }
   resetPracticeTimer();
   drillCards = preparedDrillCards;

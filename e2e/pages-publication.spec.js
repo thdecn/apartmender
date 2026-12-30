@@ -20,7 +20,11 @@ test('complete publication serves existing public/Auth/Teacher routes under the 
   }
   // The same check runs against archived rollbacks without the supplement.
   const entry = await readFile(directory + '/login/practice/index.html','utf8');
-  if (entry.includes('catalog=2')) {
+  if (entry.includes('catalog=3')) {
+    const material = await request.get(site.origin + '/apartmender/new-material-v1.json');
+    expect((await material.json()).map(piece => piece.id)).toEqual(['mozart-k545-1-new-material']);
+  }
+  if (/catalog=[23]/.test(entry)) {
     const supplement = await request.get(site.origin + '/apartmender/coordination-v1.json');
     expect((await supplement.json()).map(piece => piece.id)).toEqual(['mozart-k545-1-orange']);
     expect((await request.get(site.origin + '/apartmender/login/assigned-catalog.js')).ok()).toBe(true);

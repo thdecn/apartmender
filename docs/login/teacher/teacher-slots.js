@@ -1,4 +1,4 @@
-import { allowedInSlot, editSlot, requestedSlot, slotCatalogue } from './slot-plan.js?focus=1&coordination=1';
+import { allowedInSlot, editSlot, requestedSlot, slotCatalogue } from './slot-plan.js?material=1&focus=1&coordination=1';
 
 const handNames = {together:'Hands together', left:'Left hand', right:'Right hand'};
 

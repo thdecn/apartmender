@@ -19,7 +19,7 @@ test('the signed-out public picker opens the Chopin Prelude cards',async({page})
   await expect(page.locator('#practice')).toBeVisible();
   await expect(page.locator('#card-meta')).toContainText('1 / 26');
   await expect.poll(() => page.locator('#card-image').evaluate(image => image.naturalWidth / image.naturalHeight)).toBeGreaterThan(1);
-  expect(requests.some(url=>/coordination-v1|supabase|\/auth\/|\/rest\/v1/.test(url))).toBe(false);
+  expect(requests.some(url=>/new-material-v1|coordination-v1|supabase|\/auth\/|\/rest\/v1/.test(url))).toBe(false);
 });
 
 test('curation changes only the public picker, preserving declaration and Assignment resolution',async({page})=>{

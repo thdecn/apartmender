@@ -26,23 +26,40 @@ async function readCatalog(file, signal) {
   return response.json();
 }
 
-async function readCoordination() {
+async function supplement(file, validate) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 3000);
-  try { return validateCoordination(await readCatalog(coordinationFile, controller.signal)); }
+  try { return validate(await readCatalog(file, controller.signal)); }
   catch { return null; }
   finally { clearTimeout(timeout); }
 }
 
 // Older clients treat every entry in pieces.json as ordinary practice.
 // Only clients with the dedicated sheet may resolve this extra assignment.
-export async function loadAssignedCatalog() {
-  const [base, extra] = await Promise.all([
+export async function loadAssignedCatalog({material = false} = {}) {
+  const [base, extra, deck] = await Promise.all([
     readCatalog('pieces.json').catch(() => null),
-    readCoordination(),
+    supplement(coordinationFile, validateCoordination),
+    material && supplement(materialFile, validateMaterial),
   ]);
   if (!Array.isArray(base)) return null;
-  const pieces = base.filter(piece => piece?.id && piece.id !== coordinationDeck.slug);
+  const pieces = base.filter(piece => piece?.id && piece.id !== coordinationDeck.slug && piece.id !== materialDeck.slug);
+  if (deck) pieces.push(deck);
   if (extra) pieces.push(extra);
   return pieces;
+}
+export const materialFile = 'new-material-v1.json';
+
+export const materialDeck = {
+  slug:'mozart-k545-1-new-material', position:3,
+  version:'sha256:075d7c1b13c71321412d5a97db266bf46ad77b669cffe8cea715e89c56fec161',
+};
+
+export function validateMaterial(records) {
+  const [piece] = validateCatalog(records);
+  const {bars} = imagePassageEdition(piece);
+  if (records.length !== 1 || piece.id !== materialDeck.slug || !piece.assignmentOnly ||
+      piece.version !== materialDeck.version || bars.length !== 8 ||
+      bars.some((bar,i) => bar.number !== 46 + i)) throw Error('Unexpected New Material edition');
+  return piece;
 }

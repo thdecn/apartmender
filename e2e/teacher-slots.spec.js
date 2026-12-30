@@ -199,3 +199,15 @@ test('malformed Coordination bars leave Red and slot three editable', async ({pa
   expect(saved[0].slug).toBe('mozart-k545-1-red');
   expect(saved[2].slug).toBe(bach);
 });
+
+test('New Material is a fixed whole deck in slot three only', async ({page}) => {
+  const slug = 'mozart-k545-1-new-material';
+  for (const i of [1,2]) await expect(slot(page,i).locator('option[value="'+slug+'"]')).toHaveCount(0);
+  const row = slot(page,3);
+  await row.getByLabel('Piece').selectOption(slug);
+  await expect(row.getByLabel('Hands')).toHaveValue('together');
+  for (const label of ['Hands','Start bar','End bar']) await expect(row.getByLabel(label)).toBeDisabled();
+  await save(page).click();
+  await expect(save(page)).toBeDisabled();
+  await expect(row.getByLabel('Piece')).toHaveValue(slug);
+});

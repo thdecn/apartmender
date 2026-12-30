@@ -1,4 +1,4 @@
-import { coordinationFile, validateCoordination } from '../docs/login/assigned-catalog.js';
+import { coordinationFile, validateCoordination, materialFile, materialDeck, validateMaterial } from '../docs/login/assigned-catalog.js';
 import { coordinationDeck } from '../docs/login/practice/coordination/progress.js';
 import { readFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
@@ -23,7 +23,9 @@ export async function validateCatalogFiles(root = resolve(projectRoot, 'docs'), 
   validateCatalog(base);
   if (base.some(piece => piece.id === coordinationDeck.slug))
     throw Error('Legacy clients must not receive Coordination in pieces.json');
+  if (base.some(piece => piece.id === materialDeck.slug)) throw Error('Keep New Material out of pieces.json');
   const catalog = [...base];
+  if (ledger.slugs.includes(materialDeck.slug)) catalog.push(validateMaterial(await json(materialFile)));
   if (ledger.slugs.includes(coordinationDeck.slug)) {
     catalog.push(validateCoordination(await json(coordinationFile)));
   }
@@ -64,6 +66,7 @@ function baselineCatalog(ref) {
   if (git('ls-tree', '--name-only', ref, '--', 'docs/' + coordinationFile).trim()) {
     previous.push(...read(coordinationFile));
   }
+  if (git('ls-tree', '--name-only', ref, '--', 'docs/' + materialFile).trim()) previous.push(...read(materialFile));
   return previous;
 }
 

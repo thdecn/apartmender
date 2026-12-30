@@ -1,0 +1,27 @@
+#material {
+  max-width: 62rem;
+  margin: auto;
+  text-align: center;
+  overflow-y: auto;
+}
+#material h2 { font-size: 1.15rem; margin: .25rem auto .65rem; }
+#material button, #material select {
+  color: inherit;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  padding: .5rem .85rem;
+  min-height: 44px;
+  margin: .15rem;
+  border-radius: var(--radius);
+  font: inherit;
+}
+#material button:disabled, #material select:disabled { opacity: .55; }
+#material section { display: flex; align-items: center; margin-bottom: .6rem; }
+#material section button { flex: 1; text-align: left; }
+#material small { display: block; margin-top: .25rem; }
+#material .steps { display: flex; gap: .25rem; margin-top: .45rem; }
+#material .steps i { flex: 1; border-radius: 2px; height: .35rem; background: var(--line); }
+#material .steps .done { background: var(--accent); }
+#material .steps .today { background: currentColor; }
+#material img { width: 100%; height: calc(100dvh - 9rem); object-fit: contain; background: white; }
+#material output { font-variant-numeric: tabular-nums; }

@@ -1,11 +1,12 @@
-import { loadAssignedCatalog } from "../assigned-catalog.js";
+import { loadAssignedCatalog } from "../assigned-catalog.js?material=1";
 import { verifiedGeneration } from './coordination/store.js';
 import { clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './revocation.js';
 import { attemptJournal, hasMemoryAttempts } from './coordination/attempts.js';
+import { materialVisit } from './material.js';
 import { coordinationVisit } from './coordination/visit.js';
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
-import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=2";
-import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1&focus=1&coordination=2";
+import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=2&material=1";
+import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1&focus=1&coordination=2&material=1";
 import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js?coordination=1";
 import { createSessionRecorder, scopedPartition } from "./session-recorder.js?coordination=1&passages=1&visits=1";
 import { createUploadStatus } from "./upload-status.js";
@@ -41,7 +42,7 @@ async function initialize() {
   let accessBlocked = false;
   let practiceHost;
   let currentUserId = null;
-  let warmUp, earTraining, coordination, slotCheck, attempts;
+  let warmUp, earTraining, sheetController, slotCheck, attempts;
   let visitToken;
   let pageDeparted = false;
   let visitOpening = false;
@@ -54,8 +55,8 @@ async function initialize() {
   }
   window.addEventListener("pagehide", () => {
     pageDeparted = true;
-    restoreHome = Boolean(visitToken || visitOpening || coordination);
-    coordination?.abort();
+    restoreHome = Boolean(visitToken || visitOpening || sheetController);
+    sheetController?.abort();
     slotCheck?.abort();
     if (visitToken) fingeringCard.clear();
     closeVisit();
@@ -93,10 +94,10 @@ async function initialize() {
     notice.textContent = legacyFingeringNotice;
     document.querySelector('#practice .practice-top').append(notice);
   }
-  // Orange owns its timer until the sheet has closed. The generic host
+  // Each sheet owns its timer until the sheet has closed. The generic host
   // has no active flow to finalize while that visit is running.
-  let activeCoordination;
-  const finishActiveVisit = () => activeCoordination ?? practiceHost?.finish();
+  let activeSheet;
+  const finishActiveVisit = () => activeSheet ?? practiceHost?.finish();
   function blockPracticeAccess() {
     accessBlocked = true;
     // A failed timing write must never keep the score on screen.
@@ -112,7 +113,7 @@ async function initialize() {
     commentsSection.hidden = true;
     commentsList.replaceChildren();
     pieceList.replaceChildren();
-    coordination?.abort();
+    sheetController?.abort();
     slotCheck?.abort();
     closeVisit();
     activityMessage.textContent = "";
@@ -329,7 +330,7 @@ async function initialize() {
   commentsList.replaceChildren(...comments.map(commentNode));
   commentsSection.hidden = comments.length === 0;
 
-  const catalog = await loadAssignedCatalog();
+  const catalog = await loadAssignedCatalog({material:true});
   if (leaving || accessBlocked) return;
   let coordinationAvailable = false;
   function assignmentHome(assignments) {
@@ -349,7 +350,7 @@ async function initialize() {
     const pieces = document.querySelector('#coordination') ? home.pieces : home.pieces.filter(piece => !piece.coordination);
     coordinationAvailable = pieces.some(piece => piece.coordination);
     pendingProgress();
-    return pieces;
+    return pieces.filter(piece => !piece.material || document.querySelector('#material'));
   }
   attempts = attemptJournal(current.userId, generationRead.credentialGeneration);
   function pendingProgress() {
@@ -443,20 +444,21 @@ async function initialize() {
     timeNotice: () => uploadMessage.textContent,
     loadingNotice: () => hasVolatileWork() ? 'Unsaved practice. Keep this tab open.' : uploadMessage.textContent,
     accessScreen,
-    onCoordinationHome() {
+    onSheetHome() {
       if (!pieceStatus.textContent) void refreshHome();
     },
-    async coordination(piece) {
+    async openSheet(piece) {
       pieceStatus.textContent = '';
       if (leaving || accessBlocked || pageDeparted) return;
-      coordination = new AbortController();
+      sheetController = new AbortController();
       try {
-        activeCoordination = coordinationVisit({piece, lifecycle:this, browserData, student:current.userId,
-          controller:coordination, openJournal, onAccessLost:onRecorderStatus, checkDeniedSlot});
-        await activeCoordination;
+        const visit = piece.material ? materialVisit : coordinationVisit;
+        activeSheet = visit({piece, lifecycle:this, browserData, student:current.userId,
+          controller:sheetController, openJournal, onAccessLost:onRecorderStatus, checkDeniedSlot});
+        await activeSheet;
       } finally {
-        activeCoordination = undefined;
-        coordination = undefined;
+        activeSheet = undefined;
+        sheetController = undefined;
         pendingProgress();
       }
     },
