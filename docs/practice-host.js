@@ -460,15 +460,24 @@ async function closePractice(finalized) {
     const { elapsed, endedAt } = pendingEnd;
     const canRetry = () => !paused && !practiceEl.hidden;
     await paused?.pending;
-    try {
-      // Cached Student entries forward the closedSheet option unchanged.
-      await lifecycle.finish(elapsed, { closedSheet: !canRetry(), endedAt });
-    } catch {
-      if (canRetry()) {
-        pendingEnd.dialog ??= showEndRetry();
-        return;
+    // A restore or access change can hide the sheet during a retryable write.
+    // In that case settle the frozen visit once more without retaining ownership.
+    let closedSheet = !canRetry();
+    while (true) {
+      try {
+        await lifecycle.finish(elapsed, { closedSheet, endedAt });
+        break;
+      } catch {
+        if (closedSheet) {
+          failed = true;
+          break;
+        }
+        if (canRetry()) {
+          pendingEnd.dialog ??= showEndRetry();
+          return;
+        }
+        closedSheet = true;
       }
-      failed = true;
     }
   }
   pendingEnd?.dialog?.remove();

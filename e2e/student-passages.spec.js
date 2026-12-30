@@ -1320,6 +1320,14 @@ async function injectJournalFault(page, {write, fault, failures = 0}) {
     const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function(partition,...args) {
       if (this.name!=='students') return put.call(this,partition,...args);
+      if (fault==='hold-abort') {
+        IDBObjectStore.prototype.put = put;
+        const tx = this.transaction;
+        const abort = tx.onabort;
+        tx.onabort = ()=>{ window.acknowledgeWrite = abort; };
+        tx.abort();
+        return;
+      }
       if (window.failures>0) {
         window.failures--;
         throw new Error('injected storage error');
@@ -1599,6 +1607,23 @@ async function startRatingRecovery(page) {
   await leaveWithUnsentRating(page,sheet);
   return {open,sheet};
 }
+
+test('lifecycle: history restore during a failed Home save releases the visit',async({page})=>{
+  await startRatingRecovery(page);
+  await redExerciseButton(page).click();
+  await expect(page.locator('#practice')).toBeVisible();
+  await page.clock.fastForward(2500);
+  await injectJournalFault(page,{fault:'hold-abort'});
+  await page.locator('#home-btn').click();
+  await waitForHeldWrite(page);
+  await restoreFromHistory(page);
+  await acknowledgeWrite(page);
+  await expect(redExerciseButton(page)).toBeVisible();
+  await expect.poll(()=>uploads.filter(event=>event.instructionId===slots[0].instructionId)
+    .map(event=>event.durationSeconds)).toEqual([2]);
+  await redExerciseButton(page).click();
+  await expect(page.locator('#practice')).toBeVisible();
+});
 
 for (const duringOpen of [false,true]) test('lifecycle: history restore preserves an unsent rating, duringOpen='+duringOpen,async({page})=>{
   const {open,sheet} = await startRatingRecovery(page);

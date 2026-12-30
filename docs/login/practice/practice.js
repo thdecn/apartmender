@@ -266,12 +266,12 @@ async function initialize() {
       retrySync.hidden = true;
       return;
     }
+    const canRetry = status === "retry" || status === "practice_not_ready";
     if (timeUnsaved()) {
       uploadMessage.textContent = "Practice time is unsaved on this device. Keep this page open until it syncs.";
-      retrySync.hidden = status !== "retry" && status !== "practice_not_ready";
+      retrySync.hidden = !canRetry;
       return;
     }
-    const canRetry = status === "retry" || status === "practice_not_ready";
     if (journal.hasRejected?.() && canRetry) {
       uploadMessage.textContent = "A Practice Session was rejected. Other Practice is waiting to sync.";
       retrySync.hidden = false;
@@ -592,15 +592,11 @@ async function initialize() {
       return resumed;
     },
     finish: async (elapsedMs, policy = {closedSheet:accessBlocked}) => {
-      const {closedSheet: manualRetryUnavailable} = policy;
       try {
         await recorder.finish(elapsedMs, policy);
       } catch (error) {
-        // Access may have changed during an ordinary, retryable write.
-        if (!accessBlocked && !manualRetryUnavailable) throw error;
-        closeVisit();
-        if (manualRetryUnavailable) throw error;
-        return recorder.finish(elapsedMs, {...policy, closedSheet:true});
+        if (policy.closedSheet) closeVisit();
+        throw error;
       }
       closeVisit();
     },
