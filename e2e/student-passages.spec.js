@@ -1491,12 +1491,10 @@ test('lifecycle: previous Student callback signatures support pause, resume and 
   await injectJournalFault(page,{write:'pause',fault:'delay'});
   await page.setViewportSize({width:640,height:960});
   await expect(page.locator('#rotate-hint')).toBeVisible();
-  await expect.poll(()=>page.evaluate(()=>Boolean(window.acknowledgeWrite))).toBe(true);
   await page.clock.fastForward(dayMs-1);
   await page.setViewportSize({width:1024,height:768});
   await expect(page.locator('#rotate-hint')).toBeHidden();
-  await page.clock.fastForward(2);
-  await page.evaluate(()=>window.acknowledgeWrite());
+  await releaseDelayedWrite(page,2);
   await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
   await page.clock.fastForward(2000);
   await visibility(page,'hidden');

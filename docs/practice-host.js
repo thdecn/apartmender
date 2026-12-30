@@ -212,8 +212,9 @@ function updateActiveTiming(departing = false) {
       if (lifecycle) {
         const lastActiveAt = Date.now();
         const reason = departing ? "departure" : document.visibilityState === "visible" ? "portrait" : "hidden";
-        paused = { lastActiveAt, reason, elapsed: currentElapsedPracticeMs() };
-        paused.pending = checkpoint(paused);
+        const checkpoint = Object.freeze({ lastActiveAt, reason, elapsed: currentElapsedPracticeMs() });
+        paused = { checkpoint };
+        paused.pending = saveCheckpoint(paused);
       }
     }
   } else if (!lifecycle && timerInterval === null) {
@@ -224,8 +225,8 @@ function updateActiveTiming(departing = false) {
   if (paused) reconcilePause(paused);
 }
 
-async function checkpoint(state) {
-  const { lastActiveAt, reason, elapsed } = state;
+async function saveCheckpoint(state) {
+  const { lastActiveAt, reason, elapsed } = state.checkpoint;
   const save = () => lifecycle.pause(elapsed, { lastActiveAt, reason });
   try {
     await retryOnce(save);
@@ -241,7 +242,7 @@ function reconcilePause(state) {
   const eligible = canResume();
   if (!eligible) state.attempt = undefined;
   const observed = state.attempt?.eligibleAt ?? Date.now();
-  const remaining = pauseRemaining(state.lastActiveAt, observed);
+  const remaining = pauseRemaining(state.checkpoint.lastActiveAt, observed);
   if (remaining <= 0) {
     void goHome();
   } else if (!eligible) {
@@ -258,7 +259,7 @@ function reconcilePause(state) {
 async function resumePractice(state, attempt) {
   if (!currentPause(state) || state.attempt !== attempt) return;
   try {
-    if (!(await resumeCheckpoint(lifecycle, attempt.eligibleAt, state))) {
+    if (!(await resumeCheckpoint(lifecycle, attempt.eligibleAt, state.checkpoint))) {
       if (currentPause(state)) void goHome({ finalized: true });
       return;
     }
@@ -271,7 +272,7 @@ async function resumePractice(state, attempt) {
   }
   if (!currentPause(state)) return;
   if (!canResume() || state.attempt !== attempt) {
-    await checkpoint(state);
+    await saveCheckpoint(state);
     return;
   }
   paused = undefined;
@@ -453,7 +454,7 @@ async function closePractice(finalized) {
   if (!finalized && lifecycle && practiceFlow) {
     pausePracticeTimer();
     practiceEl.inert = true;
-    pendingEnd ??= { elapsed: currentElapsedPracticeMs(), endedAt: paused?.lastActiveAt ?? Date.now() };
+    pendingEnd ??= { elapsed: currentElapsedPracticeMs(), endedAt: paused?.checkpoint.lastActiveAt ?? Date.now() };
     const { elapsed, endedAt } = pendingEnd;
     const canRetry = () => !paused && !practiceEl.hidden;
     await paused?.pending;
@@ -486,7 +487,7 @@ async function closePractice(finalized) {
   updatePracticeAvailability();
   await releaseWakeLock();
   if (failed) lifecycle.onUnavailable?.("Practice could not be saved. Reopen Practice to recover the last checkpoint.");
-  else if (resumeFailed) lifecycle.onUnavailable?.("Could not resume Practice. The visit ended at the last checkpoint.");
+  else if (resumeFailed) lifecycle.onUnavailable?.("Could not resume Practice. Your Practice Session ended at the last checkpoint.");
   else void lifecycle?.onHome?.();
 }
 

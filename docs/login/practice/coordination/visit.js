@@ -16,9 +16,9 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
   }
   let dismissAuth;
   let checkpoints = Promise.resolve();
-  let latest = {elapsed:0};
+  let latestCheckpoint = {elapsed:0};
   function checkpoint(elapsed, {lastActiveAt, pausedAt}) {
-    latest = {elapsed, lastActiveAt, pausedAt};
+    latestCheckpoint = {elapsed, lastActiveAt, pausedAt};
     const save = () => lifecycle.pause(elapsed,{lastActiveAt,pausedAt:pausedAt ?? lastActiveAt});
     // A rating checkpoint must still fail closed during an access check.
     checkpoints = checkpoints.then(() => pausedAt === null ? save() : retryOnce(save)).catch(() => {
@@ -28,7 +28,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
   }
   async function finalize() {
     await checkpoints;
-    if (await opening) await lifecycle.finish(latest.elapsed, {closedSheet:true, endedAt:latest.lastActiveAt ?? Date.now()});
+    if (await opening) await lifecycle.finish(latestCheckpoint.elapsed, {closedSheet:true, endedAt:latestCheckpoint.lastActiveAt ?? Date.now()});
   }
   function finish() {
     finishing ??= finalize().catch(() => {
@@ -39,7 +39,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
   }
   async function resume(eligibleAt) {
     await checkpoints;
-    if (signal.aborted || !await resumeCheckpoint(lifecycle, eligibleAt, latest)) { leave(); return false; }
+    if (signal.aborted || !await resumeCheckpoint(lifecycle, eligibleAt, latestCheckpoint)) { leave(); return false; }
     return true;
   }
   signal.addEventListener('abort', leave, {once:true});
