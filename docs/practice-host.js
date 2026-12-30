@@ -47,6 +47,7 @@ let wakeLock = null;
 let lifecycle = null;
 let opening;
 let cardPresentation = null;
+let portraitCardError;
 
 function readPracticeMode() {
   try {
@@ -349,6 +350,7 @@ function showCard() {
   const state = practiceFlow.snapshot();
   const file = state.currentCard;
   const generation = ++displayGeneration;
+  if (portraitCardError) portraitCardError.hidden = true;
   displayed = !activePiece.instructionId;
   const onDisplay = ready => {
     if (generation !== displayGeneration || !practiceFlow || !activePiece?.instructionId) return;
@@ -378,7 +380,10 @@ function showCard() {
     cardImageEl.onload = () => onDisplay(true);
     cardImageEl.onerror = () => {
       onDisplay(false);
-      if (activePiece?.instructionId) cardImageEl.alt = "Card unavailable. Return Home and reopen the slot to retry.";
+      if (generation !== displayGeneration || !activePiece?.instructionId) return;
+      cardImageEl.alt = "Card unavailable. Return Home and reopen the slot to retry.";
+      portraitCardError.textContent = cardImageEl.alt;
+      portraitCardError.hidden = false;
     };
     cardImageEl.src = new URL(`./cards/${activePiece.id}/${file}`, import.meta.url).href;
     cardImageEl.alt = `${activePiece.label} card ${state.currentCardIndex + 1}`;
@@ -632,7 +637,10 @@ export function mountPractice({ pieces: availablePieces, lifecycle: visitLifecyc
     home.className = "text-btn";
     home.textContent = "Home";
     home.addEventListener("click", () => goHome());
-    rotateHintEl.append(home);
+    portraitCardError = document.createElement("p");
+    portraitCardError.setAttribute("role", "status");
+    portraitCardError.hidden = true;
+    rotateHintEl.append(portraitCardError, home);
   }
   cardPresentation = presentation;
   renderHome();

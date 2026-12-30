@@ -160,6 +160,26 @@ test('pickup bar 0 opens as one written bar and stale slot selection never opens
   await scoreThree(page); await expect(page.locator('#home')).toBeVisible();
 });
 
+test('lifecycle: portrait shows image failure and lets the student reopen from Home',async({page})=>{
+  slots[0] = {...makeSlot(4,'together',0,0),slug:'chopin-op28-no4-prelude'};
+  await page.reload();
+  const slot = page.getByRole('button',{name:/Slot 1 .*Hands together .*Bar 0$/});
+  await page.route('**/cards/chopin-op28-no4-prelude/*.png',route=>route.abort(),{times:1});
+  await slot.click();
+  await expect(page.locator('#card-image')).toHaveAttribute('alt',/Card unavailable/);
+  await page.setViewportSize({width:640,height:960});
+  const hint = page.locator('#rotate-hint');
+  await expect(hint.getByText(/Return Home and reopen/)).toBeVisible();
+  await hint.getByRole('button',{name:'Home'}).click();
+  await expect(slot).toBeVisible();
+  await page.setViewportSize({width:1024,height:768});
+  await slot.click();
+  await expect(page.locator('#good-btn')).toBeEnabled();
+  await page.setViewportSize({width:640,height:960});
+  await expect(hint).toBeVisible();
+  await expect(hint.getByText(/Return Home and reopen/)).toBeHidden();
+});
+
 test('removal between the plan read and visit open refreshes Home and leaves no timing marker',async({page})=>{
   await page.route('**/rpc/student_open_fingering_visit_v1', route => {
     slots.fill(null);
