@@ -4,6 +4,11 @@ export const pauseRemaining = (pausedAt, instant) => PAUSE_LIMIT_MS - (instant -
 // Both cached hosts and cached recorders exchange this legacy option.
 export const manualRetryUnavailable = policy => policy.closedSheet === true;
 
+export function interruptionReason(departing = false) {
+  if (departing) return "departure";
+  return document.visibilityState === "visible" ? "portrait" : "hidden";
+}
+
 export function timingCheckpoint(elapsed, {lastActiveAt, pausedAt = lastActiveAt, reason}) {
   return Object.freeze({elapsed, lastActiveAt, pausedAt, reason});
 }

@@ -1,5 +1,5 @@
 import { readUntilCancelled } from "./read-until-cancelled.js";
-import { pauseRemaining, resumeCheckpoint, timingCheckpoint, writeCheckpoint } from "./practice-pause.js";
+import { interruptionReason, pauseRemaining, resumeCheckpoint, timingCheckpoint, writeCheckpoint } from "./practice-pause.js";
 import { createPracticeFlow } from "./practice-flow.js?passages=1&focus=1";
 import { mountPracticeScreen } from "./practice-screen.js";
 import { attachCardSwipes } from "./card-swipes.js";
@@ -217,7 +217,7 @@ function updateActiveTiming(departing = false) {
       pausePracticeTimer();
       if (lifecycle) {
         const lastActiveAt = Date.now();
-        const reason = departing ? "departure" : document.visibilityState === "visible" ? "portrait" : "hidden";
+        const reason = interruptionReason(departing);
         const checkpoint = timingCheckpoint(currentElapsedPracticeMs(), {lastActiveAt, reason});
         paused = { checkpoint };
         paused.pending = saveCheckpoint(paused);

@@ -420,16 +420,18 @@ async function initialize() {
       recoveringHome = false;
     }
   }
+  function applyAssignmentRead({outcome,assignments}) {
+    if (practiceAccessLost(outcome)) onRecorderStatus(outcome);
+    if (outcome !== "assignments_loaded") return false;
+    practiceHost.updatePieces(assignmentHome(assignments));
+    return true;
+  }
   async function refreshHome() {
     if (!canRefreshHome()) return;
     const request = ++homeRead;
     const latest = await readPlan();
     if (request !== homeRead || !canRefreshHome()) return;
-    if (latest.outcome === "assignments_loaded") {
-      practiceHost.updatePieces(assignmentHome(latest.assignments));
-      restoreVerifiedHome();
-    }
-    if (practiceAccessLost(latest.outcome)) onRecorderStatus(latest.outcome);
+    if (applyAssignmentRead(latest)) restoreVerifiedHome();
   }
 
   const syncAll = async () => {
@@ -575,8 +577,7 @@ async function initialize() {
       if (!opened && entryFailure === "visit_denied") {
         const latest = await recheckPlan(signal);
         if (signal?.aborted || !canContinue()) return false;
-        if (latest.outcome === "assignments_loaded") practiceHost.updatePieces(assignmentHome(latest.assignments));
-        if (practiceAccessLost(latest.outcome)) onRecorderStatus(latest.outcome);
+        applyAssignmentRead(latest);
         pieceStatus.textContent = "The passage could not be opened. Choose a current slot.";
       } else if (entryFailure === "edition_not_supported") {
         pieceStatus.textContent = "Personalized notation is unavailable for this edition. Choose another slot.";

@@ -1322,31 +1322,34 @@ async function expectRecoveredVisit(durationSeconds = 2, clientEndedAt = '2026-0
   expect(uploads[0]).toMatchObject({durationSeconds,clientEndedAt});
 }
 
-async function injectJournalFault(page, {write, fault, failures = 0}) {
-  if (fault && !['delay','fail','hold-abort'].includes(fault)) throw new Error('Unknown journal fault: '+fault);
-  await page.evaluate(({write,fault,failures})=>{
-    window.failures = failures;
-    const put = IDBObjectStore.prototype.put;
-    IDBObjectStore.prototype.put = function(partition,...args) {
-      if (this.name!=='students') return put.call(this,partition,...args);
-      if (window.failures>0) {
-        window.failures--;
-        throw new Error('injected storage error');
-      }
-      const matches = !write || Object.values(partition.open).some(marker=>
-        write===(marker.pausedAt===null?'unpaused':'pause'));
-      if (fault && matches) {
-        IDBObjectStore.prototype.put = put;
-        if (fault==='fail') throw new Error('injected resume failure');
-        const transaction = this.transaction;
-        const event = fault==='hold-abort'?'onabort':'oncomplete';
-        const acknowledge = transaction[event];
-        transaction[event] = ()=>{ window.acknowledgeWrite = acknowledge; };
-        if (event==='onabort') return transaction.abort();
-      }
-      return put.call(this,partition,...args);
-    };
-  },{write,fault,failures});
+function installJournalFault({write,fault,failures=0}) {
+  window.failures = failures;
+  const put = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = function(partition,...args) {
+    if (this.name!=='students') return put.call(this,partition,...args);
+    if (fault==='abort') return this.transaction.abort();
+    if (window.failures>0) {
+      window.failures--;
+      throw new Error('injected storage error');
+    }
+    const matches = !write || Object.values(partition.open).some(marker=>
+      write===(marker.pausedAt===null?'unpaused':'pause'));
+    if (fault && matches) {
+      IDBObjectStore.prototype.put = put;
+      if (fault==='fail') throw new Error('injected resume failure');
+      const transaction = this.transaction;
+      const event = fault==='hold-abort'?'onabort':'oncomplete';
+      const acknowledge = transaction[event];
+      transaction[event] = ()=>{ window.acknowledgeWrite = acknowledge; };
+      if (event==='onabort') return transaction.abort();
+    }
+    return put.call(this,partition,...args);
+  };
+}
+
+async function injectJournalFault(page, options) {
+  if (options.fault && !['delay','fail','hold-abort'].includes(options.fault)) throw new Error('Unknown journal fault: '+options.fault);
+  await page.evaluate(installJournalFault,options);
 }
 
 const waitForHeldWrite = page => expect.poll(()=>page.evaluate(()=>Boolean(window.acknowledgeWrite))).toBe(true);
@@ -1439,13 +1442,7 @@ test('lifecycle: reload releases Home and timing ownership before the recovered 
 
 test('lifecycle: portrait Home explains an aborted recovery write',async({page})=>{
   await page.setViewportSize({width:640,height:960});
-  await page.addInitScript(()=>{
-    const put = IDBObjectStore.prototype.put;
-    IDBObjectStore.prototype.put = function(...args) {
-      if (this.name!=='students') return put.apply(this,args);
-      this.transaction.abort();
-    };
-  });
+  await page.addInitScript(installJournalFault,{fault:'abort'});
   await page.reload();
   await expect(page.getByText('Practice storage is unavailable. Reload to retry recovery.')).toBeVisible();
 });

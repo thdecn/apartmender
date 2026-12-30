@@ -1,3 +1,4 @@
+import { interruptionReason } from "../../../practice-pause.js";
 import { openRound, limitMs } from './round.js?recovery=1';
 import { writtenBars, ratingLabels } from './progress.js';
 import { createClick } from './click.js';
@@ -187,11 +188,11 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   const eligible = () => !document.hidden && !inPortrait();
   function visibilityChanged() {
     if (eligible()) render();
-    else interrupt(document.hidden ? 'hidden' : 'portrait');
+    else interrupt(interruptionReason());
   }
   portrait.addEventListener('change', visibilityChanged, {signal:life.signal});
   document.addEventListener('visibilitychange', visibilityChanged, {signal:life.signal});
-  window.addEventListener('pagehide', () => interrupt('departure'), {signal:life.signal});
+  window.addEventListener('pagehide', () => interrupt(interruptionReason(true)), {signal:life.signal});
   render();
   if (round.snapshot().phase === 'setup') {
     try {
