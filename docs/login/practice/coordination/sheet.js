@@ -96,12 +96,15 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
       else await interrupted();
     } finally { starting = false; }
   }
-  let owns = true;
+  let owns = true, resuming;
   function timingChanged(value) {
     owns = value;
     if (life.signal.aborted) return;
-    if (!owns) interrupt('ownership');
-    else render();
+    if (owns) return render();
+    interrupt('ownership');
+    // A pending Resume can clear the persisted pause. Wait for begin()
+    // to restore it before the visit drains the checkpoint queue.
+    return resuming;
   }
   function ready() {
     // A previous Ready may have lost ownership during authorization.
@@ -117,7 +120,11 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   button('Previous bar', () => round.browse(-1)); button('Next bar', () => round.browse(1));
   for (const [action,label] of Object.entries(ratingLabels)) button(label, () => round.rate(action));
   button('Pause', () => interrupt('manual'), {allowSaving:true});
-  button('Resume', () => begin(() => round.authorizeResume(resume), round.resume, round.restorePause));
+  button('Resume', async () => {
+    resuming = begin(() => round.authorizeResume(resume), round.resume, round.restorePause);
+    try { await resuming; }
+    finally { resuming = undefined; }
+  });
   button('Metronome', async () => {
     if (clickWanted) { silence(); return; }
     clickWanted = true;

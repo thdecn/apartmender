@@ -3,7 +3,7 @@ import { clockRequest } from './clock-lock.js';
 // On browsers with no lock manager, the SharedWorker waits for explicit
 // release from the current port before granting the most recent request.
 let owner, waiting;
-function sharedRequest(start, pause, done) {
+function sharedRequest({start, pause, done}) {
   const client = {
     grant() { owner = client; start(); },
     pause() { pause(client.revision); },
@@ -17,6 +17,10 @@ function sharedRequest(start, pause, done) {
     next?.grant();
   });
   return revision => {
+    if (revision > 0 && Math.max(owner?.revision ?? 0, waiting?.revision ?? 0) > revision) {
+      pause(revision);
+      return;
+    }
     client.revision = revision;
     if (waiting && waiting !== client) waiting.pause();
     waiting = undefined;
@@ -36,9 +40,10 @@ function connect(port) {
   const done = new Promise(resolve => { release = resolve; });
   const start = () => port.postMessage('start');
   const pause = revision => port.postMessage({pause:revision});
+  const callbacks = {start, pause, done};
   const claim = navigator.locks?.request
-    ? clockRequest(navigator.locks, start, pause, done)
-    : port === self ? pause : sharedRequest(start, pause, done);
+    ? clockRequest(navigator.locks, callbacks)
+    : port === self ? pause : sharedRequest(callbacks);
   port.onmessage = ({data}) => data === 'released' ? release() : claim(data);
   port.addEventListener('close', release);
   port.postMessage('ready');

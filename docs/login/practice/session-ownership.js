@@ -1,7 +1,9 @@
+const sessionGuard = userId => 'apartmender-practice:' + userId;
+
 // A held Web Lock distinguishes a live Practice visit from an interrupted
 // Open marker in another tab. The browser releases it if that tab disappears.
 export function createSessionOwnership(locks, userId) {
-  const name = `apartmender-practice:${userId}`;
+  const name = sessionGuard(userId);
 
   return Object.freeze({
     supported: Boolean(locks?.request),
@@ -27,7 +29,7 @@ export function createSessionOwnership(locks, userId) {
 // Older clients still require exclusive access to sweep
 // the whole journal. New visits share that guard and pin their own marker.
 export function createSessionMarkerOwnership(locks, userId) {
-  const name = 'apartmender-practice:' + userId;
+  const name = sessionGuard(userId);
   if (!locks?.request) return createSessionOwnership(null, userId);
   const marker = id => name + ':visit:' + id;
   const watching = new Set();

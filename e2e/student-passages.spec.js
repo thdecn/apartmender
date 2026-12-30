@@ -2228,29 +2228,41 @@ test('handoff: delayed Red cards cannot take timing back from a newer visit',asy
   await pausedTab(other,false);
 });
 
-test('handoff: an interrupted worker startup cannot displace the foreground owner',async({page})=>{
-  const other = await practicePeer(page);
-  await useMemoryTiming(other);
-  await other.addInitScript(()=>{
+async function holdWorkerMessage(page,kind) {
+  await page.addInitScript(kind=>{
     const WorkerConstructor = window.SharedWorker;
     window.SharedWorker = class extends WorkerConstructor {
       constructor(...args) {
         super(...args);
+        if (kind==='renew') {
+          const send = this.port.postMessage.bind(this.port);
+          this.port.postMessage = data=>{
+            if (window.holdRenewal && typeof data==='number') window.deliverMessage = () => send(data);
+            else send(data);
+          };
+          return;
+        }
         this.port.addEventListener('message', event=>{
-          if (event.data !== 'ready') return;
+          if (window.deliverMessage || (kind==='ready' ? event.data!=='ready' : !event.data.pause)) return;
           event.stopImmediatePropagation();
-          window.deliverReady = this.port.onmessage.bind(this.port,event);
+          window.deliverMessage = this.port.onmessage.bind(this.port,event);
         });
       }
     };
-  });
+  },kind);
+}
+
+test('handoff: an interrupted worker startup cannot displace the foreground owner',async({page})=>{
+  const other = await practicePeer(page);
+  await useMemoryTiming(other);
+  await holdWorkerMessage(other,'ready');
   await timedVisit(page);
   await other.reload();
   await other.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
-  await expect.poll(()=>other.evaluate(()=>Boolean(window.deliverReady))).toBe(true);
+  await expect.poll(()=>other.evaluate(()=>Boolean(window.deliverMessage))).toBe(true);
   await foreground(page);
   await visibility(other,'hidden');
-  await other.evaluate(()=>window.deliverReady());
+  await other.evaluate(()=>window.deliverMessage());
   await expect(other.locator('#piece-status')).toContainText('reopen the Piece');
   await pausedTab(page,false);
 });
@@ -2283,27 +2295,64 @@ for (const status of [401,403]) test('handoff: delayed '+status+' still clears S
 test('handoff: a newer focus supersedes a delayed worker pause',async({page})=>{
   const other = await practicePeer(page);
   await useMemoryTiming(page);
-  await page.addInitScript(()=>{
-    const WorkerConstructor = window.SharedWorker;
-    window.SharedWorker = class extends WorkerConstructor {
-      constructor(...args) {
-        super(...args);
-        this.port.addEventListener('message', event=>{
-          if (!event.data.pause || window.deliverPause) return;
-          event.stopImmediatePropagation();
-          window.deliverPause = this.port.onmessage.bind(this.port,event);
-        });
-      }
-    };
-  });
+  await holdWorkerMessage(page,'pause');
   await timedVisit(page);
   await other.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
-  await expect.poll(()=>page.evaluate(()=>Boolean(window.deliverPause))).toBe(true);
+  await expect.poll(()=>page.evaluate(()=>Boolean(window.deliverMessage))).toBe(true);
   await foreground(page);
-  await page.evaluate(()=>window.deliverPause());
+  await page.evaluate(()=>window.deliverMessage());
   await expect(other.locator('#piece-status')).toContainText('reopen the Piece');
   await pausedTab(page,false);
   await page.clock.fastForward(2000);
   await page.locator('#home-btn').click();
   await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([4]);
+});
+
+test('handoff: Orange restores its pause before yielding during Resume',async({page})=>{
+  const other = await practicePeer(page);
+  await useMemoryTiming(other);
+  const sheet = await timedCoordination(page);
+  await sheet.getByText('Pause',{exact:true}).click();
+  await injectJournalFault(page,{write:'unpaused',fault:'delay'});
+  await sheet.getByText('Resume',{exact:true}).click();
+  await waitForHeldWrite(page);
+  await page.evaluate(()=>{window.finishResume = window.acknowledgeWrite; delete window.acknowledgeWrite;});
+  await injectJournalFault(page,{write:'pause',fault:'delay'});
+  const opening = startPeer(other);
+  await expect(sheet.getByText('Resume',{exact:true})).toBeDisabled();
+  await expect.poll(()=>page.evaluate(async()=> (await navigator.locks.query()).pending.some(lock=>lock.name==='apartmender-clock'))).toBe(true);
+  await page.evaluate(()=>window.finishResume());
+  await waitForHeldWrite(page);
+  await expect(other.locator('#practice')).toBeHidden();
+  await acknowledgeWrite(page);
+  await opening;
+  await pausedTab(other,false);
+});
+
+test('handoff: blurring a visible recipient during transfer leaves its claim intact',async({page})=>{
+  const other = await practicePeer(page);
+  await timedVisit(page);
+  await startPeer(other);
+  await pausedTab(page,true);
+  await injectJournalFault(other,{write:'pause',fault:'delay'});
+  await foreground(page);
+  await waitForHeldWrite(other);
+  await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+  await acknowledgeWrite(other);
+  await pausedTab(page,false);
+  await pausedTab(other,true);
+});
+
+test('handoff: delayed outbound worker renewal cannot reverse a later foreground',async({page})=>{
+  const other = await practicePeer(page);
+  await useMemoryTiming(page);
+  await holdWorkerMessage(page,'renew');
+  await timedVisit(page);
+  await page.evaluate(()=>{window.holdRenewal=true;});
+  await foreground(page);
+  await other.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
+  await expect.poll(()=>other.evaluate(async()=> (await navigator.locks.query()).pending.some(lock=>lock.name==='apartmender-clock'))).toBe(true);
+  await page.evaluate(()=>window.deliverMessage());
+  await measure(other,4);
+  await pausedTab(page,true);
 });

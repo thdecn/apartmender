@@ -17,18 +17,31 @@ export function foregroundTiming(locks) {
     if (turn && !turn.running) void relinquish(turn);
   }
 
+  // Only an anonymous sequence number crosses window and worker boundaries.
+  // When site storage is blocked, Web Locks still serialize the clocks.
+  function focusOrder() {
+    try {
+      const key = 'apartmender-clock-order';
+      const order = (Number(localStorage.getItem(key)) || 0) + 1;
+      localStorage.setItem(key, String(order));
+      return order;
+    } catch { return -(Math.random() + 1); }
+  }
+
   function foreground() {
     if (!onOwnershipChanged) return false;
     if (document.visibilityState !== 'visible') {
       cancelPending();
       return false;
     }
+    const revision = focusOrder();
     if (turn) {
       // A pause sent before this focus may still be in transit.
-      turn.claim?.(++turn.revision);
+      turn.revision = revision;
+      turn.claim?.(revision);
       return turn.acquired;
     }
-    const next = {revision:1};
+    const next = {revision};
     turn = next;
     next.done = new Promise(resolve => { next.release = resolve; });
     next.acquired = new Promise(resolve => { next.ready = resolve; });
@@ -40,7 +53,7 @@ export function foregroundTiming(locks) {
     }
     const pause = () => relinquish(next);
     if (locks?.request) {
-      next.claim = clockRequest(locks, start, pause, next.done);
+      next.claim = clockRequest(locks, {start, pause, done:next.done});
       next.claim(next.revision);
     } else {
       try {
@@ -69,7 +82,6 @@ export function foregroundTiming(locks) {
     return next.acquired;
   }
 
-  window.addEventListener('blur', cancelPending);
   window.addEventListener('focus', foreground);
   document.addEventListener('visibilitychange', foreground);
   window.addEventListener('pagehide', () => { if (turn) void relinquish(turn); });

@@ -12,7 +12,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
   const unwatch = browserData.watchPracticeIdentity(student, () => onAccessLost('identity_changed'));
   function start(changed) {
     opening = lifecycle.open(piece, signal, async owns => {
-      changed(owns);
+      await changed(owns);
       await checkpoints;
       await finishing;
     });
