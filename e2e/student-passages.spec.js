@@ -2565,3 +2565,25 @@ test('handoff: late query denial leaves online practice available through a work
   await measure(page,4);
   await expect(page.locator('#practice')).not.toContainText('Use one practice tab');
 });
+
+test('handoff: query denied during Home recovery preserves a live peer and permits online practice',async({page})=>{
+  const other = await practicePeer(page);
+  await timedVisit(page);
+  await other.addInitScript(()=>{
+    const query = navigator.locks.query.bind(navigator.locks);
+    let probed = false;
+    navigator.locks.query = async()=>{
+      if (probed) throw new DOMException('Denied','SecurityError');
+      probed = true;
+      return query();
+    };
+  });
+  await startPeer(other);
+  await pausedTab(page,true);
+  expect(uploads).toEqual([]);
+  await foreground(page);
+  await pausedTab(page,false);
+  await page.clock.fastForward(2000);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([4]);
+});

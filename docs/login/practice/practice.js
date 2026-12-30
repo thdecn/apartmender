@@ -337,10 +337,18 @@ async function initialize() {
       journal = createMemorySessionJournal();
       configureRecorders();
     };
+    let markerAccessLost = false;
     for (const entry of recorders) {
-      await entry.recover({backgroundSync:true});
+      try { await entry.recover({backgroundSync:true}); }
+      catch (error) {
+        if (!(error instanceof MarkerLocksUnavailable)) throw error;
+        // Only queued events are safe to upload without a marker snapshot.
+        markerAccessLost = true;
+        void entry.sync();
+      }
       if (accessBlocked || leaving) return;
     }
+    if (markerAccessLost) switchToMemory();
   } catch {
     if (!accessBlocked && !leaving) display.textContent = "Practice storage is unavailable. Reload to retry recovery.";
     return;
