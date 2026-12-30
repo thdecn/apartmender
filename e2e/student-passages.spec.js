@@ -2539,3 +2539,29 @@ test('handoff: marker denial while authorizing starts online without losing cloc
   await measure(page,4);
   await expect(page.locator('#practice')).not.toContainText('Use one practice tab');
 });
+
+test('handoff: hiding during a denied renewal still drains the checkpoint before transfer',async({page})=>{
+  const other = await practicePeer(page);
+  await useMemoryTiming(other);
+  await timedVisit(page);
+  await injectJournalFault(page,{write:'pause',fault:'delay'});
+  await denyLocks(page,false);
+  await foreground(page);
+  await waitForHeldWrite(page);
+  await visibility(page,'hidden');
+  const opening = startPeer(other);
+  await waitForPendingClock(page);
+  await expect(other.locator('#practice')).toBeHidden();
+  await acknowledgeWrite(page);
+  await opening;
+  await pausedTab(other,false);
+});
+
+test('handoff: late query denial leaves online practice available through a worker',async({page})=>{
+  const first = page.getByRole('button',{name:/Slot 1 .*Left hand/});
+  await expect(first).toBeVisible();
+  await page.evaluate(()=>{ navigator.locks.query = async()=>{ throw new DOMException('Denied','SecurityError'); }; });
+  await first.click();
+  await measure(page,4);
+  await expect(page.locator('#practice')).not.toContainText('Use one practice tab');
+});

@@ -29,7 +29,7 @@ function newerTicket(key, revision, renewal, worker) {
 }
 
 export function clockRequest(locks, {start, pause, done, unavailable, worker = false}) {
-  let requested = false;
+  let clockRequested = false;
   let latest, unpin, pinnedTicket;
   let closed = false;
   done.then(() => {
@@ -45,20 +45,20 @@ export function clockRequest(locks, {start, pause, done, unavailable, worker = f
       const {held} = await locks.query();
       if (!current()) return;
       const superseded = held.some(lock => lock.name.startsWith(ticket) &&
-        lock.name !== pinnedTicket && newerTicket(lock.name, revision, requested, worker));
+        lock.name !== pinnedTicket && newerTicket(lock.name, revision, clockRequested, worker));
       if (superseded) {
         pause(revision);
         return;
       }
       unpin?.();
       const pinned = new Promise(resolve => { unpin = resolve; });
-      pinnedTicket = ticketName(revision, requested);
+      pinnedTicket = ticketName(revision, clockRequested);
       let granted = false;
       locks.request(pinnedTicket, () => pinned).catch(failed);
       locks.request(name + ':foreground', {steal:true}, () => {
         granted = true;
-        if (!requested) {
-          requested = true;
+        if (!clockRequested) {
+          clockRequested = true;
           // Keep this non-stealable lock through the durable checkpoint.
           locks.request(name, () => {
             if (!closed) start();

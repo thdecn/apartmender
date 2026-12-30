@@ -52,12 +52,17 @@ export function createSessionMarkerOwnership(locks, userId) {
     async abandoned(ids, onExit) {
       // Snapshot IDs first. Each visit pins its unique ID before insertion,
       // so an entry created concurrently can never be mistaken for a crash.
-      const held = new Set((await locks.query()).held.map(lock => lock.name));
+      let snapshot;
+      try { snapshot = await locks.query(); }
+      catch { throw new MarkerLocksUnavailable(); }
+      const held = new Set(snapshot.held.map(lock => lock.name));
       for (const id of ids) {
         if (!held.has(marker(id)) || watching.has(id)) continue;
         watching.add(id);
         // When a peer vanishes, only its own marker becomes recoverable.
-        void locks.request(marker(id), () => onExit(id)).finally(() => watching.delete(id));
+        void locks.request(marker(id), () => onExit(id))
+          .catch(() => { /* Keep the marker for recovery on the next scan. */ })
+          .finally(() => watching.delete(id));
       }
       return new Set(ids.filter(id => !held.has(marker(id))));
     },

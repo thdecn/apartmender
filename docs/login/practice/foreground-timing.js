@@ -16,13 +16,20 @@ export function foregroundTiming(locks, adviseSingleTab) {
   let onOwnershipChanged, turn;
   const owns = () => Boolean(turn?.running);
 
+  function checkpoint(previous) {
+    if (previous.running) {
+      previous.running = false;
+      previous.saving = onOwnershipChanged?.(false);
+    }
+    return previous.saving;
+  }
+
   async function relinquish(previous) {
     if (turn !== previous) return;
     turn = undefined;
     previous.resolveAcquired(false);
-    try {
-      if (previous.running) await onOwnershipChanged?.(false);
-    } finally { previous.release(); }
+    try { await checkpoint(previous); }
+    finally { previous.release(); }
   }
 
   // Messaging is advisory for online, memory-only tabs that cannot use
@@ -106,12 +113,8 @@ export function foregroundTiming(locks, adviseSingleTab) {
         if (turn !== next || next.retiring) return;
         next.retiring = true;
         next.claim = undefined;
-        try {
-          if (next.running) {
-            next.running = false;
-            await onOwnershipChanged(false);
-          }
-        } finally { retire(); }
+        try { await checkpoint(next); }
+        finally { retire(); }
         if (turn === next) useWorker();
       }
       next.claim = clockRequest(locks, {start, pause, done, unavailable});
@@ -137,7 +140,7 @@ export function foregroundTiming(locks, adviseSingleTab) {
       onOwnershipChanged = undefined;
       const previous = turn;
       turn = undefined;
-      if (previous) void drained.then(previous.release);
+      if (previous) void Promise.allSettled([drained,previous.saving]).then(previous.release);
     },
   };
 }
