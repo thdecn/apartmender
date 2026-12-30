@@ -26,6 +26,12 @@ function delayedResponse(page) {
   return {held, release};
 }
 
+async function holdRequest(page,endpoint) {
+  const {held,release} = delayedResponse(page);
+  await page.route(endpoint,async route=>{ await held; await route.fallback(); });
+  return release;
+}
+
 async function openStudent(page) {
   let visit;
   await page.route(/https:\/\/fonts\./, route => route.abort());
@@ -1420,9 +1426,8 @@ test('lifecycle: reload releases Home and timing ownership before the recovered 
   await visibility(page,'hidden');
   await visibility(page,'visible');
   await expect(page.locator('#practice')).toHaveJSProperty('inert',false);
-  const {held,release} = delayedResponse(page);
   const endpoint = '**/rpc/student_ingest_practice_session_v2';
-  await page.route(endpoint,async route=>{ await held; await route.fallback(); });
+  const release = await holdRequest(page,endpoint);
   const request = page.waitForRequest(endpoint);
   await abruptReload(page);
   expect((await request).postDataJSON().payload.durationSeconds).toBe(2);
@@ -1728,9 +1733,8 @@ for (const stage of ['visit','denial recheck']) test('lifecycle: portrait Home c
 
 test('lifecycle: portrait Home recovers while interrupted drill preparation is still pending',async({page})=>{
   await startRatingRecovery(page);
-  const {held,release} = delayedResponse(page);
   const bounds = '**/display-bounds.json';
-  await page.route(bounds,async route=>{ await held; await route.fallback(); });
+  const release = await holdRequest(page,bounds);
   const requested = page.waitForRequest(bounds);
   await redExerciseButton(page).click();
   await requested;
@@ -1772,11 +1776,7 @@ for (const duringOpen of [false,true]) test('lifecycle: history restore preserve
 test('lifecycle: a pending memory upload cannot reload a new session after rating replay',async({page})=>{
   await useMemoryTiming(page);
   const {open,sheet} = await startRatingRecovery(page);
-  const {held,release} = delayedResponse(page);
-  await page.route('**/rpc/student_ingest_practice_session_v2',async route=>{
-    await held;
-    await route.fallback();
-  });
+  const release = await holdRequest(page,'**/rpc/student_ingest_practice_session_v2');
   await startTimedRed(page);
   await restoreFromHistory(page);
   await replayRating(open,sheet);

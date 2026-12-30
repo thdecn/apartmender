@@ -65,11 +65,10 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   notice.setAttribute('role','status');
   root.replaceChildren(title, prompt, card, clock, controls, notice, storageWarning);
   const buttons = new Map();
-  const portraitActions = new Set(['Home','Dismiss notice','Retry save']);
-  function button(label, action) {
+  function button(label, action, {allowPortrait = false, allowSaving = false} = {}) {
     const control = document.createElement('button'); control.type = 'button'; control.textContent = label;
     control.onclick = async () => {
-      if (!portraitActions.has(label) && !eligible()) { interrupt(); return; }
+      if (!allowPortrait && !eligible()) { interrupt(); return; }
       notice.textContent = '';
       try {
         const result = action(); if (life.signal.aborted) return; render(); await result;
@@ -78,7 +77,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
       }
       if (!life.signal.aborted) render();
     };
-    buttons.set(label, control); controls.append(control);
+    buttons.set(label, {control,allowPortrait,allowSaving}); controls.append(control);
   }
   button('Slower', () => round.adjust(-5)); button('Faster', () => round.adjust(5));
   let starting = false;
@@ -103,7 +102,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   }));
   button('Previous bar', () => round.browse(-1)); button('Next bar', () => round.browse(1));
   for (const [action,label] of Object.entries(ratingLabels)) button(label, () => round.rate(action));
-  button('Pause', () => interrupt('manual'));
+  button('Pause', () => interrupt('manual'), {allowSaving:true});
   button('Resume', () => begin(() => round.authorizeResume(resume), round.resume, round.restorePause));
   button('Metronome', async () => {
     if (clickWanted) { silence(); return; }
@@ -115,9 +114,9 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
     }
   });
   button('Finish group without rating', () => round.skipFinal());
-  button('Retry save', () => round.retry());
-  button('Dismiss notice', () => options.store.acknowledge());
-  button('Home', () => { const {totalMs} = round.snapshot(); dispose(); onHome({activeMs:totalMs}); });
+  button('Retry save', () => round.retry(), {allowPortrait:true,allowSaving:true});
+  button('Dismiss notice', () => options.store.acknowledge(), {allowPortrait:true});
+  button('Home', () => { const {totalMs} = round.snapshot(); dispose(); onHome({activeMs:totalMs}); }, {allowPortrait:true,allowSaving:true});
   function render() {
     const state = round.snapshot(), playing = state.phase === 'playing', final = state.phase === 'final';
     const inGroup = playing || final || state.phase === 'paused';
@@ -174,12 +173,12 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
     }
     if (state.retry) available.add('Retry save');
     if (inPortrait() && (inGroup || (state.phase === 'setup' && !unavailable))) prompt.textContent = 'Rotate to landscape to continue.';
-    for (const [label,control] of buttons) {
+    for (const [label,{control,allowPortrait,allowSaving}] of buttons) {
       control.hidden = !available.has(label);
       const rating = Object.values(ratingLabels).includes(label);
-      control.disabled = (inPortrait() && !portraitActions.has(label)) || (saving && !['Home','Pause','Retry save'].includes(label)) || (rating && !state.canRate);
+      control.disabled = (inPortrait() && !allowPortrait) || (saving && !allowSaving) || (rating && !state.canRate);
     }
-    buttons.get('Metronome').setAttribute('aria-pressed',String(clickWanted));
+    buttons.get('Metronome').control.setAttribute('aria-pressed',String(clickWanted));
   }
   const portrait = window.matchMedia('(orientation: portrait)');
   // WebKit can deliver the previous MediaQueryList state until the change
