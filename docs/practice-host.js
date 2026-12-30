@@ -1,6 +1,6 @@
 import { readUntilCancelled } from "./read-until-cancelled.js";
 import { interruptionReason, pauseRemaining, resumeCheckpoint, timingCheckpoint, writeCheckpoint } from "./practice-pause.js";
-import { createPracticeFlow } from "./practice-flow.js?passages=1&focus=1";
+import { createPracticeFlow } from "./practice-flow.js?passages=1&focus=1&recovery=1";
 import { mountPracticeScreen } from "./practice-screen.js";
 import { attachCardSwipes } from "./card-swipes.js";
 
@@ -218,11 +218,17 @@ function updateActiveTiming(departing = false) {
     if (timerInterval !== null) {
       pausePracticeTimer();
       if (lifecycle) {
-        const lastActiveAt = Date.now();
+        const state = practiceFlow.snapshot();
+        const pausedAt = Date.now();
+        const lastActiveAt = pausedAt - (state.overtimeMs ?? 0);
         const reason = interruptionReason(departing);
-        const checkpoint = timingCheckpoint(currentElapsedPracticeMs(), {lastActiveAt, reason});
+        const checkpoint = timingCheckpoint(state.elapsedPracticeMs, {lastActiveAt, pausedAt, reason});
         paused = { checkpoint };
         paused.pending = saveCheckpoint(paused);
+        if (state.finalCard && state.remainingMs === 0) {
+          void goHome();
+          return;
+        }
       }
     }
   } else if (!lifecycle && timerInterval === null) {
@@ -467,7 +473,9 @@ async function closePractice(finalized) {
   if (!finalized && lifecycle && practiceFlow) {
     pausePracticeTimer();
     practiceEl.inert = true;
-    pendingEnd ??= { elapsed: currentElapsedPracticeMs(), endedAt: paused?.checkpoint.lastActiveAt ?? Date.now() };
+    const state = practiceFlow.snapshot();
+    pendingEnd ??= { elapsed: state.elapsedPracticeMs,
+      endedAt: paused?.checkpoint.lastActiveAt ?? Date.now() - (state.overtimeMs ?? 0) };
     const { elapsed, endedAt } = pendingEnd;
     const canRetry = () => !paused && !practiceEl.hidden && !pendingEnd.interrupted;
     await paused?.pending;

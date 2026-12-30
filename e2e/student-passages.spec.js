@@ -452,6 +452,20 @@ function redSlot() {
   return red;
 }
 
+for (const hidden of [false,true]) test('lifecycle: delayed final countdown retains its pre-midnight end, hidden='+hidden,async({page})=>{
+  slots = [redSlot(),null,null];
+  await page.clock.install({time:new Date('2026-03-01T23:53:00Z')});
+  await page.reload();
+  await expect(redExerciseButton(page)).toBeVisible();
+  await page.clock.pauseAt(new Date('2026-03-01T23:53:59.500Z'));
+  await startTimedRed(page,120000);
+  await page.clock.fastForward(120000);
+  if (hidden) await page.evaluate(()=>Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'}));
+  await page.clock.fastForward(121000);
+  await expect(page.locator('#home')).toBeVisible();
+  await expectRecoveredVisit(360);
+});
+
 test('red slot runs three timed cards in order and uploads one scoped visit', async ({page}) => {
   const red = redSlot();
   slots = [red, slots[0], slots[2]];
