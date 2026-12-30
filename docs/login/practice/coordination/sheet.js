@@ -135,7 +135,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
       if ((!playing && state.phase !== 'opening') || state.retry) silence();
       else click.play(saving ? 0 : limitMs - state.elapsed);
     }
-    card.hidden = !inGroup;
+    card.hidden = !inGroup || inPortrait();
     const available = new Set(['Home']);
     const conflict = options.store.conflictNotice?.();
     if (state.phase === 'setup') {

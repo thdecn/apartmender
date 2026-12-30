@@ -749,6 +749,26 @@ test('older practice HTML keeps existing slots without coordination controls', a
   await expect(page.getByRole('button',{name:/Slot 1 .*Left hand/})).toBeVisible();
 });
 
+test('lifecycle: a delayed Ready response keeps the score hidden in portrait',async({page})=>{
+  const {open,sheet} = await assignCoordination(page,false);
+  await open();
+  const endpoint = '**/rpc/student_practice_generation_v1';
+  const release = await holdRequest(page,endpoint);
+  const started = page.waitForRequest(endpoint);
+  await sheet.getByText('Ready',{exact:true}).click();
+  await started;
+  await page.setViewportSize({width:640,height:960});
+  await expect(sheet).toContainText('Rotate to landscape');
+  release();
+  await expect(sheet.getByText('Resume',{exact:true})).toBeVisible();
+  await expect(sheet.getByText('Resume',{exact:true})).toBeDisabled();
+  await expect(sheet.locator('img')).toBeHidden();
+  await expect(sheet.getByText('Home',{exact:true})).toBeEnabled();
+  await page.setViewportSize({width:1024,height:768});
+  await expect(sheet.locator('img')).toBeVisible();
+  await expect(sheet.getByText('Resume',{exact:true})).toBeEnabled();
+});
+
 test('portrait Resume cannot reset the coordination session cutoff', async ({page}) => {
   const {open,sheet} = await assignCoordination(page);
   await startSeededGroup(open,sheet);
