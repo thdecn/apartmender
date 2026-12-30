@@ -34,6 +34,7 @@ async function holdRequest(page,endpoint) {
 
 const visitsByLogin = new WeakMap();
 async function openStudent(page) {
+  // The fixture models one login per browser context.
   const login = page.context();
   await page.route(/https:\/\/fonts\./, route => route.abort());
   await page.route('**/login/supabase.js?*', route => route.fulfill({contentType:'text/javascript',body:`
@@ -1988,13 +1989,17 @@ for (const outcome of ['accepted','instruction_not_found']) test('lifecycle: dur
 const foreground = page => page.evaluate(() => window.dispatchEvent(new Event('focus')));
 const pausedTab = (page, paused) => expect(page.locator('#practice')).toHaveJSProperty('inert',paused);
 
-async function startPeer(other) {
+async function reloadClockPeer(other) {
   await other.reload();
   // Playwright replays the frozen wall clock on reload but restarts
   // performance.now() without adjusting timeOrigin. Align the two realms.
   await other.evaluate(()=>Object.defineProperty(performance,'timeOrigin',{
     configurable:true,value:Date.now()-performance.now(),
   }));
+}
+
+async function startPeer(other) {
+  await reloadClockPeer(other);
   await other.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
   await measure(other,4);
 }
@@ -2235,38 +2240,38 @@ test('handoff: delayed Red cards cannot take timing back from a newer visit',asy
 
 async function holdWorkerMessage(page,kind) {
   await page.addInitScript(kind=>{
-    const WorkerConstructor = window.SharedWorker;
-    window.SharedWorker = class extends WorkerConstructor {
+    const WorkerConstructor = window.Worker;
+    window.Worker = class extends WorkerConstructor {
       constructor(...args) {
         super(...args);
         if (kind==='renew') {
-          const send = this.port.postMessage.bind(this.port);
-          this.port.postMessage = data=>{
+          const send = this.postMessage.bind(this);
+          this.postMessage = data=>{
             if (window.holdRenewal && data.id) window.deliverMessage = () => send(data);
             else send(data);
           };
           return;
         }
-        this.port.addEventListener('message', event=>{
+        this.addEventListener('message', event=>{
           if (window.deliverMessage || (kind==='ready' ? event.data!=='ready' : !event.data.pause)) return;
           event.stopImmediatePropagation();
-          window.deliverMessage = this.port.onmessage.bind(this.port,event);
+          window.deliverMessage = this.onmessage.bind(this,event);
         });
       }
     };
   },kind);
 }
 
-test('handoff: an interrupted worker startup cannot displace the foreground owner',async({page})=>{
+for (const hidden of [true,false]) test('handoff: late worker startup cannot displace renewed focus, hidden='+hidden,async({page})=>{
   const other = await practicePeer(page);
   await useMemoryTiming(other);
   await holdWorkerMessage(other,'ready');
   await timedVisit(page);
-  await other.reload();
+  await reloadClockPeer(other);
   await other.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
   await expect.poll(()=>other.evaluate(()=>Boolean(window.deliverMessage))).toBe(true);
   await foreground(page);
-  await visibility(other,'hidden');
+  if (hidden) await visibility(other,'hidden');
   await other.evaluate(()=>window.deliverMessage());
   await expect(other.locator('#piece-status')).toContainText('reopen the Piece');
   await pausedTab(page,false);
@@ -2417,8 +2422,8 @@ test('handoff: messaging still pauses a peer when reliable coordination is block
 });
 
 test('handoff: denied window and dedicated worker lock APIs preserve an online visit',async({page})=>{
+  const other = await practicePeer(page);
   await page.addInitScript(()=>{
-    window.SharedWorker = undefined;
     Object.defineProperty(navigator,'locks',{value:{query:async()=>({held:[]}),
       request:async()=>{throw new DOMException('Denied','SecurityError');}}});
   });
@@ -2428,6 +2433,11 @@ test('handoff: denied window and dedicated worker lock APIs preserve an online v
   });
   await timedVisit(page);
   await expect(page.locator('#practice')).toContainText('Use one practice tab');
+  await startPeer(other);
+  await pausedTab(page,true);
+  await foreground(page);
+  await pausedTab(other,true);
+  await pausedTab(page,false);
   await page.locator('#home-btn').click();
   await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([2]);
 });

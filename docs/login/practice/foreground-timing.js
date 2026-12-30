@@ -14,7 +14,7 @@ export function foregroundTiming(locks, adviseSingleTab) {
   }
 
   // Messaging is advisory for online, memory-only tabs that cannot use
-  // either lock manager or a shared worker. Never bypass a working lock.
+  // the profile lock manager. Never bypass a working lock.
   let channel;
   function announce() {
     try { channel?.postMessage({order:turn.revision.order, limited:!!turn.limited}); }
@@ -73,26 +73,18 @@ export function foregroundTiming(locks, adviseSingleTab) {
     } else {
       try {
         const url = new URL('./clock-worker.js', import.meta.url);
-        let worker;
-        try { worker = new SharedWorker(url, {type:'module'}); }
-        catch { worker = new Worker(url, {type:'module'}); }
-        const port = worker.port ?? worker;
+        const worker = new Worker(url, {type:'module'});
         worker.onerror = limited;
-        port.onmessage = ({data}) => {
+        worker.onmessage = ({data}) => {
           if (turn !== next || next.limited) return;
           if (data === 'unavailable') limited();
           else if (data === 'ready') {
-            next.claim = revision => port.postMessage(revision);
+            next.claim = revision => worker.postMessage(revision);
             next.claim(next.revision);
           } else if (data === 'start') start();
           else if (data.pause === next.revision.id) void pause();
         };
-        next.done.then(() => {
-          if (worker.port) {
-            port.postMessage('released');
-            port.close();
-          } else worker.terminate();
-        });
+        next.done.then(() => worker.terminate());
       } catch { limited(); }
     }
     return next.acquired;

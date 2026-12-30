@@ -15,7 +15,7 @@ export async function availableLocks() {
   } catch { return null; }
 }
 
-export function clockRequest(locks, {start, pause, done}) {
+export function clockRequest(locks, {start, pause, done, worker = false}) {
   let requested = false;
   let latest, unpin, pinnedTicket;
   let closed = false;
@@ -30,12 +30,14 @@ export function clockRequest(locks, {start, pause, done}) {
       if (closed || latest !== revision) return;
       const {held} = await locks.query();
       if (closed || latest !== revision) return;
-      // A renewal cannot overtake another tab's pending transfer in
-      // the same clock tick. Fresh turns remain eligible on a tie.
+      // A delayed renewal cannot overtake a pending transfer in the
+      // same tick. A cold worker also defers to a renewed foreground.
       const superseded = held.some(lock => {
         if (!lock.name.startsWith(ticket) || lock.name === pinnedTicket) return false;
-        const order = Number(lock.name.slice(ticket.length).split(':')[0]);
-        return order > revision.order || (requested && order === revision.order);
+        const [stamp, kind] = lock.name.slice(ticket.length).split(':');
+        const order = Number(stamp);
+        const deferTie = requested || (worker && kind === 'renew');
+        return order > revision.order || (deferTie && order === revision.order);
       });
       if (superseded) {
         lost();
@@ -43,7 +45,7 @@ export function clockRequest(locks, {start, pause, done}) {
       }
       unpin?.();
       const pinned = new Promise(resolve => { unpin = resolve; });
-      pinnedTicket = ticket + revision.order + ':' + revision.id;
+      pinnedTicket = ticket + revision.order + (requested ? ':renew:' : ':start:') + revision.id;
       locks.request(pinnedTicket, () => pinned).catch(lost);
       locks.request(name + ':foreground', {steal:true}, () => {
         if (!requested) {
