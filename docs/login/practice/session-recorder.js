@@ -169,7 +169,8 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
         marker.elapsedMs = elapsedMs;
         marker.lastActiveAt = lastActiveAt;
         marker.pausedAt = pausedAt;
-        marker.pauseReason = reason;
+        if (pausedAt === null) delete marker.pauseReason;
+        else marker.pauseReason = reason;
       });
     },
     async resume(resumedAt = now()) {

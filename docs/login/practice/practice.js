@@ -46,6 +46,7 @@ async function initialize() {
   let pageDeparted = false;
   let visitOpening = false;
   let restoreHome = false;
+  let waitingForUpload = false;
   const fingeringCard = createFingeringCard({ browserData, visitContext: () => ({visitToken, expectedActorId:currentUserId}) });
   function closeVisit() {
     const token = visitToken;
@@ -80,12 +81,19 @@ async function initialize() {
     proceed.textContent = 'Discard unsaved progress and continue';
     logout.before(proceed);
   }
-  window.addEventListener("pageshow", event => {
-    if (event.persisted && restoreHome) {
-      if (!hasVolatileWork()) return window.location.reload();
-      blockPracticeAccess();
-      void Promise.resolve(finishActiveVisit()).finally(() => leaveOrWarn(location.href));
-    } else pageDeparted = false;
+  window.addEventListener("pageshow", async event => {
+    if (!event.persisted || !restoreHome) {
+      pageDeparted = false;
+      return;
+    }
+    // A memory-only open marker isn't queued yet. End the visit before
+    // deciding whether a reload would discard work. Keep uploads enabled.
+    hideStudentPractice();
+    piecesSection.before(retrySync);
+    await finishActiveVisit();
+    if (accessBlocked || leaving) return;
+    waitingForUpload = timeUnsaved();
+    leaveOrWarn(location.href);
   });
   if (!notationPilot.student) {
     const notice = document.createElement('p');
@@ -99,6 +107,9 @@ async function initialize() {
   const finishActiveVisit = () => activeCoordination ?? practiceHost?.finish();
   function blockPracticeAccess() {
     accessBlocked = true;
+    hideStudentPractice();
+  }
+  function hideStudentPractice() {
     // A failed timing write must never keep the score on screen.
     document.querySelector('#practice').hidden = true;
     document.querySelector('#rotate-hint').hidden = true;
@@ -238,6 +249,11 @@ async function initialize() {
       retrySync.hidden = true;
       return;
     }
+    if (waitingForUpload && status === "idle" && !hasVolatileWork()) {
+      waitingForUpload = false;
+      window.location.reload();
+      return;
+    }
     if (timeUnsaved()) {
       uploadMessage.textContent = "Practice time is unsaved on this device. Keep this page open until it syncs.";
       retrySync.hidden = status !== "retry";
@@ -375,10 +391,10 @@ async function initialize() {
   const initialPieces = assignmentHome(assignmentRead.assignments);
   let homeRead = 0;
   async function refreshHome() {
-    if (leaving || accessBlocked || !practiceHost?.isHome()) return;
+    if (pageDeparted || leaving || accessBlocked || !practiceHost?.isHome()) return;
     const request = ++homeRead;
     const latest = await readPlan();
-    if (request !== homeRead || leaving || accessBlocked || !practiceHost.isHome()) return;
+    if (request !== homeRead || pageDeparted || leaving || accessBlocked || !practiceHost.isHome()) return;
     if (latest.outcome === "assignments_loaded") practiceHost.updatePieces(assignmentHome(latest.assignments));
     if (practiceAccessLost(latest.outcome)) onRecorderStatus(latest.outcome);
   }

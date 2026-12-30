@@ -233,21 +233,21 @@ async function checkpoint(state) {
 }
 
 function reconcilePause(state) {
-  clearTimeout(state.deadline);
+  clearTimeout(state.expiryTimer);
   // Eligibility ends the pause, even if the storage transaction takes time.
   // A new interruption before activation keeps the original checkpoint.
   const eligible = canResume();
   if (!eligible) state.attempt = undefined;
-  const observed = state.attempt?.at ?? Date.now();
+  const observed = state.attempt?.eligibleAt ?? Date.now();
   const remaining = pauseRemaining(state.lastActiveAt, observed);
   if (remaining <= 0) {
     void goHome();
   } else if (!eligible) {
-    state.deadline = window.setTimeout(() => {
+    state.expiryTimer = window.setTimeout(() => {
       if (currentPause(state)) reconcilePause(state);
     }, remaining);
   } else if (!state.attempt) {
-    const attempt = { at: observed };
+    const attempt = { eligibleAt: observed };
     state.attempt = attempt;
     state.pending = state.pending.then(() => resumePractice(state, attempt));
   }
@@ -255,7 +255,15 @@ function reconcilePause(state) {
 
 async function resumePractice(state, attempt) {
   if (!currentPause(state) || state.attempt !== attempt) return;
-  const resume = () => lifecycle.resume(attempt.at);
+  const resume = async () => {
+    // Older entries ignore the eligibility argument and sample time again.
+    // If a pending write crossed the cutoff, clear the pause via the existing
+    // checkpoint API, retaining the original active instant and duration.
+    if (pauseRemaining(state.lastActiveAt, Date.now()) <= 0) {
+      await lifecycle.pause(state.elapsed, { lastActiveAt: state.lastActiveAt, pausedAt: null });
+    }
+    return lifecycle.resume(attempt.eligibleAt);
+  };
   try {
     if (!(await resume().catch(resume))) {
       if (currentPause(state)) void goHome({ finalized: true });
@@ -448,7 +456,7 @@ function goHome({ finalized = false } = {}) {
 async function closePractice(finalized) {
   let failed = false;
   const resumeFailed = paused?.resumeFailed;
-  if (paused) clearTimeout(paused.deadline);
+  if (paused) clearTimeout(paused.expiryTimer);
   if (!finalized && lifecycle && practiceFlow) {
     pausePracticeTimer();
     practiceEl.inert = true;
