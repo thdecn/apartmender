@@ -47,6 +47,7 @@ async function initialize() {
   let visitOpening = false;
   let restoreHome = false;
   let waitingForUpload = false;
+  let recoveringRating = false;
   const fingeringCard = createFingeringCard({ browserData, visitContext: () => ({visitToken, expectedActorId:currentUserId}) });
   function closeVisit() {
     const token = visitToken;
@@ -95,6 +96,7 @@ async function initialize() {
     if (hasMemoryAttempts(currentUserId)) {
       // A reload would discard a pending rating. Recheck the signed-in
       // Student's assignments before offering the sheet that can replay it.
+      recoveringRating = true;
       pageDeparted = false;
       coordinationAvailable = false;
       pendingProgress();
@@ -108,9 +110,13 @@ async function initialize() {
       void refreshHome();
       return;
     }
+    returnToStudentHome();
+  });
+  function returnToStudentHome() {
+    recoveringRating = false;
     waitingForUpload = timeUnsaved();
     leaveOrWarn(location.href);
-  });
+  }
   if (!notationPilot.student) {
     const notice = document.createElement('p');
     notice.className = 'notation-pilot-notice'; notice.setAttribute('role', 'status');
@@ -382,7 +388,9 @@ async function initialize() {
     const pieces = document.querySelector('#coordination') ? home.pieces : home.pieces.filter(piece => !piece.coordination);
     coordinationAvailable = pieces.some(piece => piece.coordination);
     pendingProgress();
-    return pieces;
+    // After restoration, expose only the verified slot needed for replay.
+    // Reload the complete Home once the in-memory rating is resolved.
+    return recoveringRating ? pieces.filter(piece => piece.coordination) : pieces;
   }
   attempts = attemptJournal(current.userId, generationRead.credentialGeneration);
   function pendingProgress() {
@@ -483,6 +491,10 @@ async function initialize() {
     loadingNotice: () => hasVolatileWork() ? 'Unsaved practice. Keep this tab open.' : uploadMessage.textContent,
     accessScreen,
     onCoordinationHome() {
+      if (recoveringRating && !accessBlocked && !leaving && !hasMemoryAttempts(currentUserId)) {
+        returnToStudentHome();
+        return;
+      }
       if (!pieceStatus.textContent) void refreshHome();
     },
     async coordination(piece) {
@@ -536,7 +548,7 @@ async function initialize() {
           return false;
         }
         visitToken = visit.visitToken;
-        if (!leaving && !accessBlocked && !pageDeparted) return true;
+        if (!signal?.aborted && !leaving && !accessBlocked && !pageDeparted) return true;
         closeVisit();
         return false;
       }
@@ -585,7 +597,7 @@ async function initialize() {
       return resumed;
     },
     finish: async (elapsedMs, policy = {closedSheet:accessBlocked}) => {
-      const manualRetryUnavailable = policy.closedSheet;
+      const {closedSheet: manualRetryUnavailable} = policy;
       try {
         await recorder.finish(elapsedMs, policy);
       } catch (error) {

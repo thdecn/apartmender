@@ -44,7 +44,7 @@ let drillCards;
 /** @type {WakeLockSentinel | null} */
 let wakeLock = null;
 let lifecycle = null;
-let opening = false;
+let opening;
 let cardPresentation = null;
 
 function readPracticeMode() {
@@ -396,7 +396,8 @@ async function startPiece(piece) {
     lifecycle.onUnavailable?.("Rotate your device to landscape to open this Piece.");
     return;
   }
-  opening = true;
+  opening = new AbortController();
+  const { signal } = opening;
   let preparedDrillCards;
   try {
     if (piece.coordination && lifecycle) {
@@ -412,8 +413,8 @@ async function startPiece(piece) {
         return;
       }
     }
-    if (lifecycle && !(await lifecycle.open(piece))) return;
-    if (lifecycle && (lifecycle.canContinue?.() === false || !mayTimePractice())) {
+    if (signal.aborted || (lifecycle && !(await lifecycle.open(piece, signal)))) return;
+    if (lifecycle && (signal.aborted || lifecycle.canContinue?.() === false || !mayTimePractice())) {
       await lifecycle.cancel?.();
       return;
     }
@@ -421,8 +422,9 @@ async function startPiece(piece) {
     lifecycle?.onUnavailable?.("Practice could not be saved. Please try again.");
     return;
   } finally {
-    opening = false;
-    if (piece.coordination) lifecycle?.onCoordinationHome?.();
+    opening = undefined;
+    if (signal.aborted) void lifecycle?.onHome?.();
+    else if (piece.coordination) lifecycle?.onCoordinationHome?.();
   }
   resetPracticeTimer();
   drillCards = preparedDrillCards;
@@ -595,7 +597,10 @@ document.addEventListener("visibilitychange", () => {
 
 window.addEventListener("orientationchange", () => { void updateActiveTiming(); });
 window.addEventListener("resize", () => { void updateActiveTiming(); });
-window.addEventListener("pagehide", () => updateActiveTiming(true));
+window.addEventListener("pagehide", () => {
+  if (lifecycle) opening?.abort();
+  updateActiveTiming(true);
+});
 
 export function mountPractice({ pieces: availablePieces, lifecycle: visitLifecycle = null, presentation = null }) {
   // Cached public entry modules pass the entire catalogue, before curation.

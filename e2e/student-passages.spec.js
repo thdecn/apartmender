@@ -1562,20 +1562,31 @@ for (const write of ['pause','resume']) test('lifecycle: coordination Resume jus
   await finishResumedCoordination(page,sheet,200);
 });
 
-test('lifecycle: history restore after Red preserves an unsent rating behind a fresh assignment check',async({page})=>{
+for (const duringOpen of [false,true]) test('lifecycle: history restore preserves an unsent rating, duringOpen='+duringOpen,async({page})=>{
   const red = redSlot();
   red.instructionId = makeSlot(4).instructionId;
   slots[0] = red;
   const {open,sheet} = await assignCoordination(page,false);
   await startSeededGroup(open,sheet);
   await leaveWithUnsentRating(page,sheet);
+  if (duringOpen) await injectJournalFault(page,{write:'resume',fault:'delay'});
   await redExerciseButton(page).click();
-  await expect(page.locator('#practice')).toBeVisible();
+  if (duringOpen) await expect.poll(()=>page.evaluate(()=>Boolean(window.acknowledgeWrite))).toBe(true);
+  else await expect(page.locator('#practice')).toBeVisible();
+  const failedRead = page.waitForEvent('requestfailed',request=>request.url().endsWith('/student_practice_slots_v1'));
   await page.route('**/rpc/student_practice_slots_v1',route=>route.abort(),{times:1});
   await restoreFromHistory(page);
+  const retry = page.getByRole('button',{name:'Recheck assignments'});
+  await expect(retry).toBeVisible();
+  if (duringOpen) await page.evaluate(()=>window.acknowledgeWrite());
+  await failedRead;
+  await expect(page.locator('#practice')).toBeHidden();
   await expect(redExerciseButton(page)).toBeHidden();
-  await page.getByRole('button',{name:'Recheck assignments'}).click();
+  await retry.click();
   await open();
   await sheet.getByText('Ready',{exact:true}).click();
   await expect(sheet).toContainText('3/5 correct');
+  await sheet.getByText('Home',{exact:true}).click();
+  await expect(redExerciseButton(page)).toBeVisible();
+  await expect(page.locator('#weekly-summary-link')).toBeVisible();
 });
