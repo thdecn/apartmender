@@ -464,8 +464,8 @@ const activeEnd = (state, observedAt) => observedAt - (state.overtimeMs ?? 0);
 
 function userHome() {
   // A missed intermediate deadline caps duration but does not end the visit.
-  const finalDeadline = !paused && practiceFlow?.snapshot().finalCard;
-  return goHome({ homeAt: finalDeadline ? undefined : manualHomeEnd(paused?.checkpoint) });
+  const runningFinalCard = !paused && practiceFlow?.snapshot().finalCard;
+  return goHome({ homeAt: runningFinalCard ? undefined : manualHomeEnd(paused?.checkpoint) });
 }
 
 function goHome({ finalized = false, homeAt } = {}) {

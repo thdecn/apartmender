@@ -1494,6 +1494,22 @@ test('lifecycle: explicit portrait Home after midnight uses the tap time with fr
   await expectRecoveredVisit(2,'2026-03-02T00:00:59.500Z');
 });
 
+test('lifecycle: resumed final rating cannot expire from its previous pause',async({page})=>{
+  const sheet = await timedCoordination(page);
+  await page.clock.fastForward(117500);
+  await expect(sheet).toContainText('Final rating');
+  await page.setViewportSize({width:640,height:960});
+  await expect(sheet).toContainText('Rotate to landscape');
+  await page.clock.fastForward(dayMs-1000);
+  await page.setViewportSize({width:1024,height:768});
+  await sheet.getByText('Resume',{exact:true}).click();
+  await expect(sheet).toContainText('Final rating');
+  await page.clock.fastForward(2000);
+  const end = await page.evaluate(()=>new Date().toISOString());
+  await sheet.getByText('Home',{exact:true}).click();
+  await expectRecoveredVisit(120,end);
+});
+
 test('lifecycle: explicit Coordination Home ends a short pause at the tap',async({page})=>{
   const sheet = await timedCoordination(page);
   await sheet.getByText('Pause',{exact:true}).click();

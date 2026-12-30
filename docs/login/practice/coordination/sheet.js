@@ -117,7 +117,12 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   button('Finish group without rating', () => round.skipFinal());
   button('Retry save', () => round.retry(), {allowPortrait:true,allowSaving:true});
   button('Dismiss notice', () => options.store.acknowledge(), {allowPortrait:true});
-  button('Home', () => { const {totalMs} = round.snapshot(); dispose(); onHome({activeMs:totalMs}); }, {allowPortrait:true,allowSaving:true});
+  button('Home', () => {
+    const {totalMs} = round.snapshot();
+    if (life.signal.aborted) return; // The live round already expired.
+    dispose();
+    onHome({activeMs:totalMs});
+  }, {allowPortrait:true,allowSaving:true});
   function render() {
     const state = round.snapshot(), playing = state.phase === 'playing', final = state.phase === 'final';
     const inGroup = playing || final || state.phase === 'paused';

@@ -1,4 +1,4 @@
-import { manualHomeEnd, resumeCheckpoint, timingCheckpoint, writeCheckpoint } from "../../../practice-pause.js";
+import { resumeCheckpoint, timingCheckpoint, writeCheckpoint } from "../../../practice-pause.js";
 import { openCoordinationSheet } from './sheet.js?recovery=1';
 import { coordinationStore } from './store.js';
 
@@ -28,7 +28,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
   let homeAt;
   function returnHome(homeRequest) {
     // Expiry calls onHome without a user action.
-    if (homeRequest) homeAt = manualHomeEnd(latestCheckpoint);
+    if (homeRequest) homeAt = Date.now();
     leave();
   }
   async function finalize() {
