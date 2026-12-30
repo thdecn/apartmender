@@ -1990,6 +1990,11 @@ const pausedTab = (page, paused) => expect(page.locator('#practice')).toHaveJSPr
 
 async function startPeer(other) {
   await other.reload();
+  // Playwright replays the frozen wall clock on reload but restarts
+  // performance.now() without adjusting timeOrigin. Align the two realms.
+  await other.evaluate(()=>Object.defineProperty(performance,'timeOrigin',{
+    configurable:true,value:Date.now()-performance.now(),
+  }));
   await other.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
   await measure(other,4);
 }
@@ -2237,7 +2242,7 @@ async function holdWorkerMessage(page,kind) {
         if (kind==='renew') {
           const send = this.port.postMessage.bind(this.port);
           this.port.postMessage = data=>{
-            if (window.holdRenewal && typeof data==='number') window.deliverMessage = () => send(data);
+            if (window.holdRenewal && data.id) window.deliverMessage = () => send(data);
             else send(data);
           };
           return;
@@ -2308,6 +2313,10 @@ test('handoff: a newer focus supersedes a delayed worker pause',async({page})=>{
   await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([4]);
 });
 
+async function waitForPendingClock(page) {
+  await expect.poll(()=>page.evaluate(async()=> (await navigator.locks.query()).pending.some(lock=>lock.name==='apartmender-clock'))).toBe(true);
+}
+
 test('handoff: Orange restores its pause before yielding during Resume',async({page})=>{
   const other = await practicePeer(page);
   await useMemoryTiming(other);
@@ -2320,7 +2329,7 @@ test('handoff: Orange restores its pause before yielding during Resume',async({p
   await injectJournalFault(page,{write:'pause',fault:'delay'});
   const opening = startPeer(other);
   await expect(sheet.getByText('Resume',{exact:true})).toBeDisabled();
-  await expect.poll(()=>page.evaluate(async()=> (await navigator.locks.query()).pending.some(lock=>lock.name==='apartmender-clock'))).toBe(true);
+  await waitForPendingClock(page);
   await page.evaluate(()=>window.finishResume());
   await waitForHeldWrite(page);
   await expect(other.locator('#practice')).toBeHidden();
@@ -2343,15 +2352,17 @@ test('handoff: blurring a visible recipient during transfer leaves its claim int
   await pausedTab(other,true);
 });
 
-test('handoff: delayed outbound worker renewal cannot reverse a later foreground',async({page})=>{
+for (const restricted of [true,false]) test('handoff: delayed worker renewal respects focus order, restricted='+restricted,async({page})=>{
   const other = await practicePeer(page);
   await useMemoryTiming(page);
+  if (restricted) await page.addInitScript(()=>{ Storage.prototype.setItem = () => { throw new Error('restricted'); }; });
   await holdWorkerMessage(page,'renew');
   await timedVisit(page);
   await page.evaluate(()=>{window.holdRenewal=true;});
   await foreground(page);
+  await page.clock.fastForward(1);
   await other.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
-  await expect.poll(()=>other.evaluate(async()=> (await navigator.locks.query()).pending.some(lock=>lock.name==='apartmender-clock'))).toBe(true);
+  await waitForPendingClock(other);
   await page.evaluate(()=>window.deliverMessage());
   await measure(other,4);
   await pausedTab(page,true);

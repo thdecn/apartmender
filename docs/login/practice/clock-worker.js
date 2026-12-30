@@ -17,7 +17,7 @@ function sharedRequest({start, pause, done}) {
     next?.grant();
   });
   return revision => {
-    if (revision > 0 && Math.max(owner?.revision ?? 0, waiting?.revision ?? 0) > revision) {
+    if (Math.max(owner?.revision.order ?? 0, waiting?.revision.order ?? 0) > revision.order) {
       pause(revision);
       return;
     }
@@ -39,7 +39,7 @@ function connect(port) {
   let release;
   const done = new Promise(resolve => { release = resolve; });
   const start = () => port.postMessage('start');
-  const pause = revision => port.postMessage({pause:revision});
+  const pause = revision => port.postMessage({pause:revision.id});
   const callbacks = {start, pause, done};
   const claim = navigator.locks?.request
     ? clockRequest(navigator.locks, callbacks)

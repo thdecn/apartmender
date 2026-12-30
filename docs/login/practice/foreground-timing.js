@@ -17,24 +17,15 @@ export function foregroundTiming(locks) {
     if (turn && !turn.running) void relinquish(turn);
   }
 
-  // Only an anonymous sequence number crosses window and worker boundaries.
-  // When site storage is blocked, Web Locks still serialize the clocks.
-  function focusOrder() {
-    try {
-      const key = 'apartmender-clock-order';
-      const order = (Number(localStorage.getItem(key)) || 0) + 1;
-      localStorage.setItem(key, String(order));
-      return order;
-    } catch { return -(Math.random() + 1); }
-  }
-
   function foreground() {
     if (!onOwnershipChanged) return false;
     if (document.visibilityState !== 'visible') {
       cancelPending();
       return false;
     }
-    const revision = focusOrder();
+    // Translate each window's monotonic clock to the shared time origin.
+    // Identity stays distinct even when the browser rounds timestamps.
+    const revision = {id:crypto.randomUUID(), order:performance.timeOrigin + performance.now()};
     if (turn) {
       // A pause sent before this focus may still be in transit.
       turn.revision = revision;
@@ -69,7 +60,7 @@ export function foregroundTiming(locks) {
             next.claim = revision => port.postMessage(revision);
             next.claim(next.revision);
           } else if (data === 'start') start();
-          else if (data.pause === next.revision) void pause();
+          else if (data.pause === next.revision.id) void pause();
         };
         next.done.then(() => {
           if (worker.port) {

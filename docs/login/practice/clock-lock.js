@@ -17,17 +17,15 @@ export function clockRequest(locks, {start, pause, done}) {
     const lost = () => { if (latest === revision) pause(revision); };
     locks.request(name + ':order', async () => {
       if (closed || latest !== revision) return;
-      if (revision > 0) {
-        const {held} = await locks.query();
-        if (closed || latest !== revision) return;
-        if (held.some(lock => lock.name.startsWith(ticket) && Number(lock.name.slice(ticket.length)) > revision)) {
-          lost();
-          return;
-        }
-        unpin?.();
-        const pinned = new Promise(resolve => { unpin = resolve; });
-        locks.request(ticket + revision, {mode:'shared'}, () => pinned).catch(lost);
+      const {held} = await locks.query();
+      if (closed || latest !== revision) return;
+      if (held.some(lock => lock.name.startsWith(ticket) && Number(lock.name.slice(ticket.length)) > revision.order)) {
+        lost();
+        return;
       }
+      unpin?.();
+      const pinned = new Promise(resolve => { unpin = resolve; });
+      locks.request(ticket + revision.order, {mode:'shared'}, () => pinned).catch(lost);
       locks.request(name + ':foreground', {steal:true}, () => {
         if (!requested) {
           requested = true;
