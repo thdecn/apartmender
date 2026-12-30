@@ -26,13 +26,16 @@ export function passageState(storage, instruction, first) {
   function read(today) {
     // Retain an earlier compact checkpoint, then replay newer dated visits.
     let last = JSON.parse(storage.getItem(key));
+    let latest = last;
     for (const date of storage.dates(key)) {
-      if (date > today) break;
       const current = schedule(last, date);
       if (current.complete || current.rest || last?.date > date) continue;
       last = {day:current.day, date, visits:current.visits + 1};
+      // Moving west may put the last completed visit on tomorrow's date.
+      // Graduation is permanent even when the local calendar moves back.
+      if (date <= today || last.day === 9) latest = last;
     }
-    return schedule(last, today);
+    return schedule(latest, today);
   }
   return {
     read,

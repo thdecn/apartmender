@@ -234,6 +234,33 @@ async function initialize() {
     document.querySelector('#practice .practice-top').append(singleTab);
   });
   let accessChannel = null;
+  let homeGeneration;
+  let revokedThrough = 0;
+  function invalidateMaterial(through) {
+    if (!Number.isSafeInteger(through) || through <= revokedThrough) return;
+    revokedThrough = through;
+    clearMaterial(current.userId,through);
+    if (homeGeneration <= through && !accessBlocked) onRecorderStatus('account_denied',true);
+  }
+  function observeGeneration(generation) {
+    if (generation <= 1 || generation - 1 <= revokedThrough) return;
+    // A verified newer credential permanently invalidates earlier generations,
+    // even when the old page never uploaded a rejected event.
+    const through = generation - 1;
+    invalidateMaterial(through);
+    try { accessChannel?.postMessage({materialRevokedThrough:through}); } catch {}
+    try {
+      const key = 'apartmender.material-generation.' + current.userId;
+      // Signal peers without retaining the Student identifier at sign-out.
+      localStorage.setItem(key,String(generation));
+      localStorage.removeItem(key);
+    } catch { /* The channel still works in quota-restricted windows. */ }
+  }
+  window.addEventListener('storage',event=>{
+    if (event.key === 'apartmender.material-generation.' + current.userId) {
+      invalidateMaterial(Number(event.newValue)-1);
+    }
+  });
   try {
     if (window.BroadcastChannel) {
       accessChannel = new window.BroadcastChannel(`apartmender-practice-access:${current.userId}`);
@@ -298,6 +325,7 @@ async function initialize() {
     retrySync.hidden = status !== "retry";
   }
   accessChannel?.addEventListener("message", (event) => {
+    invalidateMaterial(event.data?.materialRevokedThrough);
     if (blocksPracticeTabs(event.data?.status)) {
       if (event.data.status === 'account_denied' && Number.isSafeInteger(event.data.revokedThrough)) {
         forgetMaterialMemory(current.userId, event.data.revokedThrough);
@@ -373,10 +401,9 @@ async function initialize() {
     return;
   }
 
-  // The backend only advances generations on a hard revocation. A fresh
-  // login can finish cleanup even if the rejected tab is already gone.
-  const generation = generationRead.credentialGeneration;
-  if (generation > 1) clearMaterial(current.userId, generation - 1);
+  homeGeneration = generationRead.credentialGeneration;
+  if (homeGeneration <= revokedThrough) return onRecorderStatus('account_denied',true);
+  observeGeneration(homeGeneration);
   const result = await browserData.readStudent();
   if (leaving || accessBlocked) return;
   if (result.outcome === "unauthenticated") {
@@ -482,7 +509,11 @@ async function initialize() {
   retrySync.addEventListener("click", () => { void syncAll().catch(() => {}); });
   const authorization = () => createPracticeStart({
     readAssignments: readPlan,
-    readGeneration: signal => browserData.readPracticeGeneration(current.userId, signal),
+    async readGeneration(signal) {
+      const result = await browserData.readPracticeGeneration(current.userId, signal);
+      if (result.outcome === 'generation_loaded') observeGeneration(result.credentialGeneration);
+      return result;
+    },
     initialGeneration: generationRead.credentialGeneration,
     durable: !memoryOnly,
   });
@@ -493,6 +524,8 @@ async function initialize() {
       if (!accessBlocked) pieceStatus.textContent = 'Reconnect to load progress.';
       return null;
     }
+    observeGeneration(fresh);
+    if (accessBlocked) return null;
     if (fresh !== attempts.generation) attempts = attemptJournal(current.userId, fresh);
     return attempts;
   }

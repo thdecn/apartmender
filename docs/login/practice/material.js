@@ -170,6 +170,16 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
     }
     return true;
   }
+  function checkSchedule() {
+    const now = Date.now();
+    const status = selected.state.read(calendarDay(now));
+    if (status.rest || status.complete) {
+      close();
+      return false;
+    }
+    cutoff = restBoundary(selected.state, calendarDay, now, limit);
+    return true;
+  }
   async function begin() {
     if (runningSince !== undefined) return interrupt();
     if (busy || closed || !eligible()) return;
@@ -180,11 +190,7 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
     try {
       await pending;
       if (closed || interrupted || !eligible()) return;
-      const eligibleToday = () => {
-        const status = selected.state.read(calendarDay());
-        return !status.rest && !status.complete;
-      };
-      if (!eligibleToday()) return close();
+      if (!checkSchedule()) return;
       if (!opening) {
         opening = lifecycle.open(piece, signal, ownershipChanged);
         if (!await opening) return close();
@@ -196,8 +202,7 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
         }
       }
       if (closed) return;
-      if (!eligibleToday()) return close();
-      cutoff = restBoundary(selected.state, calendarDay, Date.now(), limit);
+      if (!checkSchedule()) return;
       runningSince = performance.now();
       if (interrupted || !eligible()) return interrupt();
       start.textContent = 'Pause';
@@ -261,11 +266,7 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
     window.addEventListener('storage', event => {
       if (event.key && !event.key.startsWith('apartmender.material.')) return;
       if (!selected) return render();
-      try {
-        const status = selected.state.read(calendarDay());
-        if (status.rest || status.complete) return close();
-        if (runningSince !== undefined) cutoff = restBoundary(selected.state, calendarDay, Date.now(), limit);
-      } catch { fail(); }
+      try { checkSchedule(); } catch { fail(); }
     }, {signal});
     clearInterval(timer);
     timer = setInterval(() => {

@@ -2938,3 +2938,44 @@ test('New Material accepts Resume just before expiry even when the checkpoint se
   await click('Finish visit');
   await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([4]);
 });
+
+test('New Material cannot retry an older tab’s direction after a new generation signs in',async({page})=>{
+  const {root,open} = await assignMaterial(page);
+  await open();
+  const key = 'apartmender.material.v1.'+student+'.';
+  await page.evaluate(key=>{
+    const set = Storage.prototype.setItem;
+    window.restoreWrites = ()=>{ Storage.prototype.setItem = set; };
+    Storage.prototype.setItem = function(name,value) {
+      if (name.startsWith(key+'1.')) throw Error('quota');
+      return set.call(this,name,value);
+    };
+    localStorage.setItem(key+'2.zone','UTC');
+  },key);
+  await root.getByLabel('Bars 46–49 direction').selectOption('backward');
+  await expect(root).toContainText('unsaved');
+  const peer = await practicePeer(page);
+  await peer.route('**/rpc/student_practice_generation_v1',route=>route.fulfill({json:{
+    contractVersion:1,outcome:'generation',credentialGeneration:2,
+  }}));
+  await peer.reload();
+  await expect(root).toBeHidden();
+  await page.evaluate(()=>window.restoreWrites());
+  await page.clock.fastForward(1000);
+  expect(await peer.evaluate(key=>Object.keys(localStorage).filter(k=>k.startsWith(key)),key)).toEqual([key+'2.zone']);
+});
+
+test('New Material stops an outdated chooser when Start learns of a newer generation',async({page})=>{
+  const {root,open,click} = await assignMaterial(page);
+  await open();
+  await root.getByLabel('Bars 46–49 direction').selectOption('backward');
+  await click(/Bars 46/);
+  await page.route('**/rpc/student_practice_generation_v1',route=>route.fulfill({json:{
+    contractVersion:1,outcome:'generation',credentialGeneration:2,
+  }}));
+  await click('Start');
+  await expect(root).toBeHidden();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  expect(await page.evaluate(student=>Object.keys(localStorage).filter(key=>key.startsWith('apartmender.material.v1.'+student+'.1.')),student)).toEqual([]);
+  expect(uploads).toEqual([]);
+});

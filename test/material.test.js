@@ -170,3 +170,13 @@ test('older unsaved directions and timezone cannot supersede a later peer choice
   assert.equal(store.getItem('instruction.46.direction'),'forward');
   assert.equal(store.getItem('zone'),'UTC');
 }));
+
+test('moving to an earlier Student date cannot reopen a retired passage',()=>withStorage(store=>{
+  const passage = passageState(store,'instruction',46);
+  const local = studentCalendar('Europe/Brussels');
+  const west = studentCalendar('America/New_York');
+  for (const day of [1,2,3,5,7,10]) passage.complete(local(Date.UTC(2027,0,day-1,23,15)));
+  const instant = Date.UTC(2027,0,9,23,15);
+  assert.equal(passage.read(local(instant)).complete,true);
+  assert.equal(passage.read(west(instant)).complete,true);
+}));
