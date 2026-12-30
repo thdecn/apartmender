@@ -1315,6 +1315,7 @@ async function expectRecoveredVisit(durationSeconds = 2, clientEndedAt = '2026-0
 }
 
 async function injectJournalFault(page, {write, fault, failures = 0}) {
+  if (fault && !['delay','fail','hold-abort'].includes(fault)) throw new Error('Unknown journal fault: '+fault);
   await page.evaluate(({write,fault,failures})=>{
     window.failures = failures;
     const put = IDBObjectStore.prototype.put;
@@ -1412,15 +1413,29 @@ test('lifecycle: abrupt reload loses visible time since the last durable checkpo
   await expectRecoveredVisit();
 });
 
-test('lifecycle: ordinary Home preserves a frozen end and duration through retry',async({page})=>{
+test('lifecycle: portrait Home explains an aborted recovery write',async({page})=>{
+  await page.setViewportSize({width:640,height:960});
+  await page.addInitScript(()=>{
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function(...args) {
+      if (this.name!=='students') return put.apply(this,args);
+      this.transaction.abort();
+    };
+  });
+  await page.reload();
+  await expect(page.getByText('Practice storage is unavailable. Reload to retry recovery.')).toBeVisible();
+});
+
+for (const exit of ['retry','hidden','portrait']) test('lifecycle: ordinary Home preserves a frozen end and duration through '+exit,async({page})=>{
   await timedVisit(page);
   await injectJournalFault(page,{failures:1});
   await page.locator('#home-btn').click();
   const retry = page.getByRole('button',{name:'Retry saving'});
   await expect(retry).toBeVisible();
   await page.clock.fastForward(90000);
-  await page.setViewportSize({width:640,height:960});
-  await retry.click();
+  if (exit==='retry') await retry.click();
+  else if (exit==='hidden') await visibility(page,'hidden');
+  else await page.setViewportSize({width:640,height:960});
   await expect(page.locator('#home')).toBeVisible();
   await expectRecoveredVisit();
 });
@@ -1473,11 +1488,7 @@ for (const {name,backlog,reject,notReady,denied} of [
   holdUploads = true;
   await page.clock.install();
   await page.reload();
-  const open = async()=>{
-    await redExerciseButton(page).click();
-    await expect(page.locator('#practice')).toBeVisible();
-    await page.clock.fastForward(5000);
-  };
+  const open = () => startTimedRed(page,5000);
   if (backlog) {
     await open();
     await page.locator('#home-btn').click();
@@ -1611,10 +1622,10 @@ async function startRatingRecovery(page) {
   return {open,sheet};
 }
 
-async function startTimedRed(page) {
+async function startTimedRed(page,durationMs=2500) {
   await redExerciseButton(page).click();
   await expect(page.locator('#practice')).toBeVisible();
-  await page.clock.fastForward(2500);
+  await page.clock.fastForward(durationMs);
 }
 
 test('lifecycle: Home drains a failed Coordination Resume before releasing the visit',async({page})=>{

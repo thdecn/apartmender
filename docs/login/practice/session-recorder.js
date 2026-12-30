@@ -1,4 +1,4 @@
-import { pauseRemaining, retryOnce } from "../../practice-pause.js";
+import { manualRetryUnavailable, pauseRemaining, retryOnce } from "../../practice-pause.js";
 
 export const scopedPartition = userId => userId + ":slots-v2";
 
@@ -192,7 +192,8 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
       }
       return resumed;
     },
-    async finish(elapsedMs, {closedSheet: manualRetryUnavailable = false, endedAt} = {}) {
+    async finish(elapsedMs, policy = {}) {
+      const {endedAt} = policy;
       if (!activeId) return;
       const id = activeId;
       const finishedAt = endedAt ?? now();
@@ -206,7 +207,7 @@ export function createSessionRecorder({ userId, partitionKey = userId, journal, 
       });
       // Without a retry button, retry the same event once, then
       // release ownership so another visit can recover the durable checkpoint.
-      if (manualRetryUnavailable) {
+      if (manualRetryUnavailable(policy)) {
         try { await retryOnce(commit); }
         finally { await releaseVisit(); }
       } else {

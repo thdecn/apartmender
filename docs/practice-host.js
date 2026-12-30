@@ -1,3 +1,4 @@
+import { readUntilCancelled } from "./read-until-cancelled.js";
 import { pauseRemaining, resumeCheckpoint, retryOnce, timingCheckpoint } from "./practice-pause.js";
 import { createPracticeFlow } from "./practice-flow.js?passages=1&focus=1";
 import { mountPracticeScreen } from "./practice-screen.js";
@@ -205,7 +206,12 @@ const currentPause = state => paused === state && !finishing;
 const canResume = () => mayTimePractice() && lifecycle.canContinue?.() !== false;
 
 function updateActiveTiming(departing = false) {
-  if (practiceEl.hidden || !practiceFlow || finishing || pendingEnd) return;
+  if (practiceEl.hidden || !practiceFlow) return;
+  if (pendingEnd && (departing || !mayTimePractice())) {
+    pendingEnd.interrupted = true;
+    if (!finishing) void goHome();
+  }
+  if (finishing || pendingEnd) return;
   if (departing || !mayTimePractice()) {
     if (timerInterval !== null) {
       pausePracticeTimer();
@@ -406,8 +412,7 @@ async function startPiece(piece) {
     // Fetch all three cards before starting the clock or opening a journal entry.
     if (piece.drill) {
       try {
-        const cancelled = new Promise(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
-        preparedDrillCards = await Promise.race([piece.drill.prepare(piece), cancelled]);
+        preparedDrillCards = await readUntilCancelled(signal, () => piece.drill.prepare(piece));
       } catch {
         lifecycle?.onUnavailable?.(piece.drill.unavailable);
         return;
@@ -458,7 +463,7 @@ async function closePractice(finalized) {
     practiceEl.inert = true;
     pendingEnd ??= { elapsed: currentElapsedPracticeMs(), endedAt: paused?.checkpoint.lastActiveAt ?? Date.now() };
     const { elapsed, endedAt } = pendingEnd;
-    const canRetry = () => !paused && !practiceEl.hidden;
+    const canRetry = () => !paused && !practiceEl.hidden && !pendingEnd.interrupted;
     await paused?.pending;
     // A restore or access change can hide the sheet during a retryable write.
     // In that case settle the frozen visit once more without retaining ownership.
