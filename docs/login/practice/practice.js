@@ -265,7 +265,11 @@ async function initialize() {
     revokedThrough = through;
     clearMaterial(current.userId,through);
     revocation.clearExpiredRecall(through);
-    if (homeGeneration <= through && !accessBlocked) onRecorderStatus('account_denied',true);
+    if (homeGeneration <= through) {
+      // Retire pending receipts too, even if a generic denial already hid Home.
+      if (accessBlocked) recall?.invalidate(through);
+      else onRecorderStatus('account_denied',true,through);
+    }
   }
   function observeGeneration(generation) {
     if (generation <= 1 || generation - 1 <= revokedThrough) return;
@@ -426,7 +430,7 @@ async function initialize() {
   }
 
   homeGeneration = generationRead.credentialGeneration;
-  if (homeGeneration <= revokedThrough) return onRecorderStatus('account_denied',true);
+  if (homeGeneration <= revokedThrough) return onRecorderStatus('account_denied',true,revokedThrough);
   observeGeneration(homeGeneration);
   const result = await browserData.readStudent();
   if (leaving || accessBlocked) return;

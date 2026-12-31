@@ -3712,3 +3712,23 @@ test('green recall verifies a peer cue during focus-only timing transfer',async(
   await pausedTab(peer,true);
   await expect(page.locator('dialog[open] h2')).toHaveText('Checking login…');
 });
+
+test('green recall a verified peer cutoff retires pending receipts before they can be rewritten',async({page})=>{
+  const peer=await practicePeer(page);
+  await page.clock.install();
+  await enableRecall(page);
+  await page.evaluate(seedRecallTurn,{key:recallKey,count:6,notify:false});
+  await startTimedRed(page,1000);
+  await page.evaluate(()=>{window.heldAuth=new Promise(()=>{});});
+  await page.clock.fastForward(120000);
+  const dialog=page.locator('dialog.green-recall');
+  await expect(dialog).toBeVisible();
+  await peer.route('**/rpc/student_practice_generation_v1',route=>route.fulfill({json:{
+    contractVersion:1,outcome:'generation',credentialGeneration:2
+  }}));
+  await peer.reload();
+  await expect(redExerciseButton(peer)).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('#sync-status')).toContainText('Sign in again');
+  expect(await page.evaluate(k=>Object.keys(localStorage).filter(key=>key.startsWith(k)),recallKey)).toEqual([]);
+});
