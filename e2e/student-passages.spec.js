@@ -3664,7 +3664,7 @@ for (const cutoff of [0,1]) test('green recall guards a peer turn during timed h
   expect(result).toEqual(['Checking login…',false,8]);
 });
 
-test('green recall a delayed upload permission error cannot discard the seventh set',async({page})=>{
+for (const outcome of [401,403,'disabled','password_change_required']) test('green recall preserves the seventh set on delayed upload '+outcome,async({page})=>{
   await page.clock.install();
   await enableRecall(page);
   let release,started;
@@ -3672,7 +3672,9 @@ test('green recall a delayed upload permission error cannot discard the seventh 
   await page.route('**/rpc/student_ingest_practice_session_v2',async route=>{
     started();
     await pending;
-    await route.fulfill({status:403,json:{code:'42501'}});
+    if(outcome===401) return route.fulfill({status:401,json:{message:'Expired'}});
+    if(outcome===403) return route.fulfill({status:403,json:{code:'42501'}});
+    await route.fulfill({json:{contractVersion:2,outcome}});
   });
   await startTimedRed(page,3000);
   await page.locator('#home-btn').click();
@@ -3686,6 +3688,7 @@ test('green recall a delayed upload permission error cannot discard the seventh 
   await expect(dialog).toBeVisible();
   release();
   await expect(dialog).toBeHidden();
+  await expect(page.locator('#sync-status')).toContainText(typeof outcome==='number'?'Sign in again':'Account access has changed');
   await expect(page.locator('#pieces-section')).toBeHidden();
   expect(await page.evaluate(k=>Object.keys(localStorage).filter(key=>key.startsWith(k+'set:')).length,recallKey)).toBe(7);
 });

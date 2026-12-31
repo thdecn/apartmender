@@ -149,7 +149,7 @@ async function initialize() {
   // has no active flow to finalize while that visit is running.
   let activeSheet;
   const finishActiveVisit = () => activeSheet ?? practiceHost?.finish();
-  function blockPracticeAccess(through) {
+  function blockPracticeAccess(through = 0) {
     accessBlocked = true;
     retrySync.hidden = true;
     maskPractice(false, through);
@@ -288,7 +288,7 @@ async function initialize() {
     const revoked = revokesPractice(status);
     if (!fromPeer) notifyPracticeTabs(accessChannel, current.userId, status, generation);
     if (revoked) {
-      blockPracticeAccess(generation ?? 0);
+      blockPracticeAccess(generation);
       // Finish the active visit first. It may belong to a newer generation
       // than the rejected upload, or the peer may not know a cutoff at all.
       uploadMessage.textContent = "Practice access has changed. Sign in again.";
@@ -314,10 +314,10 @@ async function initialize() {
       return;
     }
     if (practiceAccessLost(status)) {
-      // A generic upload denial carries the attempted event's generation,
-      // not a verified revocation cutoff. Only a scoped peer notice has one.
-      const cutoff = fromPeer && Number.isSafeInteger(generation) ? generation : 0;
-      blockPracticeAccess(status === 'account_denied' ? cutoff : undefined);
+      // A transport failure carries the event generation, not a revocation
+      // cutoff. Retain the original student's receipt unless the actor changed.
+      const cutoff = fromPeer && status === 'account_denied' ? generation : 0;
+      blockPracticeAccess(status === 'identity_changed' ? Infinity : cutoff);
       void finishActiveVisit();
       uploadMessage.textContent = status === "identity_changed" ? "Account has changed. Sign in again to sync Practice." : "Sign in again to sync Practice.";
       return;
