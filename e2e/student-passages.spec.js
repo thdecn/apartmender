@@ -3447,6 +3447,8 @@ test('green recall restores idle Home offline only for the same login',async({pa
 test('green recall clears durable queues when the initial read had to fall back to memory',async({page})=>{
   await seedBothQueues(page);
   await page.addInitScript(()=>{
+    if(sessionStorage.failedInitialRead) return;
+    sessionStorage.failedInitialRead='1';
     const get=IDBObjectStore.prototype.get;
     IDBObjectStore.prototype.get=function(...args){
       if(this.name!=='students')return get.apply(this,args);
@@ -3460,9 +3462,51 @@ test('green recall clears durable queues when the initial read had to fall back 
   await startTimedRed(page,3000);
   await page.locator('#home-btn').click();
   await expect(page.locator('#pieces-section')).toBeHidden();
-  await expect.poll(()=>page.evaluate(async id=>{
-    const {createSessionJournal}=await import('/login/practice/session-journal.js');
-    const journal=createSessionJournal(indexedDB);
-    return Promise.all([id,id+':slots-v2'].map(async key=>Object.keys((await journal.read(key)).queue).length));
-  },student)).toEqual([0,0]);
+  await page.unroute('**/rpc/student_ingest_practice_session_v2');
+  const sent=[];
+  await page.route(/\/rpc\/student_ingest_practice_session_v[12]$/,route=>{
+    const event=route.request().postDataJSON().payload;
+    sent.push(event.durationSeconds);
+    return route.fulfill({json:{contractVersion:event.eventVersion,outcome:'accepted',eventId:event.eventId}});
+  });
+  await page.goto(site.origin+'/login/practice/weekly-summary/');
+  await page.goto(site.origin+'/login/practice/');
+  await startTimedRed(page,4000);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>sent).toEqual([4]);
+});
+
+test('green recall preserves a Red timeout through pagehide during a held login check',async({page})=>{
+  await page.clock.install();
+  await enableRecall(page);
+  await startTimedRed(page,1000);
+  await page.evaluate(key=>{
+    for(let i=0;i<6;i++)localStorage.setItem(key+'set:'+i,'1');
+    window.heldAuth=new Promise(()=>{});
+  },recallKey);
+  await page.clock.fastForward(120000);
+  await page.evaluate(()=>dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
+  await page.reload();
+  await expect(page.locator('dialog.green-recall h2')).toContainText('from memory');
+});
+
+for (const initial of [0,6]) test('green recall pauses on temporary login failure and credits once after revalidation '+initial,async({page})=>{
+  await page.clock.install();
+  await enableRecall(page);
+  await startTimedRed(page,1000);
+  await page.evaluate(({key,initial})=>{
+    for(let i=0;i<initial;i++)localStorage.setItem(key+'set:'+i,'1');
+    window.heldAuth={error:{status:503}};
+  },{key:recallKey,initial});
+  await page.clock.fastForward(119000);
+  const dialog=page.locator('dialog.green-recall');
+  await expect(dialog).toContainText('Could not verify');
+  await expect(page.locator('#practice')).toHaveAttribute('inert','');
+  await page.evaluate(()=>{
+    delete window.heldAuth;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  if(initial===6)await expect(dialog).toContainText('from memory');
+  else await expect(dialog).toBeHidden();
+  expect(await page.evaluate(key=>Object.keys(localStorage).filter(k=>k.startsWith(key+'set:')).length,recallKey)).toEqual(initial+1);
 });

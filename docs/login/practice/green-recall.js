@@ -6,6 +6,7 @@ import {recallJournal} from './recall-journal.js';
 const ids = trial.map(item => item.id);
 export function mountRecall(student, generation, root, {onPromptChange, independentActivity, verifySession}) {
   let pool = [], journal, continuation, retryAction;
+  const pendingCredits = new Set();
   let suspended = false, masked = false;
   const view = recallView(root,rate,dismiss);
   view.pause.onclick = () => {
@@ -25,6 +26,7 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
   function applyAction(action) {
     root.hidden = !pool.length;
     if (!pool.length) {
+      pendingCredits.clear();
       continuation = retryAction = undefined;
       return dismiss();
     }
@@ -39,7 +41,7 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
       retryAction = undefined;
       if (!masked && !independentActivity()) view.render(state);
     } catch {
-      if (view.active() || (action?.earned)) {
+      if (view.active()) {
         retryAction = action ?? retryAction;
         view.failure('Recall could not be saved. Check browser storage and retry.', () => applyAction());
         return;
@@ -86,16 +88,40 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
     suspended = false;
     applyAction({enabled});
   };
+  function notifyIfOpened(render) {
+    const wasOpen = view.active();
+    render();
+    if (!wasOpen && view.active()) onPromptChange(true);
+  }
+  function flushCredits() {
+    for (const receipt of pendingCredits) {
+      journal.credit(receipt);
+      pendingCredits.delete(receipt);
+    }
+  }
+  // An assignment may finish while another activity is opening. Saving the
+  // completed set does not require the prompt to be visible.
   async function checkForPrompt() {
-    if (!pool.length || suspended || masked || independentActivity()) return;
+    if (!pool.length || suspended) return;
     const current = journal;
-    if (await verifySession() === 'verified' && current === journal) reconcile();
+    const identity = await verifySession();
+    if (identity === 'blocked' || current !== journal || !pool.length || suspended) return;
+    let message;
+    if (identity === 'verified') {
+      try { flushCredits(); }
+      catch { message = 'Recall could not be saved. Check browser storage and retry.'; }
+    } else if (pendingCredits.size || continuation) {
+      message = 'Could not verify this login. Retry to save progress.';
+    } else return;
+    if (masked || independentActivity()) return;
+    notifyIfOpened(() => {
+      if (message) view.failure(message,checkForPrompt);
+      else applyAction();
+    });
   }
   function reconcile() {
-    if (!pool.length) return;
-    const wasOpen = view.active();
-    applyAction();
-    if (!wasOpen && view.active()) onPromptChange(true);
+    if (pendingCredits.size) return void checkForPrompt();
+    if (pool.length) notifyIfOpened(() => applyAction());
   }
   const home = root.closest('#home');
   new MutationObserver(() => {
@@ -107,38 +133,19 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) void checkForPrompt();
   });
-  async function verifyCompletion(current, action) {
-    const identity = await verifySession();
-    if (identity === 'blocked' || current !== journal || !pool.length) return;
-    if (identity === 'retry') {
-      view.failure('Could not verify this login. Retry to save progress.', () => verifyCompletion(current, action));
-      return;
+  function hold(resume, receipt) {
+    if (!pool.length || suspended || !recall.enabled()) return false;
+    if (receipt) pendingCredits.add(receipt);
+    if (masked || independentActivity()) return false;
+    let holdClock = true;
+    try { holdClock = journal.promptDue(pendingCredits.size); }
+    catch { /* Let the verified write present recovery controls. */ }
+    if (holdClock) {
+      if (resume) continuation = resume;
+      view.checking();
     }
-    const wasOpen = view.active();
-    applyAction(action);
-    if (!wasOpen && view.active()) onPromptChange(true);
-  }
-  function hold(resume, action) {
-    if (!pool.length || suspended) return false;
-    // A deadline observed while leaving still counts without opening a dialog.
-    if (action?.earned && (masked || independentActivity())) {
-      try { journal.credit(action.receipt); }
-      catch { retryAction = action; }
-      return false;
-    }
-    if (!action?.earned && !recall.enabled()) return false;
-    // Ordinary sets must not interrupt timing while the local login resolves.
-    // Only hold the clock at a potential prompt boundary.
-    try {
-      if (!journal.promptDue(action?.earned ? 1 : 0)) {
-        void verifyCompletion(journal,action);
-        return false;
-      }
-    } catch { /* Let the verified write present recovery controls. */ }
-    if (resume) continuation = resume;
-    view.checking();
-    void verifyCompletion(journal,action);
-    return true;
+    void checkForPrompt();
+    return holdClock;
   }
   const recall = {
     active: () => view.active(),
@@ -151,8 +158,15 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
       journal.credit(receipt);
     },
     reconcile, checkForPrompt,
+    depart() {
+      // The deadline may have been observed by either pagehide listener.
+      // Keep receipts with their original journal, never show a cue here.
+      try { flushCredits(); } catch { /* Storage may be unavailable on exit. */ }
+      recall.configure(false);
+    },
     configure(eligible, currentGeneration = generation) {
       if (currentGeneration !== generation) {
+        pendingCredits.clear();
         continuation = retryAction = undefined;
         generation = currentGeneration;
         journal = undefined;
@@ -162,7 +176,7 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
     },
     mask() { masked = true; view.hide(); },
     unmask() { masked = false; reconcile(); },
-    complete: resume => hold(resume, {earned:recall.enabled(), receipt:crypto.randomUUID()}),
+    complete: resume => hold(resume, crypto.randomUUID()),
     afterAcceptance: resume => hold(resume),
   };
   return recall;

@@ -74,7 +74,7 @@ async function initialize() {
     requiresRestoreCheck = idleHome || Boolean(visiting);
     // Abort freezes the Orange clock and can earn a final receipt.
     sheetController?.abort();
-    if (requiresRestoreCheck) recall?.configure(false);
+    if (requiresRestoreCheck) recall?.depart();
     slotCheck?.abort();
     if (visitToken) fingeringCard.clear();
     closeVisit();
