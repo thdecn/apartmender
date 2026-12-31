@@ -5,6 +5,9 @@ import { coordinationStore } from './store.js?recall=1';
 // Keep the host busy until the sheet and its single instruction have closed.
 export async function coordinationVisit({piece, lifecycle, browserData, student, controller, openJournal, onAccessLost, checkDeniedSlot}) {
   const {signal} = controller;
+  // A cached Practice entry predates the shared identity watcher.
+  const unwatch = lifecycle.watchesIdentity ? null :
+    browserData.watchPracticeIdentity(student, () => onAccessLost('identity_changed'));
   const root = document.querySelector('#coordination');
   const home = document.querySelector('#home');
   let leave, opening, finishing, denied = false;
@@ -101,6 +104,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
       if (denied) await checkDeniedSlot(piece);
     } finally {
       await finished;
+      unwatch?.();
       home.hidden = false;
     }
   }

@@ -49,13 +49,14 @@ export async function verifiedGeneration(browserData, student, signal, onAccessL
 }
 
 export function coordinationStore({browserData, journal, signal, onAccessLost, onUnavailable, maskForAuth, recall}) {
+  const journalOptions = {includeCredit:Boolean(recall)};
   const conflicts = new Map();
   const cleanup = new Set();
   // These attempts already have a server receipt. Keep the original UUID
   // for replay on reopen, but never block ordinary practice on recall storage.
   const deferred = new Set();
   function removeAttempt(key) {
-    if (journal.forget(key)) {
+    if (journal.forget(key,journalOptions)) {
       cleanup.delete(key);
       conflicts.delete(key);
     } else cleanup.add(key);
@@ -95,7 +96,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
     signal.throwIfAborted();
     // Ready runs under timing ownership. Another tab may have queued a
     // rating since setup loaded. Reopen to replay it before advancing.
-    if (!existingKey && operation.action === 'ready' && journal.entries(scope.exerciseVersion)
+    if (!existingKey && operation.action === 'ready' && journal.entries(scope.exerciseVersion,journalOptions)
       .some(entry => !deferred.has(entry.key) && entry.operation.operation_id !== operation.operation_id)) {
       return {outcome:'reopen'};
     }
@@ -107,7 +108,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
       journal.quarantine(key, operation, result.outcome);
       conflicts.set(key, operation);
     } else {
-      if (creditOnAcceptance) {
+      if (creditOnAcceptance && recall) {
         // A failed receipt write leaves the accepted operation retryable.
         for (let attempt = 1; attempt <= 2; attempt++) {
           try { recall.credit(operation.operation_id); break; }
@@ -119,7 +120,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
           }
         }
         deferred.delete(key);
-        if (existingKey || result.appliedRevision !== result.revision) recall.complete(undefined,true);
+        if (existingKey || result.appliedRevision !== result.revision) recall.afterAcceptance();
       }
       removeAttempt(key);
     }
@@ -127,7 +128,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
   }
 
   async function load(scope) {
-    for (const {key, operation, reason, creditOnAcceptance} of journal.entries(scope.exerciseVersion)) {
+    for (const {key, operation, reason, creditOnAcceptance} of journal.entries(scope.exerciseVersion,journalOptions)) {
       if (reason) conflicts.set(key, operation);
       else await apply(scope, operation, {existingKey:key, creditOnAcceptance});
     }

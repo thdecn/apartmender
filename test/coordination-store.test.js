@@ -223,7 +223,7 @@ async function earlyFinish(student) {
   data.groups[4].streak=4;
   backend.seed(scope,data);
   function open(creditRecall,afterApply) {
-    return coordinationStore({journal,signal:new AbortController().signal,recall:{credit:creditRecall,complete(){}},browserData:{
+    return coordinationStore({journal,signal:new AbortController().signal,recall:{credit:creditRecall,afterAcceptance(){}},browserData:{
       async readPracticeGeneration(){return {outcome:'generation_loaded',credentialGeneration:1};},
       async coordinationProgress(student,exercise,operation){
         if(!operation) return {data:await backend.load(scope)};
@@ -264,7 +264,10 @@ test('a cached client retiring the ordinary attempt leaves its replayable recall
   const operation={operation_id:'retired',group_first:4,expected_revision:0,action:'correct',performed_at:new Date().toISOString()};
   const key=journal.save(exerciseVersion,operation,{creditOnAcceptance:true});
   await backend.apply(scope,JSON.parse(storage.getItem(key)).operation);
-  storage.removeItem(key);
+  // A cached store reads and retires only the primary operation.
+  assert.equal(journal.entries(exerciseVersion).length,1);
+  journal.forget(key);
+  assert.equal(journal.entries(exerciseVersion).length,0);
   let fail=true;
   const store=open(id=>{if(fail){fail=false;throw Error('quota');}receipts.push(id);});
   await store.load(scope);

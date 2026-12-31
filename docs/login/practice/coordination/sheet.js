@@ -50,12 +50,13 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
     round = await openRound({...options, signal: life.signal,
       recallEnabled:options.recall?.enabled,
       completeSet(resume, receipt) {
-        const held = options.recall?.complete(() => {
+        const complete = receipt ? options.recall?.afterAcceptance : options.recall?.complete;
+        const held = complete?.(() => {
           if (!life.signal.aborted) {
             resume?.();
             render();
           }
-        }, Boolean(receipt));
+        });
         if (held) muteForRecall();
         return held;
       }, onExpire() {

@@ -69,10 +69,10 @@ export function attemptJournal(student, generation) {
       if (current > generation) keys(prefix).forEach(forget);
       return current !== generation;
     },
-    entries(exercise) {
+    entries(exercise, {includeCredit = false} = {}) {
       const pending = pendingKeys();
       if (!pending) throw Error('Cannot read pending attempts');
-      const attempts = new Set(pending.map(primary).filter(key => key.startsWith(prefix + exercise + ':')));
+      const attempts = new Set((includeCredit ? pending.map(primary) : pending).filter(key => key.startsWith(prefix + exercise + ':')));
       return [...attempts].map(key => {
         if (!pending.includes(key)) key = backup(key);
         if (!memory.has(key)) durable.add(key);
@@ -80,7 +80,9 @@ export function attemptJournal(student, generation) {
         return saved && {key, ...JSON.parse(saved)};
       }).filter(Boolean);
     },
-    forget(key) {
+    forget(key, {includeCredit = false} = {}) {
+      // Unversioned cached stores only know the ordinary operation.
+      if (!includeCredit) return forget(key);
       const original = primary(key);
       const saved = new Set(pendingKeys() ?? [original,backup(original)]);
       return [original,backup(original)].every(item => !saved.has(item) || forget(item));

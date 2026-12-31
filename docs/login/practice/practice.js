@@ -499,6 +499,7 @@ async function initialize() {
     return attempts;
   }
   function accessScreen(onCancel) {
+    recall?.mask();
     // The score and Student Home must stay hidden until access is known.
     const screen = document.createElement('main');
     screen.className = 'screen';
@@ -511,7 +512,11 @@ async function initialize() {
     screen.append(status,cancel);
     document.body.append(screen);
     cancel.onclick = onCancel;
-    return () => screen.remove();
+    return () => {
+      screen.remove();
+      // Access denial and cancellation can follow immediately after dismissal.
+      queueMicrotask(() => { if (canContinue()) recall?.unmask(); });
+    };
   }
   const recheckPlan = signal => readUntilCancelled(signal, () => readPlan(signal));
   async function checkDeniedSlot(piece) {
@@ -537,7 +542,7 @@ async function initialize() {
     timing.leave(previousVisitStart);
   }
   const lifecycle = {
-    recall,
+    watchesIdentity:true, recall,
     ownsTiming: timing.owns,
     onHome: refreshHome,
     timeNotice: () => [uploadMessage.textContent, singleTab.textContent].filter(Boolean).join(' '),

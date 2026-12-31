@@ -2851,3 +2851,21 @@ test('green recall is blocked when Weekly Summary learns of disablement without 
   await expect(page.locator('#pieces-section')).toBeHidden();
   await peer.close();
 });
+
+test('green recall is masked during Orange identity revalidation including peer draws',async({page})=>{
+  const {open,sheet}=await assignCoordination(page,false);
+  await page.getByLabel('Interleave green practice').check();
+  await startSeededGroup(open,sheet);
+  await page.route('**/rpc/apply_orange_progress_v1',async route=>{
+    await page.evaluate(()=>{window.heldAuth=new Promise(()=>{});});
+    await route.fulfill({status:401,json:{}});
+  });
+  await sheet.getByText('Correct',{exact:true}).click();
+  const cancel=page.getByText('Stop checking');
+  await expect(cancel).toBeVisible();
+  await page.evaluate(seedRecallTurn);
+  await expect(page.locator('dialog.green-recall')).toBeHidden();
+  await cancel.click();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  await expect(page.locator('dialog.green-recall')).toBeHidden();
+});

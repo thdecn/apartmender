@@ -35,7 +35,7 @@ test.beforeEach(async ({page}) => {
     window.enter = async student => {
       window.owner = new AbortController();
       await openCoordinationSheet(document.querySelector('main'),{
-        student, store, recall:window.completeSet && {complete:window.completeSet}, signal:owner.signal, now:()=>window.time, random:()=>0.999,
+        student, store, recall:window.completeSet && {complete:window.completeSet,afterAcceptance:window.completeSet}, signal:owner.signal, now:()=>window.time, random:()=>0.999,
         onHome:result=>{window.finished=result;},
         clickFactory:onInterrupt=>{
           window.interruptAudio=onInterrupt;

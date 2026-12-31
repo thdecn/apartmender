@@ -6,20 +6,17 @@ const ids = trial.map(item => item.id);
 export function mountRecall(student, generation, root, peerChanged, independentActivity) {
   clearRecall(student, generation - 1);
   let pool = [], journal, continuation, retryAction;
-  let suspended = false;
-  const {dialog, toggle, warning, cue, controls, alert, retry, pause, render} = recallView(root,rate,dismiss);
-  pause.onclick = () => {
+  let suspended = false, masked = false;
+  const view = recallView(root,rate,dismiss);
+  view.pause.onclick = () => {
     suspended = true;
     retryAction = undefined;
-    toggle.checked = false;
-    warning.textContent = 'Recall paused in this tab. Saved prompts remain pending. Unsaved progress may be lost.';
+    view.suspend('Recall paused in this tab. Saved prompts remain pending. Unsaved progress may be lost.');
     dismiss();
   };
   function dismiss() {
-    if (!dialog.open) return;
-    dialog.close();
-    cue.textContent = '';
-    controls.replaceChildren();
+    if (!view.active()) return;
+    view.hide();
     const resume = continuation;
     continuation = undefined;
     resume?.();
@@ -29,10 +26,9 @@ export function mountRecall(student, generation, root, peerChanged, independentA
     root.hidden = !pool.length;
     if (!pool.length) {
       continuation = retryAction = undefined;
-      retry.onclick = null;
       return dismiss();
     }
-    if (suspended || independentActivity()) return;
+    if (suspended || masked || independentActivity()) return;
     if (!action && retryAction?.rating) {
       void rate(retryAction);
       return;
@@ -41,54 +37,46 @@ export function mountRecall(student, generation, root, peerChanged, independentA
       journal ??= recallJournal(student, generation, window.localStorage);
       const state = journal.update(pool,action ?? retryAction);
       retryAction = undefined;
-      render(state);
+      view.render(state);
     } catch {
-      if (dialog.open || (action?.earned)) {
+      if (view.active() || (action?.earned)) {
         retryAction = action ?? retryAction;
-        if (!dialog.open) dialog.showModal();
-        alert.textContent = 'Recall could not be saved. Check browser storage and retry.';
-        controls.hidden = true;
-        pause.hidden = retry.hidden = false;
-        retry.onclick = () => applyAction();
+        view.failure('Recall could not be saved. Check browser storage and retry.', () => applyAction());
         return;
       }
       if (action?.enabled !== undefined) {
         suspended = true;
-        toggle.checked = false;
-        warning.textContent = 'Preference not saved. Recall paused in this tab. Try again or reload.';
+        view.suspend('Preference not saved. Recall paused in this tab. Try again or reload.');
         return;
       }
-      toggle.disabled = true;
-      warning.textContent = 'Recall progress unavailable. Check browser storage and reload to retry.';
+      view.unavailable();
       dismiss();
     }
   }
   async function rate(action) {
     const current = journal;
     const save = () => {
-      if (current === journal && dialog.open) applyAction(action);
+      if (current === journal && view.active()) applyAction(action);
     };
     try { await withRatingTransaction(save); }
     catch {
-      if (current !== journal || !dialog.open) return;
-      alert.textContent = 'Could not reserve this rating. Retry or pause recall.';
-      pause.hidden = retry.hidden = false;
-      retry.onclick = () => rate(action);
+      if (current !== journal || !view.active()) return;
+      view.failure('Could not reserve this rating. Retry or pause recall.', () => rate(action));
     }
   }
-  toggle.onchange = () => {
+  view.toggle.onchange = () => {
     suspended = false;
-    applyAction({enabled:toggle.checked});
+    applyAction({enabled:view.toggle.checked});
   };
   function reconcile() {
     if (!pool.length) return;
-    const wasOpen = dialog.open;
+    const wasOpen = view.active();
     applyAction();
-    if (!wasOpen && dialog.open) peerChanged(true);
+    if (!wasOpen && view.active()) peerChanged(true);
   }
   const home = root.closest('#home');
   new MutationObserver(() => {
-    if (!home.hidden && !dialog.open) reconcile();
+    if (!home.hidden && !view.active()) reconcile();
   }).observe(home, {attributes:true, attributeFilter:['hidden']});
   window.addEventListener('storage', event => {
     if (event.key === null || (journal && event.key.startsWith(journal.key))) reconcile();
@@ -96,11 +84,17 @@ export function mountRecall(student, generation, root, peerChanged, independentA
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) reconcile();
   });
+  function hold(resume, action) {
+    if (!pool.length || suspended) return false;
+    applyAction(action);
+    if (view.active() && resume) continuation = resume;
+    return view.active();
+  }
   const recall = {
-    active: () => dialog.open,
+    active: () => view.active(),
     enabled: () => {
       try { return Boolean(!suspended && pool.length && journal?.enabled()); }
-      catch { return toggle.checked; }
+      catch { return view.toggle.checked; }
     },
     credit(receipt) {
       if (!pool.length || !journal) throw Error('Recall unavailable');
@@ -117,14 +111,10 @@ export function mountRecall(student, generation, root, peerChanged, independentA
       pool = eligible ? ids : [];
       applyAction();
     },
-    complete(resume, alreadyProcessed) {
-      if (!pool.length || suspended) return false;
-      // Early Orange receipts are durable before the attempt is removed.
-      if (alreadyProcessed) applyAction();
-      else applyAction({earned:recall.enabled(), receipt:crypto.randomUUID()});
-      if (dialog.open && resume) continuation = resume;
-      return dialog.open;
-    },
+    mask() { masked = true; view.hide(); },
+    unmask() { masked = false; reconcile(); },
+    complete: resume => hold(resume, {earned:recall.enabled(), receipt:crypto.randomUUID()}),
+    afterAcceptance: resume => hold(resume),
   };
   return recall;
 }

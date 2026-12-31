@@ -46,5 +46,29 @@ export function recallView(root, rate, dismiss) {
     }));
     if (!dialog.open) dialog.showModal();
   }
-  return {dialog, toggle, warning, cue, controls, alert, retry, pause, render};
+  return {
+    render, toggle, pause,
+    active: () => dialog.open,
+    hide() {
+      dialog.close();
+      retry.onclick = null;
+      cue.textContent = alert.textContent = '';
+      controls.replaceChildren();
+    },
+    suspend(message) {
+      toggle.checked = false;
+      warning.textContent = message;
+    },
+    unavailable() {
+      toggle.disabled = true;
+      warning.textContent = 'Recall progress unavailable. Check browser storage and reload to retry.';
+    },
+    failure(message, onRetry) {
+      if (!dialog.open) dialog.showModal();
+      alert.textContent = message;
+      controls.hidden = true;
+      pause.hidden = retry.hidden = false;
+      retry.onclick = onRetry;
+    },
+  };
 }
