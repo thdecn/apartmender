@@ -48,11 +48,15 @@ export async function verifiedGeneration(browserData, student, signal, onAccessL
   return result.outcome === 'generation_loaded' ? result.credentialGeneration : null;
 }
 
-export function coordinationStore({browserData, journal, signal, onAccessLost, onUnavailable, maskForAuth}) {
+export function coordinationStore({browserData, journal, signal, onAccessLost, onUnavailable, maskForAuth, recall, observeGeneration}) {
+  const journalOptions = {includeCredit:Boolean(recall)};
   const conflicts = new Map();
   const cleanup = new Set();
+  // These attempts already have a server receipt. Keep the original UUID
+  // for replay on reopen, but never block ordinary practice on recall storage.
+  const deferred = new Set();
   function removeAttempt(key) {
-    if (journal.forget(key)) {
+    if (journal.forget(key,journalOptions)) {
       cleanup.delete(key);
       conflicts.delete(key);
     } else cleanup.add(key);
@@ -62,6 +66,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
     if (operation) {
       const generation = await verifiedGeneration(browserData, scope.student, signal, onAccessLost);
       if (generation === null) throw Error('Generation unavailable');
+      observeGeneration?.(generation);
       if (journal.discardIfObsolete(generation)) {
         onAccessLost('unauthenticated');
         throw Error('Generation changed');
@@ -88,29 +93,59 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
     return data;
   }
 
-  async function apply(scope, operation, existingKey) {
+  async function apply(scope, operation, {existingKey, creditOnAcceptance, creditOnly} = {}) {
     signal.throwIfAborted();
     // Ready runs under timing ownership. Another tab may have queued a
     // rating since setup loaded. Reopen to replay it before advancing.
-    if (!existingKey && operation.action === 'ready' && journal.entries(scope.exerciseVersion)
-      .some(entry => entry.operation.operation_id !== operation.operation_id)) {
+    if (!existingKey && operation.action === 'ready' && journal.entries(scope.exerciseVersion,journalOptions)
+      .some(entry => !deferred.has(entry.key) && entry.operation.operation_id !== operation.operation_id)) {
       return {outcome:'reopen'};
     }
-    const key = existingKey ?? journal.save(scope.exerciseVersion, operation);
+    const key = existingKey ?? journal.save(scope.exerciseVersion, operation, {creditOnAcceptance});
     const result = await request(scope, operation);
     // Keep stale attempts through interrupted loads until the Student
     // acknowledges the conflict. Never rebase a rating onto another prompt.
     if (['stale','rejected'].includes(result.outcome)) {
+      if (creditOnly) {
+        removeAttempt(key);
+        return result;
+      }
       journal.quarantine(key, operation, result.outcome);
       conflicts.set(key, operation);
-    } else removeAttempt(key);
+    } else {
+      if (creditOnAcceptance && recall) {
+        // A failed receipt write leaves the accepted operation retryable.
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          try { recall.credit(operation.operation_id); break; }
+          catch {
+            if (attempt === 2) {
+              deferred.add(key);
+              return result;
+            }
+          }
+        }
+        deferred.delete(key);
+        if (existingKey || result.appliedRevision !== result.revision) recall.afterAcceptance();
+      }
+      removeAttempt(key);
+    }
     return result;
   }
 
   async function load(scope) {
-    for (const {key, operation, reason} of journal.entries(scope.exerciseVersion)) {
+    for (const {key, operation, reason, creditOnAcceptance, creditOnly} of journal.entries(scope.exerciseVersion,journalOptions)) {
+      // A cached client may have dismissed a rejection. Only replay a lone
+      // receipt once its revision has passed, so it cannot become a new edit.
+      if (creditOnly) {
+        const snapshot = await request(scope);
+        if (!validProgress(snapshot)) throw Error('Progress unavailable');
+        if (snapshot.revision <= operation.expected_revision) {
+          removeAttempt(key);
+          continue;
+        }
+      }
       if (reason) conflicts.set(key, operation);
-      else await apply(scope, operation, key);
+      else await apply(scope, operation, {existingKey:key, creditOnAcceptance, creditOnly});
     }
     return request(scope);
   }
@@ -122,7 +157,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
     if (cleanup.size) notices.push('Local cleanup failed. Select Dismiss notice to retry.');
     return notices.join(' ');
   }
-  return {load, apply, conflictNotice, memoryOnly:journal.memoryOnly,
+  return {load, apply, conflictNotice, recallDeferred:() => deferred.size > 0, memoryOnly:journal.memoryOnly,
     acknowledge() {
       for (const key of new Set([...conflicts.keys(), ...cleanup])) removeAttempt(key);
     }};

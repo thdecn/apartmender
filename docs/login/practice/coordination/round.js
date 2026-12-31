@@ -1,5 +1,5 @@
 import { pauseExpired } from '../session-recorder.js?coordination=1';
-import { describeGroup, exerciseVersion, ranges, shuffled } from './progress.js';
+import { describeGroup, exerciseVersion, finishesGroup, ranges, shuffled } from './progress.js?recall=1';
 
 export const limitMs = 120_000;
 // A second tap can land on the newly displayed prompt after a fast save.
@@ -7,7 +7,7 @@ const doubleTapMs = 350;
 
 // load(scope) and apply(scope, operation) return authoritative snapshots.
 // apply handles one action, including 'open', and deduplicates operation_id.
-export async function openRound({student, store, signal, checkpoint, onExpire, wallTime = Date.now, now = () => performance.now(),
+export async function openRound({student, store, signal, checkpoint, onExpire, completeSet, recallEnabled, wallTime = Date.now, now = () => performance.now(),
   timestamp = () => new Date().toISOString(), random = Math.random, id = () => crypto.randomUUID()}) {
   if (!student) throw new Error('Student context required');
   const scope = {student, exerciseVersion};
@@ -44,9 +44,32 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
     return phase === 'closed';
   }
   const canResume = () => phase === 'paused' && !pending;
+  let counted = false, recalling = false, afterRecall;
+  function countGroup(resume, completionKind = 'timeout') {
+    if (recalling) afterRecall = resume;
+    if (counted) return recalling;
+    counted = true;
+    recalling = Boolean(completeSet?.(() => {
+      recalling = false;
+      if (expireIfDue() || signal.aborted) return;
+      if (!interrupted) {
+        pausedAt = null;
+        pauseReason = undefined;
+        saveCheckpoint();
+      }
+      (afterRecall ?? resume)?.();
+      afterRecall = undefined;
+    }, completionKind));
+    if (recalling && pausedAt === null) {
+      pausedAt = wallTime();
+      pauseReason = 'recall';
+      saveCheckpoint();
+    }
+    return recalling;
+  }
   function tick() {
     if (expireIfDue()) return;
-    if (phase === 'playing' && used() >= limitMs) { stop(); browsing = current().start; phase = 'final'; }
+    if (phase === 'playing' && used() >= limitMs) { stop(); browsing = current().start; phase = 'final'; countGroup(); }
   }
   function showPrompt() {
     browsing = current().start;
@@ -61,11 +84,12 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
     }
     if (!interrupted && pausedAt !== null && since === null) saveCheckpoint();
     interrupted = true;
+    stop();
     tick();
-    if (phase === 'playing') { stop(); showPrompt(); }
+    if (phase === 'playing') showPrompt();
     if (phase === 'final') phase = 'paused';
   }
-  signal.addEventListener('abort', () => { stop(); phase = 'closed'; }, {once: true});
+  signal.addEventListener('abort', () => { stop(); tick(); phase = 'closed'; }, {once: true});
 
   // Keep the entire request, including the original attempt instant, until
   // acknowledged. A failed next-group open must never resubmit a rating.
@@ -75,7 +99,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
     try {
       while (pending && !signal.aborted) {
         const {operation, onApplied} = pending;
-        const result = await store.apply(scope, operation);
+        const result = await store.apply(scope, operation, {creditOnAcceptance:pending.creditOnAcceptance});
         if (signal.aborted || expireIfDue()) return;
         pending = null;
         if (['rejected','reopen'].includes(result.outcome)) {
@@ -98,25 +122,42 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
   function enqueue(action, onApplied) {
     const setup = action === 'ready';
     const finalAttempt = phase === 'final' && action !== 'graduate';
-    pending = {onApplied, operation: {
+    // Keep local completion metadata outside the RPC for lost-response replay.
+    const completesSetBeforeTimeout = phase === 'playing' && finishesGroup(progress, order[index], action);
+    pending = {onApplied:() => onApplied(completesSetBeforeTimeout),
+      creditOnAcceptance:completesSetBeforeTimeout && recallEnabled?.(), operation: {
       expected_revision: progress.revision, operation_id: id(),
       performed_at: finalAttempt ? new Date(lastActiveAt).toISOString() : timestamp(),
       action, group_first: setup ? null : order[index].first, tempo: setup ? bpm : null,
     }};
   }
   function enter() {
+    counted = false;
     elapsed = 0;
     if (!order[index]) { phase = 'complete'; return; }
     phase = 'opening';
     enqueue('open', showPrompt);
   }
-  function advance() {
+  function advance(completionKind) {
+    // At timeout the group is already stopped for its final rating. An
+    // earlier successful finish must hold the next open until recall ends.
+    if (countGroup(() => {
+      if (expireIfDue() || signal.aborted) return;
+      nextGroup();
+      void flush().catch(() => {}); // Retry save remains available.
+    }, completionKind)) {
+      phase = 'recall';
+      return;
+    }
+    nextGroup();
+  }
+  function nextGroup() {
     prior += elapsed;
     index++;
     enter();
   }
   function canRate() {
-    return !pending && (phase === 'playing' || phase === 'final') && now() >= acceptAfter;
+    return !recalling && !pending && (phase === 'playing' || phase === 'final') && now() >= acceptAfter;
   }
   return {
     snapshot() {
@@ -175,18 +216,21 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
       tick();
       if (!canRate() || !current().ratings.includes(action)) return;
       acceptAfter = now() + doubleTapMs;
-      const final = phase === 'final';
       stop();
-      enqueue(action, () => {
+      // The clock may cross the deadline between tick() and stop(). Use
+      // the frozen elapsed value for both the attempt and its set credit.
+      tick();
+      const final = phase === 'final';
+      enqueue(action, early => {
         // Only a chaining or repair attempt can continue this visit.
-        if (final || progress.groups[order[index].first].stage === 'retrieve') advance();
+        if (final || early) advance('accepted');
         else showPrompt();
       });
       return flush();
     },
     skipFinal() {
       tick();
-      if (phase !== 'final' || pending) return;
+      if (recalling || phase !== 'final' || pending) return;
       acceptAfter = now() + doubleTapMs;
       advance();
       return flush();

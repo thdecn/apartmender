@@ -1,7 +1,8 @@
-import { clearRevokedPractice } from '../docs/login/practice/revocation.js';
+import {fakeStorage} from '../e2e/recall-storage.js';
+import { clearRevokedPractice, resumePracticeCleanup, studentRevocation } from '../docs/login/practice/revocation.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { attemptJournal, clearAttempts } from '../docs/login/practice/coordination/attempts.js';
+import { attemptJournal, clearAttempts } from '../docs/login/practice/coordination/attempts.js?recall=1';
 import { coordinationStore } from '../docs/login/practice/coordination/store.js';
 import { exerciseVersion } from '../docs/login/practice/coordination/progress.js';
 import { memoryStore } from '../e2e/coordination-store.js';
@@ -213,4 +214,200 @@ test('memory-only quarantine still removes an earlier durable copy',() => {
     assert.equal(journal.forget(key),true);
     assert.equal(storage[key],undefined);
   } finally { delete globalThis.window; }
+});
+
+async function earlyFinish(student) {
+  const scope={student,exerciseVersion}, journal=attemptJournal(student,1);
+  const backend=memoryStore(), receipts=[];
+  const data=await backend.load(scope);
+  data.groups[4].streak=4;
+  backend.seed(scope,data);
+  function open(creditRecall,afterApply) {
+    return coordinationStore({journal,signal:new AbortController().signal,recall:{credit:creditRecall,afterAcceptance(){}},browserData:{
+      async readPracticeGeneration(){return {outcome:'generation_loaded',credentialGeneration:1};},
+      async coordinationProgress(student,exercise,operation){
+        if(!operation) return {data:await backend.load(scope)};
+        const result=await backend.apply(scope,operation);
+        afterApply?.();
+        return {data:result};
+      }
+    }});
+  }
+  return {scope,journal,backend,receipts,open};
+}
+
+test('replay of an accepted early completion recovers its receipt exactly once',async()=>{
+  const {scope,journal,backend,receipts,open:connect}=await earlyFinish('early');
+  let drop=true;
+  const open=()=>connect(id=>{
+    if(receipts.length<2){receipts.push('retry');throw Error('quota');}
+    receipts.push(id);
+  },()=>{if(drop){drop=false;throw Error('offline');}});
+  const operation={operation_id:'finish',group_first:4,expected_revision:0,action:'correct',performed_at:new Date().toISOString()};
+  await assert.rejects(open().apply(scope,operation,{creditOnAcceptance:true}),/offline/);
+  const blocked=open();
+  await blocked.load(scope);
+  assert.equal(blocked.recallDeferred(),true);
+  assert.equal((await blocked.apply(scope,{operation_id:'next',expected_revision:1,action:'ready',tempo:50})).outcome,'applied');
+  assert.equal(journal.pending(),true);
+  await open().load(scope);
+  await open().load(scope);
+  assert.deepEqual(receipts,['retry','retry','finish']);
+  assert.deepEqual(backend.writes.map(row=>row.operation_id),['finish','next']);
+});
+
+test('a cached client retiring the ordinary attempt leaves its replayable recall receipt',async t=>{
+  const storage=fakeStorage();
+  globalThis.window={localStorage:storage};
+  t.after(()=>delete globalThis.window);
+  const {scope,journal,backend,receipts,open}=await earlyFinish('cached');
+  const operation={operation_id:'retired',group_first:4,expected_revision:0,action:'correct',performed_at:new Date().toISOString()};
+  const key=journal.save(exerciseVersion,operation,{creditOnAcceptance:true});
+  await backend.apply(scope,JSON.parse(storage.getItem(key)).operation);
+  // A cached store reads and retires only the primary operation.
+  assert.equal(journal.entries(exerciseVersion).length,1);
+  journal.forget(key);
+  assert.equal(journal.entries(exerciseVersion).length,0);
+  let fail=true;
+  const store=open(id=>{if(fail){fail=false;throw Error('quota');}receipts.push(id);});
+  await store.load(scope);
+  assert.deepEqual(receipts,['retired']);
+  assert.equal(backend.writes.length,1);
+  assert.equal(journal.pending(),false);
+});
+
+test('cleanup survives navigation and never widens the rejected generation',async()=>{
+  const storage=fakeStorage(), sessionStorage=fakeStorage();
+  const old='apartmender:recall:k545-v1:old:1:option';
+  const recent='apartmender:recall:k545-v1:old:2:option';
+  storage[old]=storage[recent]='{}';
+  const remove=storage.removeItem;
+  storage.removeItem=()=>{throw Error('interrupted');};
+  globalThis.window={localStorage:storage,sessionStorage};
+  try {
+    let signedOut=false;
+    await clearRevokedPractice('old',1,[],{
+      sessionIdentity:async()=>({userId:'old'}),
+      readPracticeGeneration:async()=>({outcome:'account_denied'}),
+      signOut:async()=>{signedOut=true;},
+    });
+    assert.equal(signedOut,true);
+    globalThis.window.sessionStorage=fakeStorage(); // A fresh tab only inherits durable storage.
+    storage.removeItem=remove;
+    const calls=[];
+    await resumePracticeCleanup(student=>[{clear:async cutoff=>calls.push([student,cutoff])}]);
+    await resumePracticeCleanup(()=>assert.fail('already cleared'));
+    assert.deepEqual(calls,[['old',1]]);
+    assert.equal(storage[old],undefined);
+    assert.equal(storage[recent],'{}');
+  } finally {delete globalThis.window;}
+});
+
+test('peer confirmation protects newer volatile work after rejection',async()=>{
+  const old=attemptJournal('peer',1), recent=attemptJournal('peer',2);
+  old.save(exerciseVersion,{operation_id:'prior'});
+  recent.save(exerciseVersion,{operation_id:'current'});
+  const data={sessionIdentity:async()=>({userId:'peer'}),readPracticeGeneration:async()=>({outcome:'retry'})};
+  const revocation=studentRevocation({student:'peer',recorders:[],browserData:data});
+  await revocation.verifyPeer(1);
+  assert.equal(old.pending(),true);
+  data.readPracticeGeneration=async()=>({outcome:'account_denied'});
+  await revocation.verifyPeer(1);
+  assert.equal(old.pending(),false);
+  assert.equal(recent.pending(),true);
+  clearAttempts('peer');
+});
+
+test('a summary purge failure keeps the rejection retryable after navigation',async()=>{
+  const storage=fakeStorage(),sessionStorage=fakeStorage();
+  const key='apartmender-weekly-summary-v1:old';
+  storage[key]='cached';
+  const remove=storage.removeItem;
+  storage.removeItem=function(name){if(name===key)throw Error('locked'); remove.call(this,name);};
+  globalThis.window={localStorage:storage,sessionStorage};
+  try {
+    await clearRevokedPractice('old',1,[],{sessionIdentity:async()=>({userId:'other'})});
+    assert.equal(storage[key],'cached');
+    storage.removeItem=remove;
+    await resumePracticeCleanup(()=>[]);
+    assert.equal(storage[key],undefined);
+  } finally {delete globalThis.window;}
+});
+
+test('mixed-cache revocation clears old and current memory journals through the rejected cutoff',async()=>{
+  const legacy=await import('../docs/login/practice/coordination/attempts.js');
+  const old=legacy.attemptJournal('mixed',1);
+  old.save(exerciseVersion,{operation_id:'legacy'});
+  const live=attemptJournal('mixed',1);
+  live.save(exerciseVersion,{operation_id:'live'});
+  let signedOut=false;
+  globalThis.window={localStorage:fakeStorage(),sessionStorage:fakeStorage(),location:{replace(){}}};
+  try {
+    await clearRevokedPractice('mixed',1,[],{
+      sessionIdentity:async()=>({userId:'mixed'}),
+      readPracticeGeneration:async()=>({outcome:'account_denied'}),
+      signOut:async()=>{signedOut=true;},
+    },()=>legacy.hasMemoryAttempts('mixed'));
+    assert.equal(old.pending(),false);
+    assert.equal(live.pending(),false);
+    assert.equal(signedOut,true);
+  } finally {delete globalThis.window;}
+});
+
+test('a dismissed cached rejection cannot become an accepted fifth Correct later',async t=>{
+  const storage=fakeStorage();
+  globalThis.window={localStorage:storage};
+  t.after(()=>delete globalThis.window);
+  const {scope,journal,backend,receipts,open}=await earlyFinish('dismissed');
+  const operation={operation_id:'rejected',group_first:4,expected_revision:0,action:'correct',performed_at:new Date().toISOString()};
+  const key=journal.save(exerciseVersion,operation,{creditOnAcceptance:true});
+  // Old clients quarantine and dismiss only the primary, leaving credit: intact.
+  storage.setItem(key,JSON.stringify({operation,reason:'rejected'}));
+  storage.removeItem(key);
+  const store=open(id=>receipts.push(id));
+  const result=await store.load(scope);
+  assert.equal(result.groups[4].streak,4);
+  assert.equal(backend.writes.length,0);
+  assert.deepEqual(receipts,[]);
+  assert.equal(journal.pending(),false);
+});
+
+test('an offline peer rechecks the rejected generation on reconnect',async t=>{
+  const events=new EventTarget();
+  const previous=globalThis.addEventListener;
+  globalThis.addEventListener=events.addEventListener.bind(events);
+  t.after(()=>{if(previous)globalThis.addEventListener=previous;else delete globalThis.addEventListener;});
+  let online=false;
+  const cleared=[];
+  const revocation=studentRevocation({student:'offline',recorders:[{clear:async through=>cleared.push(through)}],browserData:{
+    sessionIdentity:async()=>({userId:'offline'}),
+    readPracticeGeneration:async()=>online?{outcome:'generation_loaded',credentialGeneration:3}:{outcome:'practice_unavailable'}
+  }});
+  await revocation.verifyPeer(1);
+  assert.deepEqual(cleared,[]);
+  online=true;
+  events.dispatchEvent(new Event('online'));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(cleared,[1]);
+});
+
+test('duplicate peer notice retries a deferred sign-out without repeating cleanup',async t=>{
+  let redirects=0;
+  globalThis.window={localStorage:fakeStorage(),sessionStorage:fakeStorage(),location:{replace(){redirects++;}}};
+  t.after(()=>delete globalThis.window);
+  let reads=0, signs=0, clears=0;
+  const revocation=studentRevocation({student:'delayed',recorders:[{clear:async()=>clears++}],browserData:{
+    sessionIdentity:async()=>({userId:'delayed'}),
+    readPracticeGeneration:async()=>({outcome:[2,3].includes(++reads)?'practice_unavailable':'account_denied'}),
+    signOut:async()=>({outcome:++signs===1?'logout_failed':'signed_out'})
+  }});
+  await revocation.verifyPeer(1);
+  assert.equal(signs,0);
+  await revocation.verifyPeer(1);
+  assert.equal(signs,1);
+  assert.equal(redirects,0);
+  await revocation.verifyPeer(1);
+  assert.equal(signs,2);
+  assert.equal(redirects,1);
+  assert.equal(clears,1);
 });

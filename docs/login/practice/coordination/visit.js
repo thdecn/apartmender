@@ -1,15 +1,17 @@
 import { resumeCheckpoint, timingCheckpoint, writeCheckpoint } from "../../../practice-pause.js";
-import { openCoordinationSheet } from './sheet.js?handoff=1&recovery=1';
-import { coordinationStore } from './store.js';
+import { openCoordinationSheet } from './sheet.js?handoff=1&recovery=1&recall=1';
+import { coordinationStore } from './store.js?recall=1';
 
 // Keep the host busy until the sheet and its single instruction have closed.
 export async function coordinationVisit({piece, lifecycle, browserData, student, controller, openJournal, onAccessLost, checkDeniedSlot}) {
   const {signal} = controller;
+  // A cached Practice entry predates the shared identity watcher.
+  const unwatch = lifecycle.watchesIdentity ? null :
+    browserData.watchPracticeIdentity(student, () => onAccessLost('identity_changed'));
   const root = document.querySelector('#coordination');
   const home = document.querySelector('#home');
   let leave, opening, finishing, denied = false;
   const done = new Promise(resolve => { leave = resolve; });
-  const unwatch = browserData.watchPracticeIdentity(student, () => onAccessLost('identity_changed'));
   function start(changed) {
     opening = lifecycle.open(piece, signal, async owns => {
       await changed(owns);
@@ -66,6 +68,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
     const journal = await Promise.race([openJournal(signal), done]);
     if (!journal || signal.aborted) return;
     const store = coordinationStore({browserData, journal, signal, onAccessLost,
+      recall:lifecycle.recall, observeGeneration:lifecycle.observeGeneration,
       maskForAuth() {
         root.hidden = true;
         dismissAuth = lifecycle.accessScreen(leave);
@@ -80,7 +83,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
         leave();
       }});
     const mounted = openCoordinationSheet(root, {student, store, signal, start, checkpoint, resume,
-      onHome:returnHome, onComplete:finish, timeNotice:lifecycle.timeNotice});
+      recall:lifecycle.recall, onHome:returnHome, onComplete:finish, timeNotice:lifecycle.timeNotice});
     await Promise.race([mounted, done]);
     await done;
   } catch {
@@ -101,7 +104,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
       if (denied) await checkDeniedSlot(piece);
     } finally {
       await finished;
-      unwatch();
+      unwatch?.();
       home.hidden = false;
     }
   }

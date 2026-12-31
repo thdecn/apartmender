@@ -40,8 +40,11 @@ async function openStudent(page) {
   await page.route('**/login/supabase.js?*', route => route.fulfill({contentType:'text/javascript',body:`
     import {createBrowserData} from '/login/browser-data.js?auth=operator-onboarding-v1&passages=1';
     const user = {id:'${student}'};
-    const auth = {getUser:async()=>({data:{user}}), getSession:async()=>window.heldAuth ?? ({data:{session:{access_token:window.testToken ?? 'fixture-token',user:{id:sessionStorage.getItem('test-actor') ?? user.id}}}}),
-      onAuthStateChange(cb){queueMicrotask(()=>cb('INITIAL_SESSION',{user}));return {data:{subscription:{unsubscribe(){}}}};}};
+    const auth = {getUser:async()=>({data:{user:window.testUser ?? user}}), getSession:async()=>window.heldAuth ?? ({data:{session:{access_token:window.testToken ?? 'fixture-token',user:{id:sessionStorage.getItem('test-actor') ?? user.id}}}}),
+      onAuthStateChange(cb){const listeners=window.authListeners??=new Set();
+        listeners.add(cb);
+        queueMicrotask(()=>cb('INITIAL_SESSION',{user}));
+        return {data:{subscription:{unsubscribe(){listeners.delete(cb);}}}};}};
     const client = {auth, rpc(name,args){
       const headers = {};
       return {
@@ -528,7 +531,7 @@ async function startSeededGroup(open,sheet) {
   await expect(sheet).toContainText('2/5 correct');
 }
 
-async function assignCoordination(page, loseResponse = true) {
+async function assignCoordination(page, loseResponse = true, expectedGroup = 18) {
   const slot = {...makeSlot(3,'together',null,null),slug:'mozart-k545-1-orange'};
   slot.assignmentId = '77777777-7777-4777-8777-777777777777';
   slots[1] = slot;
@@ -539,10 +542,10 @@ async function assignCoordination(page, loseResponse = true) {
   }
   Object.assign(snapshot.groups[18], {start:20,streak:2});
   store.seed(scope, snapshot);
-  return coordinationDevice(page,store,scope,loseResponse);
+  return coordinationDevice(page,store,scope,loseResponse,expectedGroup);
 }
 
-async function coordinationDevice(page, store, scope, loseResponse = false) {
+async function coordinationDevice(page, store, scope, loseResponse = false, expectedGroup = 18) {
   const account = {expected_student:student,exercise:exerciseVersion};
   await page.route('**/rpc/student_orange_progress_v1', async route => {
     expect(route.request().postDataJSON()).toEqual(account);
@@ -552,7 +555,7 @@ async function coordinationDevice(page, store, scope, loseResponse = false) {
     const args = route.request().postDataJSON();
     expect(args).toEqual({...account, expected_revision:expect.any(Number), operation_id:expect.any(String),
       action:expect.any(String), performed_at:expect.any(String),
-      group_first:args.action === 'ready' ? null : 18, tempo:args.action === 'ready' ? expect.any(Number) : null});
+      group_first:args.action === 'ready' ? null : expectedGroup, tempo:args.action === 'ready' ? expect.any(Number) : null});
     const {expected_student,exercise,...operation} = args;
     const json = await store.apply(scope, operation);
     if (loseResponse && operation.action === 'correct' && json.outcome === 'applied') return route.abort();
@@ -1312,7 +1315,7 @@ test('coordination Ready waits for a rating queued in another tab after setup',a
   await open();
   await expect(sheet.getByText('Ready',{exact:true})).toBeVisible();
   await page.evaluate(async ({student,exerciseVersion}) => {
-    const {attemptJournal} = await import('/login/practice/coordination/attempts.js');
+    const {attemptJournal} = await import('/login/practice/coordination/attempts.js?recall=1');
     attemptJournal(student,1).save(exerciseVersion,{operation_id:crypto.randomUUID(),expected_revision:0,
       performed_at:new Date().toISOString(),action:'correct',group_first:18,tempo:null});
   },scope);
@@ -2834,6 +2837,281 @@ test('handoff: query denied during Home recovery preserves a live peer and permi
   await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([4]);
 });
 
+async function enableRecall(page) {
+  slots=[redSlot(),null,null];
+  await page.reload();
+  await page.getByLabel('Interleave green practice').check();
+}
+
+test('green recall combines timed visits, freezes while off and restores the same unrated cue', async ({page}) => {
+  slots = [redSlot(),null,null];
+  const {open,sheet,scope,store} = await assignCoordination(page,false);
+  const toggle = page.getByLabel('Interleave green practice');
+  const prompt = page.locator('dialog.green-recall');
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await page.reload();
+  await expect(toggle).toBeChecked();
+  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+60000)));
+  async function red(count) {
+    await startTimedRed(page,120000);
+    for(let i=1;i<count;i++) await page.clock.fastForward(120000);
+    if (count < 3) await page.locator('#home-btn').click();
+    await expect(toggle).toBeVisible();
+  }
+  async function orange() {
+    await startSeededGroup(open,sheet);
+    await page.clock.fastForward(120000);
+    await sheet.getByText('Finish group without rating',{exact:true}).click();
+    await sheet.getByText('Home',{exact:true}).click();
+  }
+  await red(3);
+  await orange();
+  await red(1);
+  await toggle.uncheck();
+  await red(1);
+  await orange();
+  await page.reload();
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await red(1);
+  await startSeededGroup(open,sheet);
+  await sheet.getByText('Metronome',{exact:true}).click();
+  await page.clock.fastForward(120000);
+  await expect(prompt).toBeVisible();
+  await expect(sheet.getByText('Metronome',{exact:true})).toHaveAttribute('aria-pressed','true');
+  const cue = await prompt.locator('h2').innerText();
+  expect(cue).toMatch(/^Play bars (1–5|5–10) from memory\.$/);
+  const saved = await store.load(scope);
+  await page.reload();
+  await expect(prompt.locator('h2')).toHaveText(cue);
+  await prompt.getByText('Easy').click();
+  await expect(prompt).toBeHidden();
+  expect(await store.load(scope)).toEqual(saved);
+  await expect(toggle).toBeChecked();
+  await expect(redExerciseButton(page)).toBeVisible();
+});
+
+test('green recall holds the next timed card without adding practice time',async({page})=>{
+  await page.clock.install();
+  await enableRecall(page);
+  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+60000)));
+  for (let visit=0;visit<2;visit++) {
+    await startTimedRed(page,120000);
+    await page.clock.fastForward(120000);
+    await page.clock.fastForward(120000);
+    await expect(redExerciseButton(page)).toBeVisible();
+  }
+  await startTimedRed(page,120000);
+  const prompt = page.locator('dialog.green-recall');
+  await expect(prompt).toBeVisible();
+  await page.clock.fastForward(180000);
+  await prompt.getByText('Effort').click();
+  await expect(prompt).toBeHidden();
+  await expect(page.locator('#practice')).not.toHaveAttribute('inert','');
+  await page.clock.fastForward(5000);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(row=>row.durationSeconds)).toEqual([360,360,125]);
+});
+
+const recallPrefix=(owner,generation)=>'apartmender:recall:k545-v1:'+owner+':'+(generation===undefined?'':generation+':');
+const recallKey=recallPrefix(student,1);
+function seedRecallTurn(input) {
+  const {key,count=7,notify=true}=typeof input==='string'?{key:input}:input;
+  for(let i=0;i<count;i++) localStorage.setItem(key+'set:'+crypto.randomUUID(),'1');
+  if(notify) dispatchEvent(new StorageEvent('storage',{key}));
+  return key;
+}
+
+test('green recall pauses for a peer turn, retries failed storage and masks on identity loss',async({page})=>{
+  await page.clock.install();
+  await enableRecall(page);
+  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+60000)));
+  await startTimedRed(page,1000);
+  const key=await page.evaluate(seedRecallTurn,recallKey);
+  await page.evaluate(key=>{
+    const set=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(name,value){
+      if(name.startsWith(key+'rating:')) { Storage.prototype.setItem=set;throw Error('quota'); }
+      return set.call(this,name,value);
+    };
+  },key);
+  const prompt=page.locator('dialog.green-recall');
+  await prompt.getByText('Easy').click();
+  await expect(prompt.getByRole('alert')).toContainText('retry');
+  await page.clock.fastForward(125000);
+  await prompt.getByText('Retry save').click();
+  await expect(prompt).toBeHidden();
+  await expect(page.locator('#practice')).not.toHaveAttribute('inert','');
+  await expect(page.locator('#practice-timer-value')).toHaveText('1:59');
+  await page.evaluate(seedRecallTurn,recallKey);
+  await page.evaluate(()=>{for(const cb of window.authListeners)cb('SIGNED_OUT',null);});
+  await expect(prompt).toBeHidden();
+  await expect(page.locator('#recall')).toBeHidden();
+  expect(uploads).toHaveLength(0);
+  await page.reload();
+  await expect.poll(()=>uploads.map(row=>row.durationSeconds)).toEqual([1]);
+});
+
+for(const locks of [true,false]) test('green recall keeps a concurrent receipt and accepts one rating across two tabs, locks='+locks,async({page})=>{
+  const peer=await page.context().newPage();
+  if(!locks) await peer.addInitScript(()=>Object.defineProperty(navigator,'locks',{value:undefined}));
+  await openStudent(peer);
+  await enableRecall(page);
+  await peer.reload();
+  await expect(peer.getByLabel('Interleave green practice')).toBeChecked();
+  const key=await page.evaluate(seedRecallTurn,recallKey);
+  const dialog=tab=>tab.locator('dialog.green-recall');
+  await expect(dialog(peer)).toBeVisible();
+  await page.reload();
+  await expect(dialog(page)).toBeVisible();
+  await expect(dialog(page).locator('h2')).toHaveText(await dialog(peer).locator('h2').innerText());
+  await Promise.all([page,peer].map((tab,index)=>tab.evaluate(({key,index})=>{
+    window.ratingWrites=[];
+    const write=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(name,value){
+      if(name.startsWith(key+'rating:')) window.ratingWrites.push(value);
+      return write.call(this,name,value);
+    };
+    if(index) localStorage.setItem(key+'set:late','1');
+    document.querySelectorAll('dialog.green-recall button')[index]?.click();
+  },{key,index})));
+  for(const tab of [peer,page]) await expect(dialog(tab)).toBeHidden();
+  const writes=(await Promise.all([page,peer].map(tab=>tab.evaluate(()=>window.ratingWrites)))).flat();
+  expect(writes).toEqual([await page.evaluate(key=>localStorage.getItem(key+'rating:1'),key)]);
+  await peer.evaluate(key=>{
+    for(let n=0;n<6;n++) localStorage.setItem(key+'set:next'+n,'1');
+  },key);
+  await expect(dialog(page)).toBeVisible();
+  await peer.close();
+});
+
+test('green recall lets a student leave a failed rating pending and return to Home',async({page})=>{
+  await enableRecall(page);
+  await page.evaluate(seedRecallTurn,recallKey);
+  await page.reload();
+  const dialog=page.locator('dialog.green-recall');
+  await expect(dialog).toBeVisible();
+  const cue=await dialog.locator('h2').innerText();
+  await page.evaluate(()=>{Storage.prototype.setItem=()=>{throw Error('quota');};});
+  await dialog.getByText('Easy').click();
+  await dialog.getByText('Pause recall for this tab').click();
+  await expect(redExerciseButton(page)).toBeVisible();
+  await page.reload();
+  await expect(dialog.locator('h2')).toHaveText(cue);
+});
+
+test('green recall defers a peer prompt until Warm Up closes and honors a failed opt-out locally',async({page})=>{
+  await enableRecall(page);
+  const toggle=page.getByLabel('Interleave green practice');
+  await page.evaluate(()=>{
+    document.querySelector('#home').hidden=true;
+    document.querySelector('#warm-up').hidden=false;
+  });
+  await page.evaluate(seedRecallTurn,recallKey);
+  const dialog=page.locator('dialog.green-recall');
+  await expect(dialog).toBeHidden();
+  await page.evaluate(()=>{
+    document.querySelector('#warm-up').hidden=true;
+    document.querySelector('#home').hidden=false;
+  });
+  await dialog.getByText('Easy').click();
+  await expect(dialog).toBeHidden();
+  await page.evaluate(()=>{
+    const write=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(name,value){
+      if(name.endsWith(':option')){Storage.prototype.setItem=write;throw Error('quota');}
+      return write.call(this,name,value);
+    };
+  });
+  await toggle.uncheck();
+  await expect(page.locator('#recall')).toContainText('paused in this tab');
+  await page.evaluate(seedRecallTurn,recallKey);
+  await expect(dialog).toBeHidden();
+});
+
+for(const activity of ['warm-up','ear-training']) test('green recall is actionable when reopening a saved '+activity+' route',async({page})=>{
+  await enableRecall(page);
+  await page.evaluate(seedRecallTurn,recallKey);
+  await page.route('**/rpc/student_'+activity.replace('-','_')+'_v1',route=>route.fulfill({json:{enabled:true}}));
+  await page.evaluate(activity=>history.replaceState(null,'','#'+activity+'/student'),activity);
+  await page.reload();
+  const dialog=page.locator('dialog.green-recall');
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('#home')).toBeVisible();
+  await dialog.getByText('Easy').click();
+  await expect(dialog).toBeHidden();
+});
+
+for (const outcome of ['hard_revoked','missing_identity']) test('green recall cleans only the rejected generation from Weekly Summary on '+outcome,async({page})=>{
+  const prefix=recallPrefix(student);
+  await seedBothQueues(page);
+  await page.evaluate(prefix=>{
+    for(const n of [1,2]) localStorage.setItem(prefix+n+':option','{}');
+  },prefix);
+  await page.route('**/rpc/student_ingest_practice_session_v1',route=>route.fulfill({json:{contractVersion:1,outcome}}));
+  await page.goto(site.origin+'/login/practice/weekly-summary/');
+  await expect.poll(()=>page.evaluate(prefix=>[1,2].map(n=>localStorage.getItem(prefix+n+':option')),prefix)).toEqual([null,'{}']);
+});
+
+test('green recall masks an actor mismatch on activity refresh without an auth callback',async({page})=>{
+  await enableRecall(page);
+  const key=await page.evaluate(seedRecallTurn,recallKey);
+  await expect(page.locator('dialog.green-recall')).toBeVisible();
+  await page.evaluate(()=>{
+    window.testUser={id:crypto.randomUUID()};
+    sessionStorage.setItem('test-actor',window.testUser.id);
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.locator('dialog.green-recall')).toBeHidden();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  expect(await page.evaluate(key=>localStorage.getItem(key+'rating:1'),key)).toBeNull();
+});
+
+test('green recall clears obsolete progress on verified generation change',async({page})=>{
+  await enableRecall(page);
+  const key=await page.evaluate(seedRecallTurn,recallKey);
+  await page.route('**/rpc/student_practice_generation_v1',route=>route.fulfill({json:{contractVersion:1,outcome:'generation',credentialGeneration:2}}));
+  await page.reload();
+  await expect(redExerciseButton(page)).toBeVisible();
+  expect(await page.evaluate(key=>Object.keys(localStorage).some(name=>name.startsWith(key)),key)).toBe(false);
+});
+
+test('green recall is blocked when Weekly Summary learns of disablement without BroadcastChannel', async({page,context})=>{
+  const peer=await context.newPage();
+  await openStudent(peer);
+  await enableRecall(page);
+  await page.evaluate(seedRecallTurn,recallKey);
+  await expect(page.locator('dialog.green-recall')).toBeVisible();
+  await seedBothQueues(page);
+  await peer.addInitScript(()=>{ window.BroadcastChannel=undefined; });
+  await peer.route(/\/rpc\/student_ingest_practice_session_v[12]$/,route=>route.fulfill({json:{
+    contractVersion:route.request().postDataJSON().payload.eventVersion,outcome:'disabled'
+  }}));
+  await peer.goto(site.origin+'/login/practice/weekly-summary/');
+  await expect(page.locator('dialog.green-recall')).toBeHidden();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  await peer.close();
+});
+
+test('green recall is masked during Orange identity revalidation including peer draws',async({page})=>{
+  const {open,sheet}=await assignCoordination(page,false);
+  await page.getByLabel('Interleave green practice').check();
+  await startSeededGroup(open,sheet);
+  await page.route('**/rpc/apply_orange_progress_v1',async route=>{
+    await page.evaluate(()=>{window.heldAuth=new Promise(()=>{});});
+    await route.fulfill({status:401,json:{}});
+  });
+  await sheet.getByText('Correct',{exact:true}).click();
+  const cancel=page.getByText('Stop checking');
+  await expect(cancel).toBeVisible();
+  await page.evaluate(seedRecallTurn,recallKey);
+  await expect(page.locator('dialog.green-recall')).toBeHidden();
+  await cancel.click();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  await expect(page.locator('dialog.green-recall')).toBeHidden();
+});
+
 test('New Material shows Retry instead of day one when the saved schedule is inaccessible',async({page})=>{
   const {root,open,click} = await assignMaterial(page);
   await page.evaluate(({student,id})=>{
@@ -2992,11 +3270,465 @@ test('New Material blocks an account denial even when the rejected upload predat
   await open();
   await root.getByLabel('Bars 46–49 direction').selectOption('backward');
   await peer.evaluate(async student=>{
-    const {notifyPracticeTabs} = await import('/login/practice/revocation.js?material=1');
+    const {notifyPracticeTabs} = await import('/login/practice/revocation.js?material=1&recall=1');
     notifyPracticeTabs(null,student,'hard_revoked',1);
   },student);
   await expect(root).toBeHidden();
   await expect(page.locator('#pieces-section')).toBeHidden();
   const key = 'apartmender.material.v1.'+student+'.2.'+slots[2].instructionId+'.46.direction';
   expect(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).value,key)).toBe('backward');
+});
+
+function restoreAsAnotherStudent() {
+  dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+  sessionStorage.setItem('test-actor',crypto.randomUUID());
+  window.heldAuth=new Promise(()=>{});
+  dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+}
+
+test('green recall is hidden before a cached Home can restore for another student',async({page})=>{
+  await enableRecall(page);
+  const key=await page.evaluate(seedRecallTurn,recallKey);
+  await expect(page.locator('dialog.green-recall')).toBeVisible();
+  await page.evaluate(restoreAsAnotherStudent);
+  expect(await page.evaluate(key=>{
+    return [document.querySelector('dialog.green-recall').open, localStorage.getItem(key+'rating:1')];
+  },key)).toEqual([false,null]);
+});
+
+test('green recall checks the current student before rating without an auth callback',async({page})=>{
+  await enableRecall(page);
+  const key=await page.evaluate(seedRecallTurn,recallKey);
+  await page.evaluate(()=>sessionStorage.setItem('test-actor',crypto.randomUUID()));
+  await page.locator('dialog.green-recall').getByText('Easy').click();
+  await expect(page.locator('dialog.green-recall')).toBeHidden();
+  expect(await page.evaluate(key=>localStorage.getItem(key+'rating:1'),key)).toBeNull();
+});
+
+test('green recall defers a peer prompt until leaving New Material',async({page})=>{
+  await enableRecall(page);
+  const {root,open,click}=await assignMaterial(page);
+  await open();
+  await click(/Bars 46/);
+  await click('Start');
+  await expect(root).toContainText('Pause');
+  await page.evaluate(seedRecallTurn,recallKey);
+  const dialog=page.locator('dialog.green-recall');
+  await expect(dialog).toBeHidden();
+  await page.route('**/rpc/student_practice_slots_v1',route=>route.abort());
+  await click('Finish visit');
+  await expect(dialog).toBeVisible();
+});
+
+test('ordinary Student Home clears on sign-out without a recall assignment',async({page})=>{
+  await page.evaluate(()=>{for(const cb of window.authListeners)cb('SIGNED_OUT',null);});
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  await expect(page.locator('[data-practice-piece]')).toHaveCount(0);
+});
+
+test('green recall allows rating retry after a transient local login error',async({page})=>{
+  await enableRecall(page);
+  const key=await page.evaluate(seedRecallTurn,recallKey);
+  const dialog=page.locator('dialog.green-recall');
+  await page.evaluate(()=>{window.heldAuth={error:{status:503}};});
+  await dialog.getByText('Easy').click();
+  await expect(dialog).toContainText('Could not verify this login');
+  expect(await page.evaluate(key=>localStorage.getItem(key+'rating:1'),key)).toBeNull();
+  await page.evaluate(()=>{delete window.heldAuth;});
+  await dialog.getByText('Retry save').click();
+  await expect(dialog).toBeHidden();
+  await expect(redExerciseButton(page)).toBeVisible();
+  expect(await page.evaluate(key=>JSON.parse(localStorage.getItem(key+'rating:1')).rating,key)).toBe('Easy');
+});
+
+test('green recall credits an Orange timeout on departure before the next render',async({page})=>{
+  const {open,sheet}=await assignCoordination(page,false);
+  await page.getByLabel('Interleave green practice').check();
+  await startSeededGroup(open,sheet);
+  await page.evaluate(seedRecallTurn,{key:recallKey,count:6,notify:false});
+  const result=await page.evaluate(key=>{
+    const expired=performance.now()+120000;
+    performance.now=()=>expired;
+    dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+    return [Object.keys(localStorage).filter(k=>k.startsWith(key+'set:')).length,document.querySelector('dialog.green-recall').open];
+  },recallKey);
+  expect(result).toEqual([7,false]);
+});
+
+test('green recall hides idle Home on departure before a different login returns',async({page})=>{
+  await enableRecall(page);
+  await page.evaluate(restoreAsAnotherStudent);
+  expect(await page.evaluate(()=>{
+    return [document.querySelector('#recall').hidden,document.querySelector('#pieces-section').hidden];
+  })).toEqual([true,true]);
+});
+
+test('green recall erases only obsolete records on a live generation advance',async({page})=>{
+  await enableRecall(page);
+  const old=recallKey+'option';
+  const recent=old.replace(':1:option',':2:option');
+  await page.evaluate(key=>localStorage.setItem(key,'{}'),recent);
+  await page.route('**/rpc/student_practice_generation_v1',route=>route.fulfill({json:{contractVersion:1,outcome:'generation',credentialGeneration:2}}));
+  await redExerciseButton(page).click();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  expect(await page.evaluate(keys=>keys.map(k=>localStorage.getItem(k)),[old,recent])).toEqual([null,'{}']);
+});
+
+test('green recall switch cannot change another student preference without an auth callback',async({page})=>{
+  await enableRecall(page);
+  await page.evaluate(()=>sessionStorage.setItem('test-actor',crypto.randomUUID()));
+  await page.getByLabel('Interleave green practice').uncheck();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  expect(await page.evaluate(key=>JSON.parse(localStorage.getItem(key+'option')).enabled,recallKey)).toBe(true);
+});
+
+async function mountTestRecall(page,owner,generation,count,verification='verified') {
+  await page.evaluate(async({key,owner,generation,count,verification})=>{
+    const {mountRecall}=await import('/login/practice/green-recall.js');
+    const root=document.createElement('div');
+    document.querySelector('#home').append(root);
+    window.testVerification=verification;
+    const recall=mountRecall(owner,generation,root,{onPromptChange(){},independentActivity:()=>false,verifySession:async()=>window.testVerification});
+    localStorage.setItem(key+'option',JSON.stringify({enabled:true,seed:0,frozen:0}));
+    recall.configure(true);
+    for(let i=0;i<count;i++)recall.credit(i);
+    window.testRecall=recall;
+  },{key:recallPrefix(owner,generation),owner,generation,count,verification});
+}
+
+test('green recall resumes a masked continuation once when another tab rated',async({page})=>{
+  await mountTestRecall(page,'fixture',1,6);
+  const result=await page.evaluate(async key=>{
+    const recall=window.testRecall;
+    let resumed=0;
+    recall.complete(()=>resumed++);
+    await Promise.resolve();
+    recall.mask();
+    const id=JSON.parse(localStorage.getItem(key+'draw:1'));
+    localStorage.setItem(key+'rating:1',JSON.stringify({turn:1,id,rating:'Easy',interval:4}));
+    recall.unmask();
+    await recall.reconcile();
+    return [resumed,recall.active()];
+  },recallPrefix('fixture',1));
+  expect(result).toEqual([1,false]);
+});
+
+for (const color of ['red','orange']) test('green recall checks the student at the '+color+' deadline',async({page})=>{
+  if(color==='red'){
+    await page.clock.install();
+    await enableRecall(page);
+    await startTimedRed(page,1000);
+  } else {
+    const {open,sheet}=await assignCoordination(page,false);
+    await page.getByLabel('Interleave green practice').check();
+    await startSeededGroup(open,sheet);
+  }
+  await page.evaluate(seedRecallTurn,{key:recallKey,count:6,notify:false});
+  await page.evaluate(()=>sessionStorage.setItem('test-actor',crypto.randomUUID()));
+  await page.clock.fastForward(120000);
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  await expect(page.locator('dialog.green-recall')).toBeHidden();
+  expect(await page.evaluate(key=>Object.keys(localStorage).filter(k=>k.startsWith(key+'set:')).length,recallKey)).toBe(6);
+});
+
+test('green recall saves a verified opt-out even if an independent activity opens',async({page})=>{
+  await enableRecall(page);
+  await page.evaluate(()=>{window.heldAuth=new Promise(r=>{window.finishAuth=r;});});
+  await page.getByLabel('Interleave green practice').uncheck();
+  await page.evaluate(student=>{
+    document.querySelector('#warm-up').hidden=false;
+    window.finishAuth({data:{session:{user:{id:student}}}});
+  },student);
+  await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k+'option')).enabled,recallKey)).toBe(false);
+});
+
+test('green recall restores idle Home offline only for the same login',async({page,context})=>{
+  await enableRecall(page);
+  await context.setOffline(true);
+  await page.evaluate(()=>{
+    dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+    dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+  });
+  await expect(redExerciseButton(page)).toBeVisible();
+  await expect(page.getByLabel('Interleave green practice')).toBeChecked();
+});
+
+test('green recall clears durable queues when the initial read had to fall back to memory',async({page})=>{
+  await seedBothQueues(page);
+  await page.addInitScript(()=>{
+    if(sessionStorage.failedInitialRead) return;
+    sessionStorage.failedInitialRead='1';
+    const get=IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get=function(...args){
+      if(this.name!=='students')return get.apply(this,args);
+      IDBObjectStore.prototype.get=get;
+      throw new Error('one failed read');
+    };
+  });
+  await page.clock.install();
+  await enableRecall(page);
+  await page.route('**/rpc/student_ingest_practice_session_v2',route=>route.fulfill({json:{contractVersion:2,outcome:'hard_revoked'}}));
+  await startTimedRed(page,3000);
+  await page.locator('#home-btn').click();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  await page.unroute('**/rpc/student_ingest_practice_session_v2');
+  const sent=[];
+  await page.route(/\/rpc\/student_ingest_practice_session_v[12]$/,route=>{
+    const event=route.request().postDataJSON().payload;
+    sent.push(event.durationSeconds);
+    return route.fulfill({json:{contractVersion:event.eventVersion,outcome:'accepted',eventId:event.eventId}});
+  });
+  await page.goto(site.origin+'/login/practice/weekly-summary/');
+  await page.goto(site.origin+'/login/practice/');
+  await startTimedRed(page,4000);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>sent).toEqual([4]);
+});
+
+test('green recall preserves a Red timeout through pagehide during a held login check',async({page})=>{
+  await page.clock.install();
+  await enableRecall(page);
+  await startTimedRed(page,1000);
+  await page.evaluate(seedRecallTurn,{key:recallKey,count:6,notify:false});
+  await page.evaluate(()=>{window.heldAuth=new Promise(()=>{});});
+  await page.clock.fastForward(120000);
+  await page.evaluate(()=>dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
+  await page.reload();
+  await expect(page.locator('dialog.green-recall h2')).toContainText('from memory');
+});
+
+for (const initial of [0,6]) test('green recall pauses on temporary login failure and credits once after revalidation '+initial,async({page})=>{
+  await page.clock.install();
+  await enableRecall(page);
+  await startTimedRed(page,1000);
+  await page.evaluate(({key,initial})=>{
+    for(let i=0;i<initial;i++)localStorage.setItem(key+'set:'+i,'1');
+    window.heldAuth={error:{status:503}};
+  },{key:recallKey,initial});
+  await page.clock.fastForward(119000);
+  const dialog=page.locator('dialog.green-recall');
+  await expect(dialog).toContainText('Could not verify');
+  await expect(page.locator('#practice')).toHaveAttribute('inert','');
+  await page.evaluate(()=>{
+    delete window.heldAuth;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  if(initial===6)await expect(dialog).toContainText('from memory');
+  else await expect(dialog).toBeHidden();
+  expect(await page.evaluate(key=>Object.keys(localStorage).filter(k=>k.startsWith(key+'set:')).length,recallKey)).toEqual(initial+1);
+});
+
+test('green recall replay offers Retry when an accepted turn has no continuation',async({page})=>{
+  await mountTestRecall(page,'replay',1,7,'retry');
+  await page.evaluate(()=>window.testRecall.afterAcceptance());
+  const dialog=page.locator('dialog.green-recall[open]');
+  await expect(dialog).toContainText('Could not verify');
+  await page.evaluate(()=>{window.testVerification='verified';});
+  await dialog.getByText('Retry save').click();
+  await expect(dialog).toContainText('from memory');
+});
+
+for(const activity of ['warm-up','ear-training'])test('green recall keeps Home hidden on cached '+activity+' restore',async({page})=>{
+  await page.route('**/rpc/student_'+activity.replace('-','_')+'_v1',route=>route.fulfill({json:{enabled:true}}));
+  await enableRecall(page);
+  await page.getByRole('button',{name:activity==='warm-up'?'Warm Up':'Ear Training',exact:true}).click();
+  await expect(page.locator('#home')).toBeHidden();
+  await page.evaluate(()=>{
+    dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+    dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+  });
+  await expect(page.locator('#pieces-section')).toHaveJSProperty('hidden',false);
+  await expect(page.locator('#home')).toBeHidden();
+  await expect(page.locator('#'+activity)).toBeVisible();
+});
+
+test('green recall keeps Orange 4 and Red 10 available after both overlapping cues',async({page})=>{
+  slots[0]=redSlot();
+  const {store,scope,open,sheet}=await assignCoordination(page,false,4);
+  const snapshot=await store.load(scope);
+  snapshot.groups[18].graduated=true;
+  snapshot.groups[18].stage='retrieve';
+  snapshot.groups[18].graduationDay='2026-02-01';
+  snapshot.groups[4]={...snapshot.groups[4],stage:'chain',graduated:false,start:4,streak:2};
+  delete snapshot.groups[4].graduationDay;
+  store.seed(scope,snapshot);
+  await page.getByLabel('Interleave green practice').check();
+  const cues=new Set();
+  for(let turn=0;turn<2;turn++){
+    await page.evaluate(seedRecallTurn,recallKey);
+    const dialog=page.locator('dialog.green-recall');
+    await expect(dialog).toBeVisible();
+    cues.add(await dialog.locator('h2').textContent());
+    await dialog.getByText('Mistake',{exact:true}).click();
+    await expect(dialog).toBeHidden();
+  }
+  expect(cues.size).toBe(2);
+  expect(await store.load(scope)).toEqual(snapshot);
+  await startTimedRed(page,1000);
+  await expect(page.locator('#card-meta')).toContainText('m. 10 ·');
+  await page.locator('#home-btn').click();
+  await startSeededGroup(open,sheet);
+  await expect(sheet).toContainText('Play bars 4–4');
+});
+
+test('green recall allows permanent opt-out when rating storage is blocked',async({page})=>{
+  await enableRecall(page);
+  await page.evaluate(seedRecallTurn,recallKey);
+  const dialog=page.locator('dialog.green-recall');
+  await page.evaluate(()=>{indexedDB.open=()=>{throw Error('blocked');};});
+  await dialog.getByText('Easy').click();
+  await dialog.getByText('Pause recall for this tab').click();
+  const toggle=page.getByLabel('Interleave green practice');
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  await expect(toggle).toBeEnabled();
+  await page.reload();
+  await expect(toggle).not.toBeChecked();
+  await expect(dialog).toBeHidden();
+  await toggle.check();
+  await expect(dialog).toBeVisible();
+});
+
+test('green recall preserves a completed set on logout during a held login check',async({page})=>{
+  await page.clock.install();
+  await enableRecall(page);
+  await startTimedRed(page,1000);
+  await page.evaluate(()=>{window.heldAuth=new Promise(()=>{});});
+  await page.clock.fastForward(120000);
+  await page.locator('#home-btn').click();
+  await expect(page.locator('#logout')).toBeVisible();
+  expect(await page.evaluate(key=>{
+    const write=Storage.prototype.setItem;
+    Storage.prototype.setItem=()=>{throw Error('quota');};
+    let warned=false;
+    window.confirm=()=>{warned=true;return false;};
+    document.querySelector('#logout').click();
+    if(!warned)throw Error('Lost pending set without warning');
+    Storage.prototype.setItem=write;
+    window.confirm=()=>true;
+    document.querySelector('#logout').click();
+    return Object.keys(localStorage).filter(k=>k.startsWith(key+'set:')).length;
+  },recallKey)).toBe(1);
+});
+
+test('green recall masks a returning cue and lets the student leave a stalled check',async({page})=>{
+  await enableRecall(page);
+  await page.evaluate(seedRecallTurn,recallKey);
+  const dialog=page.locator('dialog.green-recall');
+  await expect(dialog).toContainText('from memory');
+  await page.evaluate(()=>{
+    window.heldAuth=new Promise(r=>{window.finishAuth=r;});
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(dialog.locator('h2')).toHaveText('Checking login…');
+  await expect(dialog.getByText('Easy')).toBeHidden();
+  await dialog.getByText('Pause recall for this tab').click();
+  await page.evaluate(student=>window.finishAuth({data:{session:{user:{id:student}}}}),student);
+  await expect(redExerciseButton(page)).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await page.reload();
+  await expect(dialog).toContainText('from memory');
+});
+
+test('green recall lets a student pause a held seventh set without losing it',async({page})=>{
+  await page.clock.install();
+  await enableRecall(page);
+  await startTimedRed(page,1000);
+  await page.evaluate(seedRecallTurn,{key:recallKey,count:6,notify:false});
+  await page.evaluate(()=>{window.heldAuth=new Promise(()=>{});});
+  await page.clock.fastForward(120000);
+  const dialog=page.locator('dialog.green-recall');
+  await dialog.getByText('Pause recall for this tab').click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('#practice')).not.toHaveAttribute('inert','');
+  await page.reload();
+  await expect(dialog).toContainText('from memory');
+});
+
+for (const cutoff of [0,1]) test('green recall guards a peer turn during timed handoff and preserves credits beyond cutoff '+cutoff,async({page})=>{
+  await mountTestRecall(page,'handoff',2,6);
+  const result=await page.evaluate(async({key,cutoff})=>{
+    const recall=window.testRecall;
+    let resolve;
+    window.testVerification=new Promise(r=>{resolve=r;});
+    document.dispatchEvent(new Event('visibilitychange'));
+    recall.credit(6);
+    recall.reconcile();
+    const cue=document.querySelector('dialog[open] h2').textContent;
+    recall.complete();
+    recall.invalidate(cutoff);
+    resolve('verified');
+    await Promise.resolve();
+    return [cue,recall.active(),Object.keys(localStorage).filter(k=>k.startsWith(key+'set:')).length];
+  },{key:recallPrefix('handoff',2),cutoff});
+  expect(result).toEqual(['Checking login…',false,8]);
+});
+
+for (const outcome of [401,403,'disabled','password_change_required']) test('green recall preserves the seventh set on delayed upload '+outcome,async({page})=>{
+  await page.clock.install();
+  await enableRecall(page);
+  let release,started;
+  const pending=new Promise(r=>release=r), posted=new Promise(r=>started=r);
+  await page.route('**/rpc/student_ingest_practice_session_v2',async route=>{
+    started();
+    await pending;
+    if(outcome===401) return route.fulfill({status:401,json:{message:'Expired'}});
+    if(outcome===403) return route.fulfill({status:403,json:{code:'42501'}});
+    await route.fulfill({json:{contractVersion:2,outcome}});
+  });
+  await startTimedRed(page,3000);
+  await page.locator('#home-btn').click();
+  await posted;
+  await expect(page.locator('#home')).toBeVisible();
+  await page.evaluate(seedRecallTurn,{key:recallKey,count:6,notify:false});
+  await startTimedRed(page,1000);
+  await page.evaluate(()=>{window.heldAuth=new Promise(()=>{});});
+  await page.clock.fastForward(120000);
+  const dialog=page.locator('dialog.green-recall');
+  await expect(dialog).toBeVisible();
+  release();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('#sync-status')).toContainText(typeof outcome==='number'?'Sign in again':'Account access has changed');
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  expect(await page.evaluate(k=>Object.keys(localStorage).filter(key=>key.startsWith(k+'set:')).length,recallKey)).toBe(7);
+});
+
+test('green recall verifies a peer cue during focus-only timing transfer',async({page})=>{
+  const peer=await practicePeer(page);
+  await enableRecall(page);
+  await peer.reload();
+  await redExerciseButton(page).click();
+  await expect(page.locator('#practice')).toBeVisible();
+  await peer.evaluate(seedRecallTurn,{key:recallKey,count:6,notify:false});
+  await redExerciseButton(peer).click();
+  await expect(peer.locator('#practice')).toBeVisible();
+  await pausedTab(page,true);
+  await page.evaluate(()=>{
+    sessionStorage.setItem('test-actor',crypto.randomUUID());
+    window.heldAuth=new Promise(()=>{});
+  });
+  await peer.evaluate(seedRecallTurn,{key:recallKey,count:1,notify:false});
+  await foreground(page);
+  await pausedTab(peer,true);
+  await expect(page.locator('dialog[open] h2')).toHaveText('Checking login…');
+});
+
+test('green recall a verified peer cutoff retires pending receipts before they can be rewritten',async({page})=>{
+  const peer=await practicePeer(page);
+  await page.clock.install();
+  await enableRecall(page);
+  await page.evaluate(seedRecallTurn,{key:recallKey,count:6,notify:false});
+  await startTimedRed(page,1000);
+  await page.evaluate(()=>{window.heldAuth=new Promise(()=>{});});
+  await page.clock.fastForward(120000);
+  const dialog=page.locator('dialog.green-recall');
+  await expect(dialog).toBeVisible();
+  await peer.route('**/rpc/student_practice_generation_v1',route=>route.fulfill({json:{
+    contractVersion:1,outcome:'generation',credentialGeneration:2
+  }}));
+  await peer.reload();
+  await expect(redExerciseButton(peer)).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('#sync-status')).toContainText('Sign in again');
+  expect(await page.evaluate(k=>Object.keys(localStorage).filter(key=>key.startsWith(k)),recallKey)).toEqual([]);
 });

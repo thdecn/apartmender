@@ -273,3 +273,77 @@ test('a late callback after midnight retains the prior day at the actual cutoff'
   assert.equal(store.writes.at(-1).performed_at,'2026-12-29T23:59:59.950Z');
   assert.deepEqual((await store.load(scope)).groups[4].easyDays,['2026-12-28','2026-12-29']);
 });
+
+test('early group completion holds the next group without counting recall time',async()=>{
+  let now=0, release, completed=0;
+  const round = await openRound({student:scope.student,store:memoryStore(),signal:new AbortController().signal,
+    now:()=>now,random:()=>0.99,completeSet(resume){completed++; release=resume; return true;}});
+  await round.ready();
+  for(let n=0;n<5;n++) { now+=1000; await round.rate('correct'); }
+  assert.equal(round.snapshot().phase,'recall');
+  now+=200000;
+  release();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(round.snapshot().phase,'playing');
+  assert.equal(round.snapshot().totalMs,5000);
+  now+=limitMs;
+  await round.skipFinal();
+  assert.equal(round.snapshot().phase,'final');
+  release();
+  await round.skipFinal();
+  assert.equal(round.snapshot().index,2);
+  assert.equal(completed,2);
+});
+
+test('a fifth Correct crossing the cutoff earns just one timeout credit',async()=>{
+  const store=memoryStore(), progress=await store.load(scope);
+  progress.groups[4].streak=4;
+  store.seed(scope,progress);
+  let credits=0, release;
+  const times=[];
+  const apply=store.apply;
+  store.apply=(scope,operation,meta)=>{
+    if(meta.creditOnAcceptance) credits++;
+    return apply(scope,operation);
+  };
+  const round=await openRound({student:scope.student,store,signal:new AbortController().signal,
+    now:()=>times.shift()??0,random:()=>0.99,recallEnabled:()=>true,completeSet(resume){credits++;release=resume;return true;}});
+  await round.ready();
+  times.push(limitMs-0.1,limitMs-0.1,limitMs-0.1,limitMs);
+  const result=round.rate('correct');
+  round.snapshot();
+  await result;
+  assert.equal(round.snapshot().phase,'recall');
+  release();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(round.snapshot().index,1);
+  assert.equal(credits,1);
+});
+
+for(const event of ['pause','abort']) test('Orange cutoff is frozen once on '+event,async()=>{
+  let credits=0, time=0;
+  const controller=new AbortController();
+  const round=await openRound({student:scope.student,store:memoryStore(),signal:controller.signal,
+    now:()=>time,completeSet(){credits++;}});
+  await round.ready();
+  time=limitMs;
+  if(event==='abort') controller.abort();
+  else { round.pause(); round.resume(); await round.skipFinal(); }
+  assert.equal(credits,1);
+});
+
+test('Orange expires a continuous recall pause before opening another group',async()=>{
+  let time=0, release, expired=false;
+  const checkpoints=[];
+  const round=await openRound({student:scope.student,store:memoryStore(),signal:new AbortController().signal,
+    now:()=>time,wallTime:()=>time,random:()=>0.99,onExpire:()=>{expired=true;},
+    checkpoint:(elapsed,detail)=>checkpoints.push({elapsed,...detail}),
+    completeSet(resume){release=resume;return true;}});
+  await round.ready();
+  for(let n=0;n<5;n++){time+=1000;await round.rate('correct');}
+  assert.deepEqual(checkpoints.at(-1),{elapsed:5000,lastActiveAt:5000,pausedAt:5000,reason:'recall'});
+  time+=86400000;
+  release();
+  assert.equal(expired,true);
+  assert.equal(round.snapshot().phase,'closed');
+});

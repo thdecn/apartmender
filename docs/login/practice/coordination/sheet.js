@@ -1,5 +1,5 @@
 import { interruptionReason } from "../../../practice-pause.js";
-import { openRound, limitMs } from './round.js?recovery=1';
+import { openRound, limitMs } from './round.js?recovery=1&recall=1';
 import { writtenBars, ratingLabels } from './progress.js';
 import { createClick } from './click.js';
 import { fitInk } from '../../../card-viewport.js';
@@ -31,7 +31,13 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
 
   let timer, observer, displayed, clickWanted = false, audioGeneration = 0;
   let round, cards, click, unavailable = false;
-  function silence() { audioGeneration++; clickWanted = false; click?.stop(); }
+  let holdClick = false;
+  function muteForRecall() {
+    if (!clickWanted) return;
+    holdClick = true;
+    click.play(0);
+  }
+  function silence() { holdClick = false; audioGeneration++; clickWanted = false; click?.stop(); }
   function dispose() {
     if (life.signal.aborted) return;
     life.abort(); clearInterval(timer); observer?.disconnect(); silence();
@@ -41,7 +47,22 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   signal.throwIfAborted();
   signal.addEventListener('abort', dispose, {once: true});
   try {
-    round = await openRound({...options, signal: life.signal, onExpire() {
+    round = await openRound({...options, signal: life.signal,
+      recallEnabled:options.recall?.enabled,
+      completeSet(resume, completionKind) {
+        const complete = {
+          accepted: options.recall?.afterAcceptance,
+          timeout: options.recall?.complete,
+        }[completionKind];
+        const held = complete?.(() => {
+          if (!life.signal.aborted) {
+            resume?.();
+            render();
+          }
+        });
+        if (held) muteForRecall();
+        return held;
+      }, onExpire() {
       dispose();
       onHome();
     }});
@@ -50,8 +71,12 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   let interruptions = 0;
   function interrupt(reason) {
     interruptions++;
-    silence(); round.pause(reason); render();
+    if (reason === 'recall') muteForRecall();
+    else silence();
+    round.pause(reason);
+    render();
   }
+  signal.addEventListener('recall', () => interrupt('recall'), {signal:life.signal});
   click = clickFactory(() => interrupt("audio"));
   const title = document.createElement('h2'), prompt = document.createElement('p');
   const clock = document.createElement('p'), card = document.createElement('div');
@@ -146,13 +171,16 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   function render() {
     const state = round.snapshot(), playing = state.phase === 'playing', final = state.phase === 'final';
     const inGroup = playing || final || state.phase === 'paused';
-    const warning = [options.timeNotice?.(), options.store.memoryOnly?.()
+    const warning = [options.timeNotice?.(),
+      options.store.recallDeferred?.() ? 'Recall save pending. Reopen after checking storage.' : '', options.store.memoryOnly?.()
       ? 'Progress is only in this tab. Keep it open until saving finishes.' : ''].filter(Boolean).join(' ');
     if (storageWarning.textContent !== warning) storageWarning.textContent = warning;
     storageWarning.hidden = !warning;
     const saving = starting || state.saving || state.retry;
     if (clickWanted) {
-      if ((!playing && state.phase !== 'opening') || state.retry) silence();
+      if (playing && !saving) holdClick = false;
+      if (holdClick) click.play(0);
+      else if ((!playing && state.phase !== 'opening') || state.retry) silence();
       else click.play(saving ? 0 : limitMs - state.elapsed);
     }
     card.hidden = !inGroup || inPortrait();
@@ -183,7 +211,8 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
       }
       if (final) available.add('Finish group without rating');
       if (state.phase === 'paused') available.add('Resume');
-    } else if (state.phase === 'reopen') {
+    } else if (state.phase === 'recall') prompt.textContent = '';
+    else if (state.phase === 'reopen') {
       prompt.textContent = 'Pending progress from another tab. Return Home and reopen to sync.';
     } else if (state.phase === 'rejected') {
       prompt.textContent = 'Attempt rejected. Check your clock and reopen from Home.';

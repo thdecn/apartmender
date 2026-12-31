@@ -1,3 +1,4 @@
+import {clearGenerations} from '../saved-generation.js';
 import { safeLocalStorage } from '../weekly-summary-cache.js';
 
 const memory = new Map();
@@ -39,17 +40,18 @@ export function hasMemoryAttempts(student, generation) {
 export function clearAttempts(student, through = Infinity) {
   const owner = studentPrefix(student);
   let cleared = true;
-  for (const key of keys(owner, () => { cleared = false; })) {
-    const savedGeneration = Number(key.slice(owner.length).split(':',1)[0]);
-    if (Number.isSafeInteger(savedGeneration) && savedGeneration <= through && !forget(key)) cleared = false;
-  }
-  return cleared;
+  const entries = keys(owner, () => { cleared = false; });
+  return clearGenerations(entries,owner,through,forget) && cleared;
 }
 
 // Persist before sending. A second tab must never overwrite an attempt.
 // With storage blocked, keep the same UUID across visits on this page.
 export function attemptJournal(student, generation) {
   const prefix = studentPrefix(student) + generation + ':';
+  // Older clients retire the ordinary attempt after replay. Keep a second
+  // copy outside their exercise filter until a recall-aware reader credits it.
+  const backup = key => prefix + 'credit:' + key.slice(prefix.length);
+  const primary = key => key.replace(prefix + 'credit:',prefix);
   clearAttempts(student,generation - 1);
   // A device without storage can practice in memory. Once storage has
   // worked, a failed read must not let Ready supersede an earlier rating.
@@ -67,22 +69,39 @@ export function attemptJournal(student, generation) {
       if (current > generation) keys(prefix).forEach(forget);
       return current !== generation;
     },
-    entries(exercise) {
+    entries(exercise, {includeCredit = false} = {}) {
       const pending = pendingKeys();
       if (!pending) throw Error('Cannot read pending attempts');
-      return pending.filter(key => key.startsWith(prefix + exercise + ':')).map(key => {
+      const attempts = new Set((includeCredit ? pending.map(primary) : pending).filter(key => key.startsWith(prefix + exercise + ':')));
+      return [...attempts].map(key => {
+        if (!pending.includes(key)) key = backup(key);
         if (!memory.has(key)) durable.add(key);
         const saved = memory.get(key) ?? window.localStorage.getItem(key);
-        return saved && {key, ...JSON.parse(saved)};
+        if (!saved) return null;
+        const entry = {key, ...JSON.parse(saved)};
+        if (primary(key) !== key) entry.creditOnly = true;
+        return entry;
       }).filter(Boolean);
     },
-    forget,
-    quarantine(key, operation, reason) { write(key, JSON.stringify({operation, reason})); },
+    forget(key, {includeCredit = false} = {}) {
+      // Unversioned cached stores only know the ordinary operation.
+      if (!includeCredit) return forget(key);
+      const original = primary(key);
+      const saved = new Set(pendingKeys() ?? [original,backup(original)]);
+      return [original,backup(original)].every(item => !saved.has(item) || forget(item));
+    },
+    quarantine(key, operation, reason) {
+      const original = primary(key);
+      write(original, JSON.stringify({operation, reason}));
+      forget(backup(original));
+    },
     memoryOnly() { return hasMemoryAttempts(student, generation); },
     pending() { return pendingKeys()?.length !== 0; },
-    save(exercise, operation) {
+    save(exercise, operation, {creditOnAcceptance} = {}) {
       const key = prefix + exercise + ':' + operation.operation_id;
-      write(key, JSON.stringify({operation}));
+      const saved = JSON.stringify({operation, creditOnAcceptance});
+      write(key, saved);
+      if (creditOnAcceptance) write(backup(key), saved);
       storageAvailable ||= !memory.has(key);
       return key;
     },
