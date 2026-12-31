@@ -1,4 +1,5 @@
-import {trial, ratings} from './recall-schedule.js';
+import {recallView} from './recall-view.js';
+import {trial} from './recall-schedule.js';
 import {recallJournal, clearRecall, withRatingTransaction} from './recall-journal.js';
 
 const ids = trial.map(item => item.id);
@@ -6,28 +7,7 @@ export function mountRecall(student, generation, root, peerChanged, independentA
   clearRecall(student, generation - 1);
   let pool = [], journal, continuation, retryAction;
   let suspended = false;
-  const dialog = document.createElement('dialog');
-  dialog.className = 'green-recall';
-  dialog.oncancel = event => event.preventDefault();
-  const cue = document.createElement('h2');
-  const controls = document.createElement('div');
-  const warning = document.createElement('p');
-  warning.setAttribute('role','status');
-  const label = document.createElement('label');
-  const toggle = document.createElement('input');
-  toggle.type = 'checkbox';
-  label.append(toggle, ' Interleave green practice');
-  const guidance = document.createElement('p');
-  guidance.textContent = 'Play once from memory, in rhythm, at a tempo you choose.';
-  root.append(label, guidance, warning);
-  const alert = document.createElement('p');
-  alert.setAttribute('role','alert');
-  const retry = document.createElement('button');
-  retry.textContent = 'Retry save';
-  retry.className = 'text-btn';
-  const pause = document.createElement('button');
-  pause.className = 'text-btn';
-  pause.textContent = 'Pause recall for this tab';
+  const {dialog, toggle, warning, cue, controls, alert, retry, pause, render} = recallView(root,rate,dismiss);
   pause.onclick = () => {
     suspended = true;
     retryAction = undefined;
@@ -35,9 +15,6 @@ export function mountRecall(student, generation, root, peerChanged, independentA
     warning.textContent = 'Recall paused in this tab. Saved prompts remain pending. Unsaved progress may be lost.';
     dismiss();
   };
-  dialog.append(cue, controls, alert, retry, pause);
-  document.body.append(dialog);
-
   function dismiss() {
     if (!dialog.open) return;
     dialog.close();
@@ -47,26 +24,6 @@ export function mountRecall(student, generation, root, peerChanged, independentA
     continuation = undefined;
     resume?.();
     if (!resume && pool.length) peerChanged(false);
-  }
-  function render(state) {
-    toggle.checked = state.enabled;
-    toggle.disabled = false;
-    warning.textContent = alert.textContent = '';
-    pause.hidden = retry.hidden = true;
-    retry.onclick = null;
-    controls.hidden = false;
-    if (!state.enabled || !state.pending) return dismiss();
-    const {id,token} = state.pending;
-    cue.textContent = 'Play ' + trial.find(item => item.id === id).cue + ' from memory.';
-    controls.replaceChildren(...ratings.map(rating => {
-      const button = document.createElement('button');
-      button.textContent = rating;
-      button.type = 'button';
-      button.className = 'text-btn';
-      button.onclick = () => rate({rating,token});
-      return button;
-    }));
-    if (!dialog.open) dialog.showModal();
   }
   function applyAction(action) {
     root.hidden = !pool.length;
@@ -160,10 +117,10 @@ export function mountRecall(student, generation, root, peerChanged, independentA
       pool = eligible ? ids : [];
       applyAction();
     },
-    complete(resume, acceptedOperationId) {
+    complete(resume, alreadyProcessed) {
       if (!pool.length || suspended) return false;
       // Early Orange receipts are durable before the attempt is removed.
-      if (acceptedOperationId) applyAction();
+      if (alreadyProcessed) applyAction();
       else applyAction({earned:recall.enabled(), receipt:crypto.randomUUID()});
       if (dialog.open && resume) continuation = resume;
       return dialog.open;

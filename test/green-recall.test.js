@@ -156,3 +156,21 @@ test('a timed credit earned before a failed write survives a peer disabling reca
   assert.equal(live.update(trial,event).count,6);
   assert.ok(peer.update(trial,{enabled:true}).pending);
 });
+
+test('blocked deletion of one preference does not preserve other private records',t=>{
+  const data=fakeStorage();
+  globalThis.window={localStorage:data};
+  t.after(()=>delete globalThis.window);
+  const journal=recallJournal('a',1,data);
+  journal.update(trial,{enabled:true});
+  seven(journal,trial);
+  const remove=data.removeItem;
+  data.removeItem=function(key){
+    if(key.endsWith(':option')) throw Error('denied');
+    remove.call(this,key);
+  };
+  assert.equal(clearRecall('a',1),false);
+  assert.deepEqual(Object.keys(data).filter(key=>key.startsWith(journal.key)),[journal.key+'option']);
+  data.removeItem=remove;
+  assert.equal(clearRecall('a',1),true);
+});

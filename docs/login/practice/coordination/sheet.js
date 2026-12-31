@@ -55,7 +55,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
             resume?.();
             render();
           }
-        }, receipt);
+        }, Boolean(receipt));
         if (held) muteForRecall();
         return held;
       }, onExpire() {

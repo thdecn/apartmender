@@ -331,3 +331,19 @@ for(const event of ['pause','abort']) test('Orange cutoff is frozen once on '+ev
   else { round.pause(); round.resume(); await round.skipFinal(); }
   assert.equal(credits,1);
 });
+
+test('Orange expires a continuous recall pause before opening another group',async()=>{
+  let time=0, release, expired=false;
+  const checkpoints=[];
+  const round=await openRound({student:scope.student,store:memoryStore(),signal:new AbortController().signal,
+    now:()=>time,wallTime:()=>time,random:()=>0.99,onExpire:()=>{expired=true;},
+    checkpoint:(elapsed,detail)=>checkpoints.push({elapsed,...detail}),
+    completeSet(resume){release=resume;return true;}});
+  await round.ready();
+  for(let n=0;n<5;n++){time+=1000;await round.rate('correct');}
+  assert.deepEqual(checkpoints.at(-1),{elapsed:5000,lastActiveAt:5000,pausedAt:5000,reason:'recall'});
+  time+=86400000;
+  release();
+  assert.equal(expired,true);
+  assert.equal(round.snapshot().phase,'closed');
+});

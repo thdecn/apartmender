@@ -1316,8 +1316,8 @@ test('coordination Ready waits for a rating queued in another tab after setup',a
   await expect(sheet.getByText('Ready',{exact:true})).toBeVisible();
   await page.evaluate(async ({student,exerciseVersion}) => {
     const {attemptJournal} = await import('/login/practice/coordination/attempts.js?recall=1');
-    attemptJournal(student,1).save(exerciseVersion,{operation:{operation_id:crypto.randomUUID(),expected_revision:0,
-      performed_at:new Date().toISOString(),action:'correct',group_first:18,tempo:null}});
+    attemptJournal(student,1).save(exerciseVersion,{operation_id:crypto.randomUUID(),expected_revision:0,
+      performed_at:new Date().toISOString(),action:'correct',group_first:18,tempo:null});
   },scope);
   await sheet.getByText('Ready',{exact:true}).click();
   await expect(sheet).toContainText('Pending progress from another tab');
@@ -2591,6 +2591,12 @@ test('handoff: query denied during Home recovery preserves a live peer and permi
   await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([4]);
 });
 
+async function enableRecall(page) {
+  slots=[redSlot(),null,null];
+  await page.reload();
+  await page.getByLabel('Interleave green practice').check();
+}
+
 test('green recall combines timed visits, freezes while off and restores the same unrated cue', async ({page}) => {
   slots = [redSlot(),null,null];
   const {open,sheet,scope,store} = await assignCoordination(page,false);
@@ -2707,9 +2713,7 @@ for(const locks of [true,false]) test('green recall keeps a concurrent receipt a
   const peer=await page.context().newPage();
   if(!locks) await peer.addInitScript(()=>Object.defineProperty(navigator,'locks',{value:undefined}));
   await openStudent(peer);
-  slots=[redSlot(),null,null];
-  await page.reload();
-  await page.getByLabel('Interleave green practice').check();
+  await enableRecall(page);
   await peer.reload();
   await expect(peer.getByLabel('Interleave green practice')).toBeChecked();
   const key=await page.evaluate(seedRecallTurn);
@@ -2739,9 +2743,7 @@ for(const locks of [true,false]) test('green recall keeps a concurrent receipt a
 });
 
 test('green recall lets a student leave a failed rating pending and return to Home',async({page})=>{
-  slots=[redSlot(),null,null];
-  await page.reload();
-  await page.getByLabel('Interleave green practice').check();
+  await enableRecall(page);
   await page.evaluate(seedRecallTurn);
   await page.reload();
   const dialog=page.locator('dialog.green-recall');
@@ -2787,9 +2789,7 @@ test('green recall defers a peer prompt until Warm Up closes and honors a failed
 });
 
 for(const activity of ['warm-up','ear-training']) test('green recall is actionable when reopening a saved '+activity+' route',async({page})=>{
-  slots=[redSlot(),null,null];
-  await page.reload();
-  await page.getByLabel('Interleave green practice').check();
+  await enableRecall(page);
   await page.evaluate(seedRecallTurn);
   await page.route('**/rpc/student_'+activity.replace('-','_')+'_v1',route=>route.fulfill({json:{enabled:true}}));
   await page.evaluate(activity=>history.replaceState(null,'','#'+activity+'/student'),activity);
@@ -2813,9 +2813,7 @@ for (const outcome of ['hard_revoked','missing_identity']) test('green recall cl
 });
 
 test('green recall masks an actor mismatch on activity refresh without an auth callback',async({page})=>{
-  slots=[redSlot(),null,null];
-  await page.reload();
-  await page.getByLabel('Interleave green practice').check();
+  await enableRecall(page);
   const key=await page.evaluate(seedRecallTurn);
   await expect(page.locator('dialog.green-recall')).toBeVisible();
   await page.evaluate(()=>{
@@ -2829,9 +2827,7 @@ test('green recall masks an actor mismatch on activity refresh without an auth c
 });
 
 test('green recall clears obsolete progress on verified generation change',async({page})=>{
-  slots=[redSlot(),null,null];
-  await page.reload();
-  await page.getByLabel('Interleave green practice').check();
+  await enableRecall(page);
   const key=await page.evaluate(seedRecallTurn);
   await page.route('**/rpc/student_practice_generation_v1',route=>route.fulfill({json:{contractVersion:1,outcome:'generation',credentialGeneration:2}}));
   await page.reload();
@@ -2842,9 +2838,7 @@ test('green recall clears obsolete progress on verified generation change',async
 test('green recall is blocked when Weekly Summary learns of disablement without BroadcastChannel', async({page,context})=>{
   const peer=await context.newPage();
   await openStudent(peer);
-  slots=[redSlot(),null,null];
-  await page.reload();
-  await page.getByLabel('Interleave green practice').check();
+  await enableRecall(page);
   await page.evaluate(seedRecallTurn);
   await expect(page.locator('dialog.green-recall')).toBeVisible();
   await seedBothQueues(page);

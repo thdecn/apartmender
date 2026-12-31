@@ -43,7 +43,12 @@ async function erase(recorders, student, through) {
 // cannot establish whether a later generation was also revoked.
 export async function clearRevokedPractice(student, generation, recorders, browserData, hasVolatileWork = () => hasMemoryAttempts(student)) {
   if (Number.isSafeInteger(generation) && generation > 0) {
-    if (!await erase(recorders, student, generation)) await erase(recorders, student, generation);
+    if (!await erase(recorders, student, generation) && !await erase(recorders, student, generation)) {
+      // A storage failure can be temporary. Preserve this exact cutoff on retry.
+      const retry = () => { void erase(recorders, student, generation); };
+      window.addEventListener('focus',retry,{once:true});
+      window.addEventListener('online',retry,{once:true});
+    }
   }
   const sameStudent = async () => (await browserData.sessionIdentity()).userId === student;
   if (!await sameStudent()) return;

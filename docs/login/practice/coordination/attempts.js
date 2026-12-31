@@ -1,4 +1,4 @@
-import {withinCutoff} from '../saved-generation.js';
+import {clearGenerations} from '../saved-generation.js';
 import { safeLocalStorage } from '../weekly-summary-cache.js';
 
 const memory = new Map();
@@ -40,10 +40,8 @@ export function hasMemoryAttempts(student, generation) {
 export function clearAttempts(student, through = Infinity) {
   const owner = studentPrefix(student);
   let cleared = true;
-  for (const key of keys(owner, () => { cleared = false; })) {
-    if (withinCutoff(key, owner, through) && !forget(key)) cleared = false;
-  }
-  return cleared;
+  const entries = keys(owner, () => { cleared = false; });
+  return clearGenerations(entries,owner,through,forget) && cleared;
 }
 
 // Persist before sending. A second tab must never overwrite an attempt.
@@ -94,7 +92,7 @@ export function attemptJournal(student, generation) {
     },
     memoryOnly() { return hasMemoryAttempts(student, generation); },
     pending() { return pendingKeys()?.length !== 0; },
-    save(exercise, {operation, creditOnAcceptance}) {
+    save(exercise, operation, {creditOnAcceptance} = {}) {
       const key = prefix + exercise + ':' + operation.operation_id;
       const saved = JSON.stringify({operation, creditOnAcceptance});
       write(key, saved);

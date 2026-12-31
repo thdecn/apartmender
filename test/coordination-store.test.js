@@ -9,7 +9,7 @@ import { memoryStore } from '../e2e/coordination-store.js';
 
 test('revocation removes only that Student’s attempts and a new credential generation cannot replay them', () => {
   for (const student of ['first','other']) {
-    attemptJournal(student,1).save(exerciseVersion,{operation:{operation_id:'pending'}});
+    attemptJournal(student,1).save(exerciseVersion,{operation_id:'pending'});
   }
   assert.equal(attemptJournal('first',2).pending(),false);
   assert.equal(attemptJournal('first',1).pending(),false);
@@ -21,7 +21,7 @@ test('revocation removes only that Student’s attempts and a new credential gen
 test('a stale attempt survives failed refresh and reopening until the conflict is acknowledged', async () => {
   const scope = {student:'returning',exerciseVersion};
   const journal = attemptJournal(scope.student,1);
-  journal.save(exerciseVersion,{operation:{operation_id:'pending',expected_revision:1}});
+  journal.save(exerciseVersion,{operation_id:'pending',expected_revision:1});
   const backend = memoryStore();
   let failed = false;
   function open() {
@@ -54,7 +54,7 @@ test('a stale attempt survives failed refresh and reopening until the conflict i
 test('a later generation prevents replay before the progress RPC is issued', async () => {
   const scope = {student:'reactivated',exerciseVersion};
   const journal = attemptJournal(scope.student,1);
-  journal.save(exerciseVersion,{operation:{operation_id:'previous'}});
+  journal.save(exerciseVersion,{operation_id:'previous'});
   let denied;
   const store = coordinationStore({journal,signal:new AbortController().signal,onAccessLost:status => { denied = status; },
     browserData:{
@@ -86,9 +86,9 @@ test('an incomplete receipt cannot drop a pending rating', async () => {
 test('a late denial cannot widen cleanup to a recovered Student or a different account', async () => {
   for (const outcome of ['account_denied','retry','generation_loaded']) {
     const recovered = attemptJournal('returned',2);
-    recovered.save(exerciseVersion,{operation:{operation_id:'recent'}});
+    recovered.save(exerciseVersion,{operation_id:'recent'});
     const old = attemptJournal('returned',1);
-    old.save(exerciseVersion,{operation:{operation_id:'old'}});
+    old.save(exerciseVersion,{operation_id:'old'});
     const cleared = [];
     let reads = 0;
     await clearRevokedPractice('returned',1,[{clear:async through => cleared.push(through)}],{
@@ -129,7 +129,7 @@ test('revocation retries a blocked attempt removal', async () => {
 
 test('a stalled recovery lookup cannot navigate away from a newer memory-only rating', async () => {
   const recovered = attemptJournal('offline',2);
-  recovered.save(exerciseVersion,{operation:{operation_id:'recent'}});
+  recovered.save(exerciseVersion,{operation_id:'recent'});
   let checks = 0;
   await clearRevokedPractice('offline',1,[],{
     sessionIdentity:async () => ({userId:'offline'}),
@@ -155,7 +155,7 @@ test('unreadable storage blocks a new Ready until earlier attempts can be reconc
   try {
     const journal = attemptJournal('offline-return',1);
     const operation = {operation_id:'pending',action:'correct'};
-    const key = journal.save(exerciseVersion,{operation});
+    const key = journal.save(exerciseVersion,operation);
     blocked = true;
     assert.equal(journal.pending(),true);
     assert.throws(()=>journal.entries(exerciseVersion),/Cannot read/);
@@ -189,8 +189,8 @@ test('successful offline replay needs no disk cleanup on a memory-only device',a
   const scope = {student:'no-storage',exerciseVersion};
   try {
     const journal = attemptJournal(scope.student,1), backend = memoryStore();
-    journal.save(exerciseVersion,{operation:{operation_id:'pending',action:'correct',expected_revision:0,
-      group_first:18,performed_at:'2026-12-29T12:00:00Z'}});
+    journal.save(exerciseVersion,{operation_id:'pending',action:'correct',expected_revision:0,
+      group_first:18,performed_at:'2026-12-29T12:00:00Z'});
     const store = coordinationStore({journal,signal:new AbortController().signal,browserData:{
       async readPracticeGeneration() { return {outcome:'generation_loaded',credentialGeneration:1}; },
       async coordinationProgress(student, exercise, operation) {
@@ -208,7 +208,7 @@ test('memory-only quarantine still removes an earlier durable copy',() => {
   globalThis.window = {localStorage:storage};
   try {
     const journal = attemptJournal('mixed-storage',1), operation = {operation_id:'pending'};
-    const key = journal.save(exerciseVersion,{operation});
+    const key = journal.save(exerciseVersion,operation);
     storage.setItem = () => { throw Error('quota'); };
     journal.quarantine(key,operation,'stale');
     assert.equal(journal.forget(key),true);
@@ -262,7 +262,7 @@ test('a cached client retiring the ordinary attempt leaves its replayable recall
   t.after(()=>delete globalThis.window);
   const {scope,journal,backend,receipts,open}=await earlyFinish('cached');
   const operation={operation_id:'retired',group_first:4,expected_revision:0,action:'correct',performed_at:new Date().toISOString()};
-  const key=journal.save(exerciseVersion,{operation,creditOnAcceptance:true});
+  const key=journal.save(exerciseVersion,operation,{creditOnAcceptance:true});
   await backend.apply(scope,JSON.parse(storage.getItem(key)).operation);
   storage.removeItem(key);
   let fail=true;

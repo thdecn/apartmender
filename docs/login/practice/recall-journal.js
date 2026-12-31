@@ -1,4 +1,4 @@
-import {withinCutoff} from './saved-generation.js';
+import {clearGenerations} from './saved-generation.js';
 import {choose, record, ratings} from './recall-schedule.js';
 
 const cadence = 7;
@@ -15,12 +15,8 @@ const prefix = student => 'apartmender:recall:k545-v1:' + student + ':';
 export function clearRecall(student, through) {
   try {
     if (typeof window === "undefined") return true;
-    for (const key of Object.keys(window.localStorage)) {
-      if (withinCutoff(key, prefix(student), through)) {
-        window.localStorage.removeItem(key);
-      }
-    }
-    return true;
+    return clearGenerations(Object.keys(window.localStorage),prefix(student),through,
+      key => window.localStorage.removeItem(key));
   } catch { return false; }
 }
 

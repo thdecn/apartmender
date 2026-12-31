@@ -51,9 +51,20 @@ export async function openRound({student, store, signal, checkpoint, onExpire, c
     counted = true;
     recalling = Boolean(completeSet?.(() => {
       recalling = false;
+      if (expireIfDue() || signal.aborted) return;
+      if (!interrupted) {
+        pausedAt = null;
+        pauseReason = undefined;
+        saveCheckpoint();
+      }
       (afterRecall ?? resume)?.();
       afterRecall = undefined;
     }, receipt));
+    if (recalling && pausedAt === null) {
+      pausedAt = wallTime();
+      pauseReason = 'recall';
+      saveCheckpoint();
+    }
     return recalling;
   }
   function tick() {
