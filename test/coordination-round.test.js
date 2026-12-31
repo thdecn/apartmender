@@ -319,3 +319,15 @@ test('a fifth Correct crossing the cutoff earns just one timeout credit',async()
   assert.equal(round.snapshot().index,1);
   assert.equal(credits,1);
 });
+
+for(const event of ['pause','abort']) test('Orange cutoff is frozen once on '+event,async()=>{
+  let credits=0, time=0;
+  const controller=new AbortController();
+  const round=await openRound({student:scope.student,store:memoryStore(),signal:controller.signal,
+    now:()=>time,completeSet(){credits++;}});
+  await round.ready();
+  time=limitMs;
+  if(event==='abort') controller.abort();
+  else { round.pause(); round.resume(); await round.skipFinal(); }
+  assert.equal(credits,1);
+});

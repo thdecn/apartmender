@@ -2,7 +2,7 @@ import {trial, ratings} from './recall-schedule.js';
 import {recallJournal, withRatingTransaction} from './recall-journal.js';
 
 const ids = trial.map(item => item.id);
-export function mountRecall(student, generation, root, peerChanged) {
+export function mountRecall(student, generation, root, peerChanged, independentActivity) {
   let pool = [], journal, continuation, retryAction;
   let suspended = false;
   const dialog = document.createElement('dialog');
@@ -54,7 +54,7 @@ export function mountRecall(student, generation, root, peerChanged) {
       retry.onclick = null;
       return dismiss();
     }
-    if (suspended) return;
+    if (suspended || independentActivity()) return;
     if (!action && retryAction?.rating) {
       void rate(retryAction);
       return;
@@ -91,6 +91,12 @@ export function mountRecall(student, generation, root, peerChanged) {
         retry.onclick = () => refresh();
         return;
       }
+      if (action?.enabled !== undefined) {
+        suspended = true;
+        toggle.checked = false;
+        warning.textContent = 'Preference not saved. Recall paused in this tab. Try again or reload.';
+        return;
+      }
       toggle.disabled = true;
       warning.textContent = 'Recall progress unavailable. Check browser storage and reload to retry.';
       dismiss();
@@ -119,13 +125,17 @@ export function mountRecall(student, generation, root, peerChanged) {
     refresh();
     if (!wasOpen && dialog.open) peerChanged(true);
   }
+  const home = root.closest('#home');
+  new MutationObserver(() => {
+    if (!home.hidden && !dialog.open) reconcile();
+  }).observe(home, {attributes:true, attributeFilter:['hidden']});
   window.addEventListener('storage', event => {
     if (event.key === null || (journal && event.key.startsWith(journal.key))) reconcile();
   });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) reconcile();
   });
-  return {
+  const recall = {
     active: () => dialog.open,
     enabled: () => {
       try { return Boolean(!suspended && pool.length && journal?.enabled()); }
@@ -149,9 +159,10 @@ export function mountRecall(student, generation, root, peerChanged) {
       if (!pool.length || suspended) return false;
       // Early Orange receipts are durable before the attempt is removed.
       if (acceptedOperationId) refresh();
-      else refresh({earned:this.enabled(), receipt:crypto.randomUUID()});
+      else refresh({earned:recall.enabled(), receipt:crypto.randomUUID()});
       if (dialog.open && resume) continuation = resume;
       return dialog.open;
     },
   };
+  return recall;
 }

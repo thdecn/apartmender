@@ -113,7 +113,7 @@ let countedCard;
 function checkTimedSet(state) {
   if (!activePiece?.drill || state.remainingMs !== 0 || state.currentCardIndex === countedCard) return;
   countedCard = state.currentCardIndex;
-  return lifecycle?.completeSet?.(() => updateActiveTiming());
+  return lifecycle?.recall?.complete(() => updateActiveTiming());
 }
 
 function pausePracticeTimer() {
@@ -188,7 +188,7 @@ function updatePracticeAvailability() {
 
 function mayTimePractice() {
   return document.visibilityState === "visible" &&
-    (!lifecycle || (!lifecycle.recalling?.() && isLandscape() && lifecycle.ownsTiming?.() !== false));
+    (!lifecycle || (!lifecycle.recall?.active() && isLandscape() && lifecycle.ownsTiming?.() !== false));
 }
 
 // Keep one checkpoint across overlapping visibility and orientation changes.
@@ -229,7 +229,8 @@ function updateActiveTiming(departing = false) {
         const state = practiceFlow.snapshot();
         const pausedAt = Date.now();
         const lastActiveAt = activeEnd(state, pausedAt);
-        const reason = lifecycle.ownsTiming?.() === false ? "ownership" : interruptionReason(departing);
+        const reason = lifecycle.ownsTiming?.() === false ? "ownership" :
+          lifecycle.recall?.active() && !departing && !document.hidden ? "recall" : interruptionReason(departing);
         const checkpoint = timingCheckpoint(state.elapsedPracticeMs, {lastActiveAt, pausedAt, reason});
         paused = { checkpoint };
         paused.pending = saveCheckpoint(paused);

@@ -406,7 +406,7 @@ async function initialize() {
     recall = mountRecall(current.userId, generationRead.credentialGeneration, recallRoot, active => {
       if (active) coordination?.signal.dispatchEvent(new Event('recall'));
       void practiceHost?.timingChanged();
-    });
+    }, () => earTraining?.isOpen() || document.querySelector('#warm-up')?.hidden === false);
   }
   browserData.watchPracticeIdentity(current.userId, () => onRecorderStatus('identity_changed'));
   let coordinationAvailable = false;
@@ -542,10 +542,7 @@ async function initialize() {
     timing.leave(previousVisitStart);
   }
   const lifecycle = {
-    recalling: () => recall?.active(),
-    recallEnabled: () => recall?.enabled(),
-    creditRecall: receipt => recall.credit(receipt),
-    completeSet: (resume, receipt) => !accessBlocked && !leaving && recall?.complete(resume, receipt),
+    recall,
     ownsTiming: timing.owns,
     onHome: refreshHome,
     timeNotice: () => [uploadMessage.textContent, singleTab.textContent].filter(Boolean).join(' '),

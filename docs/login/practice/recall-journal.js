@@ -1,3 +1,4 @@
+import {withinCutoff} from './saved-generation.js';
 import {choose, record, ratings} from './recall-schedule.js';
 
 const cadence = 7;
@@ -15,7 +16,7 @@ export function clearRecall(student, through) {
   try {
     if (typeof window === "undefined") return true;
     for (const key of Object.keys(window.localStorage)) {
-      if (key.startsWith(prefix(student)) && Number(key.slice(prefix(student).length).split(":")[0]) <= through) {
+      if (withinCutoff(key, prefix(student), through)) {
         window.localStorage.removeItem(key);
       }
     }

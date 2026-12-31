@@ -2754,3 +2754,34 @@ test('green recall lets a student leave a failed rating pending and return to Ho
   await page.reload();
   await expect(dialog.locator('h2')).toHaveText(cue);
 });
+
+test('green recall defers a peer prompt until Warm Up closes and honors a failed opt-out locally',async({page})=>{
+  slots=[redSlot(),null,null];
+  await page.reload();
+  const toggle=page.getByLabel('Interleave green practice');
+  await toggle.check();
+  await page.evaluate(()=>{
+    document.querySelector('#home').hidden=true;
+    document.querySelector('#warm-up').hidden=false;
+  });
+  await page.evaluate(seedRecallTurn);
+  const dialog=page.locator('dialog.green-recall');
+  await expect(dialog).toBeHidden();
+  await page.evaluate(()=>{
+    document.querySelector('#warm-up').hidden=true;
+    document.querySelector('#home').hidden=false;
+  });
+  await dialog.getByText('Easy').click();
+  await expect(dialog).toBeHidden();
+  await page.evaluate(()=>{
+    const write=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(name,value){
+      if(name.endsWith(':option')){Storage.prototype.setItem=write;throw Error('quota');}
+      return write.call(this,name,value);
+    };
+  });
+  await toggle.uncheck();
+  await expect(page.locator('#recall')).toContainText('paused in this tab');
+  await page.evaluate(seedRecallTurn);
+  await expect(dialog).toBeHidden();
+});

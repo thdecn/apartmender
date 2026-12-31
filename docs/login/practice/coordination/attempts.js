@@ -1,3 +1,4 @@
+import {withinCutoff} from '../saved-generation.js';
 import { safeLocalStorage } from '../weekly-summary-cache.js';
 
 const memory = new Map();
@@ -40,8 +41,7 @@ export function clearAttempts(student, through = Infinity) {
   const owner = studentPrefix(student);
   let cleared = true;
   for (const key of keys(owner, () => { cleared = false; })) {
-    const savedGeneration = Number(key.slice(owner.length).split(':',1)[0]);
-    if (Number.isSafeInteger(savedGeneration) && savedGeneration <= through && !forget(key)) cleared = false;
+    if (withinCutoff(key, owner, through) && !forget(key)) cleared = false;
   }
   return cleared;
 }

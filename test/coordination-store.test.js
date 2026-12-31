@@ -216,23 +216,33 @@ test('memory-only quarantine still removes an earlier durable copy',() => {
   } finally { delete globalThis.window; }
 });
 
-test('replay of an accepted early completion recovers its receipt exactly once',async()=>{
-  const scope={student:'early',exerciseVersion}, journal=attemptJournal('early',1);
+async function earlyFinish(student) {
+  const scope={student,exerciseVersion}, journal=attemptJournal(student,1);
   const backend=memoryStore(), receipts=[];
   const data=await backend.load(scope);
   data.groups[4].streak=4;
   backend.seed(scope,data);
-  let drop=true;
-  const open=()=>coordinationStore({journal,signal:new AbortController().signal,
-    creditRecall:id=>{if(receipts.length<2){receipts.push('retry');throw Error('quota');}receipts.push(id);},browserData:{
+  function open(creditRecall,afterApply) {
+    return coordinationStore({journal,signal:new AbortController().signal,creditRecall,browserData:{
       async readPracticeGeneration(){return {outcome:'generation_loaded',credentialGeneration:1};},
       async coordinationProgress(student,exercise,operation){
         if(!operation) return {data:await backend.load(scope)};
         const result=await backend.apply(scope,operation);
-        if(drop){drop=false;throw Error('offline');}
+        afterApply?.();
         return {data:result};
       }
     }});
+  }
+  return {scope,journal,backend,receipts,open};
+}
+
+test('replay of an accepted early completion recovers its receipt exactly once',async()=>{
+  const {scope,journal,backend,receipts,open:connect}=await earlyFinish('early');
+  let drop=true;
+  const open=()=>connect(id=>{
+    if(receipts.length<2){receipts.push('retry');throw Error('quota');}
+    receipts.push(id);
+  },()=>{if(drop){drop=false;throw Error('offline');}});
   const operation={operation_id:'finish',group_first:4,expected_revision:0,action:'correct',performed_at:new Date().toISOString()};
   await assert.rejects(open().apply(scope,operation,{creditOnAcceptance:true}),/offline/);
   const blocked=open();
@@ -250,21 +260,13 @@ test('a cached client retiring the ordinary attempt leaves its replayable recall
   const storage=fakeStorage();
   globalThis.window={localStorage:storage};
   t.after(()=>delete globalThis.window);
-  const scope={student:'cached',exerciseVersion}, journal=attemptJournal(scope.student,1);
+  const {scope,journal,backend,receipts,open}=await earlyFinish('cached');
   const operation={operation_id:'retired',group_first:4,expected_revision:0,action:'correct',performed_at:new Date().toISOString()};
-  const backend=memoryStore(), receipts=[];
-  const data=await backend.load(scope);
-  data.groups[4].streak=4;
-  backend.seed(scope,data);
   const key=journal.save(exerciseVersion,operation,true);
   await backend.apply(scope,JSON.parse(storage.getItem(key)).operation);
   storage.removeItem(key);
   let fail=true;
-  const store=coordinationStore({journal,signal:new AbortController().signal,
-    creditRecall(id){if(fail){fail=false;throw Error('quota');}receipts.push(id);},browserData:{
-      async readPracticeGeneration(){return {outcome:'generation_loaded',credentialGeneration:1};},
-      async coordinationProgress(student,exercise,op){return {data:op?await backend.apply(scope,op):await backend.load(scope)};}
-    }});
+  const store=open(id=>{if(fail){fail=false;throw Error('quota');}receipts.push(id);});
   await store.load(scope);
   assert.deepEqual(receipts,['retired']);
   assert.equal(backend.writes.length,1);

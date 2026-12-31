@@ -73,11 +73,12 @@ export async function openRound({student, store, signal, checkpoint, onExpire, c
     }
     if (!interrupted && pausedAt !== null && since === null) saveCheckpoint();
     interrupted = true;
+    stop();
     tick();
-    if (phase === 'playing') { stop(); showPrompt(); }
+    if (phase === 'playing') showPrompt();
     if (phase === 'final') phase = 'paused';
   }
-  signal.addEventListener('abort', () => { tick(); stop(); phase = 'closed'; }, {once: true});
+  signal.addEventListener('abort', () => { stop(); tick(); phase = 'closed'; }, {once: true});
 
   // Keep the entire request, including the original attempt instant, until
   // acknowledged. A failed next-group open must never resubmit a rating.

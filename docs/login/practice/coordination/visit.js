@@ -65,7 +65,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
     const journal = await Promise.race([openJournal(signal), done]);
     if (!journal || signal.aborted) return;
     const store = coordinationStore({browserData, journal, signal, onAccessLost,
-      creditRecall:lifecycle.creditRecall, onRecovered:receipt => lifecycle.completeSet?.(undefined, receipt),
+      creditRecall:lifecycle.recall?.credit, onRecovered:receipt => lifecycle.recall?.complete(undefined, receipt),
       maskForAuth() {
         root.hidden = true;
         dismissAuth = lifecycle.accessScreen(leave);
@@ -80,7 +80,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
         leave();
       }});
     const mounted = openCoordinationSheet(root, {student, store, signal, start, checkpoint, resume,
-      recallEnabled:lifecycle.recallEnabled, completeSet:lifecycle.completeSet, onHome:returnHome, onComplete:finish, timeNotice:lifecycle.timeNotice});
+      recallEnabled:lifecycle.recall?.enabled, completeSet:lifecycle.recall?.complete, onHome:returnHome, onComplete:finish, timeNotice:lifecycle.timeNotice});
     await Promise.race([mounted, done]);
     await done;
   } catch {
