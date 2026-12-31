@@ -44,13 +44,15 @@ export async function openRound({student, store, signal, checkpoint, onExpire, c
     return phase === 'closed';
   }
   const canResume = () => phase === 'paused' && !pending;
-  let counted = false, recalling = false;
+  let counted = false, recalling = false, afterRecall;
   function countGroup(resume, receipt) {
-    if (counted) return false;
+    if (recalling) afterRecall = resume;
+    if (counted) return recalling;
     counted = true;
     recalling = Boolean(completeSet?.(() => {
       recalling = false;
-      resume?.();
+      (afterRecall ?? resume)?.();
+      afterRecall = undefined;
     }, receipt));
     return recalling;
   }
@@ -201,8 +203,11 @@ export async function openRound({student, store, signal, checkpoint, onExpire, c
       tick();
       if (!canRate() || !current().ratings.includes(action)) return;
       acceptAfter = now() + doubleTapMs;
-      const final = phase === 'final';
       stop();
+      // The clock may cross the deadline between tick() and stop(). Use
+      // the frozen elapsed value for both the attempt and its set credit.
+      tick();
+      const final = phase === 'final';
       enqueue(action, (receipt, early) => {
         // Only a chaining or repair attempt can continue this visit.
         if (final || early) advance(receipt);

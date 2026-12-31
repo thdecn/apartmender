@@ -1,5 +1,5 @@
 import {trial, ratings} from './recall-schedule.js';
-import {recallJournal} from './recall-journal.js';
+import {recallJournal, withRatingTransaction} from './recall-journal.js';
 
 const ids = trial.map(item => item.id);
 export function mountRecall(student, generation, root, peerChanged) {
@@ -82,7 +82,7 @@ export function mountRecall(student, generation, root, peerChanged) {
       }));
       if (!dialog.open) dialog.showModal();
     } catch {
-      if (dialog.open || (action?.completed && toggle.checked && !toggle.disabled)) {
+      if (dialog.open || (action?.earned)) {
         retryAction = action ?? retryAction;
         if (!dialog.open) dialog.showModal();
         alert.textContent = 'Recall could not be saved. Check browser storage and retry.';
@@ -101,10 +101,6 @@ export function mountRecall(student, generation, root, peerChanged) {
     const save = () => {
       if (current === journal && dialog.open) refresh(action);
     };
-    // Two simultaneous ratings share a turn. Recheck its token in the lock.
-    try {
-      if (navigator.locks) return await navigator.locks.request(current.key, save);
-    } catch { /* Try an exclusive IndexedDB transaction below. */ }
     try { await withRatingTransaction(save); }
     catch {
       if (current !== journal || !dialog.open) return;
@@ -149,32 +145,13 @@ export function mountRecall(student, generation, root, peerChanged) {
       pool = eligible ? ids : [];
       refresh();
     },
-    complete(resume, receipt) {
+    complete(resume, acceptedOperationId) {
       if (!pool.length || suspended) return false;
       // Early Orange receipts are durable before the attempt is removed.
-      refresh(receipt ? {} : {completed:true, receipt:crypto.randomUUID()});
+      if (acceptedOperationId) refresh();
+      else refresh({earned:this.enabled(), receipt:crypto.randomUUID()});
       if (dialog.open && resume) continuation = resume;
       return dialog.open;
     },
   };
-}
-
-// No private data is written here. Overlapping read/write transactions
-// provide mutual exclusion when Web Locks are unavailable.
-function withRatingTransaction(save) {
-  return new Promise((resolve,reject) => {
-    const request = indexedDB.open('apartmender-recall-lock',1);
-    request.onerror = request.onblocked = reject;
-    request.onupgradeneeded = () => request.result.createObjectStore('lock');
-    request.onsuccess = () => {
-      const db = request.result;
-      try {
-        const tx = db.transaction('lock','readwrite');
-        tx.oncomplete = resolve;
-        tx.onabort = reject;
-        tx.objectStore('lock').get(0).onsuccess = save;
-      } catch (error) { reject(error); }
-      finally { db.close(); }
-    };
-  });
 }

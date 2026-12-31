@@ -294,3 +294,28 @@ test('early group completion holds the next group without counting recall time',
   assert.equal(round.snapshot().index,2);
   assert.equal(completed,2);
 });
+
+test('a fifth Correct crossing the cutoff earns just one timeout credit',async()=>{
+  const store=memoryStore(), progress=await store.load(scope);
+  progress.groups[4].streak=4;
+  store.seed(scope,progress);
+  let credits=0, release;
+  const times=[];
+  const apply=store.apply;
+  store.apply=(scope,operation,meta)=>{
+    if(meta.creditOnAcceptance) credits++;
+    return apply(scope,operation);
+  };
+  const round=await openRound({student:scope.student,store,signal:new AbortController().signal,
+    now:()=>times.shift()??0,random:()=>0.99,recallEnabled:()=>true,completeSet(resume){credits++;release=resume;return true;}});
+  await round.ready();
+  times.push(limitMs-0.1,limitMs-0.1,limitMs-0.1,limitMs);
+  const result=round.rate('correct');
+  round.snapshot();
+  await result;
+  assert.equal(round.snapshot().phase,'recall');
+  release();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(round.snapshot().index,1);
+  assert.equal(credits,1);
+});

@@ -42,7 +42,7 @@ export function recallJournal(student, generation, storage) {
       write('option',option);
     }
     const {enabled,seed,frozen} = option;
-    if (enabled && pool.length && action.completed) credit(action.receipt ?? crypto.randomUUID());
+    if (pool.length && action.earned) credit(action.receipt);
     const history = [];
     const completed = enabled ? total() : frozen;
     for (let turn=1;turn<=Math.floor(completed/cadence);turn++) {
@@ -74,4 +74,24 @@ export function recallJournal(student, generation, storage) {
     return {enabled,count:completed - history.length*cadence,history};
   }
   return {key,update,credit,enabled:()=>preference().enabled};
+}
+
+// No private data is written here. Overlapping read/write transactions
+// serialize every rating, even when only one tab can use Web Locks.
+export function withRatingTransaction(save) {
+  return new Promise((resolve,reject) => {
+    const request = indexedDB.open('apartmender-recall-lock',1);
+    request.onerror = request.onblocked = reject;
+    request.onupgradeneeded = () => request.result.createObjectStore('lock');
+    request.onsuccess = () => {
+      const db = request.result;
+      try {
+        const tx = db.transaction('lock','readwrite');
+        tx.oncomplete = resolve;
+        tx.onabort = reject;
+        tx.objectStore('lock').get(0).onsuccess = save;
+      } catch (error) { reject(error); }
+      finally { db.close(); }
+    };
+  });
 }

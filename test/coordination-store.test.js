@@ -1,3 +1,4 @@
+import {fakeStorage} from '../e2e/recall-storage.js';
 import { clearRevokedPractice } from '../docs/login/practice/revocation.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -246,11 +247,7 @@ test('replay of an accepted early completion recovers its receipt exactly once',
 });
 
 test('a cached client retiring the ordinary attempt leaves its replayable recall receipt',async t=>{
-  const storage={
-    getItem(key){return this[key] ?? null;},
-    setItem(key,value){this[key]=value;},
-    removeItem(key){delete this[key];},
-  };
+  const storage=fakeStorage();
   globalThis.window={localStorage:storage};
   t.after(()=>delete globalThis.window);
   const scope={student:'cached',exerciseVersion}, journal=attemptJournal(scope.student,1);
