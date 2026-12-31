@@ -31,7 +31,8 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
 
   let timer, observer, displayed, clickWanted = false, audioGeneration = 0;
   let round, cards, click, unavailable = false;
-  function silence() { audioGeneration++; clickWanted = false; click?.stop(); }
+  let holdClick = false;
+  function silence() { holdClick = false; audioGeneration++; clickWanted = false; click?.stop(); }
   function dispose() {
     if (life.signal.aborted) return;
     life.abort(); clearInterval(timer); observer?.disconnect(); silence();
@@ -49,7 +50,10 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
             render();
           }
         }, receipt);
-        if (held && clickWanted) click.play(0);
+        if (held && clickWanted) {
+          holdClick = true;
+          click.play(0);
+        }
         return held;
       }, onExpire() {
       dispose();
@@ -60,9 +64,12 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   let interruptions = 0;
   function interrupt(reason) {
     interruptions++;
-    silence(); round.pause(reason); render();
+    if (reason === 'recall' && clickWanted) holdClick = true;
+    else silence();
+    round.pause(reason);
+    render();
   }
-  signal.addEventListener('recall', () => interrupt('ownership'), {signal:life.signal});
+  signal.addEventListener('recall', () => interrupt('recall'), {signal:life.signal});
   click = clickFactory(() => interrupt("audio"));
   const title = document.createElement('h2'), prompt = document.createElement('p');
   const clock = document.createElement('p'), card = document.createElement('div');
@@ -157,13 +164,15 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   function render() {
     const state = round.snapshot(), playing = state.phase === 'playing', final = state.phase === 'final';
     const inGroup = playing || final || state.phase === 'paused';
-    const warning = [options.timeNotice?.(), options.store.memoryOnly?.()
+    const warning = [options.timeNotice?.(),
+      options.store.recallDeferred?.() ? 'Recall save pending. Reopen after checking storage.' : '', options.store.memoryOnly?.()
       ? 'Progress is only in this tab. Keep it open until saving finishes.' : ''].filter(Boolean).join(' ');
     if (storageWarning.textContent !== warning) storageWarning.textContent = warning;
     storageWarning.hidden = !warning;
     const saving = starting || state.saving || state.retry;
     if (clickWanted) {
-      if (state.phase === 'recall') click.play(0);
+      if (playing && !saving) holdClick = false;
+      if (holdClick) click.play(0);
       else if ((!playing && state.phase !== 'opening') || state.retry) silence();
       else click.play(saving ? 0 : limitMs - state.elapsed);
     }

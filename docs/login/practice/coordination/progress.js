@@ -21,6 +21,14 @@ export const ratingLabels = {
   correct: 'Correct', mistake: 'Mistake', effort: 'Effort', easy: 'Easy', graduate: 'Graduate',
 };
 
+// A retrieval mistake returns to repair. Chaining finishes on the
+// fifth correct play from the beginning of the group.
+export function finishesGroup(snapshot, range, action) {
+  const group = snapshot.groups[range.first];
+  return action !== 'mistake' && (group.stage === 'retrieve' ||
+    (group.start === range.first && group.streak === 4));
+}
+
 // Only the progress store draws a prompt. Browsing never changes its target.
 export function describeGroup(snapshot, range) {
   const group = snapshot.groups[range.first];

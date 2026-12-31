@@ -41,6 +41,10 @@ export function mountRecall(student, generation, root, peerChanged) {
       retry.onclick = null;
       return dismiss();
     }
+    if (!action && retryAction?.rating) {
+      void rate(retryAction);
+      return;
+    }
     try {
       journal ??= recallJournal(student, generation, window.localStorage);
       const state = journal.update(pool,action ?? retryAction);
@@ -125,7 +129,7 @@ export function mountRecall(student, generation, root, peerChanged) {
     complete(resume, receipt) {
       if (!pool.length) return false;
       // Early Orange receipts are durable before the attempt is removed.
-      refresh(receipt ? {} : {completed:true});
+      refresh(receipt ? {} : {completed:true, receipt:crypto.randomUUID()});
       if (dialog.open && resume) continuation = resume;
       return dialog.open;
     },

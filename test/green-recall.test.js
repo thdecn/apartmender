@@ -109,3 +109,21 @@ test('a receipt earned before disabling waits until reactivation and survives a 
   assert.equal(replay.update(trial).count,1);
   assert.equal(replay.update(trial).history.length,1);
 });
+
+test('retrying a failed seventh draw credits the original timed set only once',()=>{
+  let failed=false;
+  const storage={
+    getItem(key){return this[key] ?? null;},
+    setItem(key,value){
+      if(!failed && key.includes(':draw:')) { failed=true; throw Error('quota'); }
+      this[key]=value;
+    },
+  };
+  const journal=recallJournal('a',1,storage);
+  journal.update(trial,{enabled:true});
+  for(let n=0;n<6;n++) journal.credit(n);
+  const event={completed:true,receipt:'seventh'};
+  assert.throws(()=>journal.update(trial,event),/quota/);
+  const {pending}=journal.update(trial,event);
+  assert.equal(journal.update(trial,{token:pending.token,rating:'Easy'}).count,0);
+});

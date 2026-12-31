@@ -1,5 +1,5 @@
 import { pauseExpired } from '../session-recorder.js?coordination=1';
-import { describeGroup, exerciseVersion, ranges, shuffled } from './progress.js';
+import { describeGroup, exerciseVersion, finishesGroup, ranges, shuffled } from './progress.js?recall=1';
 
 export const limitMs = 120_000;
 // A second tap can land on the newly displayed prompt after a fast save.
@@ -109,9 +109,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, c
     const setup = action === 'ready';
     const finalAttempt = phase === 'final' && action !== 'graduate';
     // Keep local completion metadata outside the RPC for lost-response replay.
-    const group = progress.groups[order[index]?.first];
-    const early = phase === 'playing' && action !== 'mistake' &&
-      (group.stage === 'retrieve' || (group.start === order[index].first && group.streak === 4));
+    const early = phase === 'playing' && finishesGroup(progress, order[index], action);
     pending = {onApplied:receipt => onApplied(receipt,early), recall:early && recallEnabled?.(), operation: {
       expected_revision: progress.revision, operation_id: id(),
       performed_at: finalAttempt ? new Date(lastActiveAt).toISOString() : timestamp(),

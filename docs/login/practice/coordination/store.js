@@ -51,6 +51,9 @@ export async function verifiedGeneration(browserData, student, signal, onAccessL
 export function coordinationStore({browserData, journal, signal, onAccessLost, onUnavailable, maskForAuth, creditRecall, onRecovered}) {
   const conflicts = new Map();
   const cleanup = new Set();
+  // These attempts already have a server receipt. Keep the original UUID
+  // for replay on reopen, but never block ordinary practice on recall storage.
+  const deferred = new Set();
   function removeAttempt(key) {
     if (journal.forget(key)) {
       cleanup.delete(key);
@@ -93,7 +96,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
     // Ready runs under timing ownership. Another tab may have queued a
     // rating since setup loaded. Reopen to replay it before advancing.
     if (!existingKey && operation.action === 'ready' && journal.entries(scope.exerciseVersion)
-      .some(entry => entry.operation.operation_id !== operation.operation_id)) {
+      .some(entry => !deferred.has(entry.key) && entry.operation.operation_id !== operation.operation_id)) {
       return {outcome:'reopen'};
     }
     const key = existingKey ?? journal.save(scope.exerciseVersion, operation, recall);
@@ -106,7 +109,12 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
     } else {
       if (recall) {
         // A failed receipt write leaves the accepted operation retryable.
-        creditRecall(operation.operation_id);
+        try { creditRecall(operation.operation_id); }
+        catch {
+          deferred.add(key);
+          return result;
+        }
+        deferred.delete(key);
         if (existingKey || result.appliedRevision !== result.revision) onRecovered?.(operation.operation_id);
       }
       removeAttempt(key);
@@ -129,7 +137,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
     if (cleanup.size) notices.push('Local cleanup failed. Select Dismiss notice to retry.');
     return notices.join(' ');
   }
-  return {load, apply, conflictNotice, memoryOnly:journal.memoryOnly,
+  return {load, apply, conflictNotice, recallDeferred:() => deferred.size > 0, memoryOnly:journal.memoryOnly,
     acknowledge() {
       for (const key of new Set([...conflicts.keys(), ...cleanup])) removeAttempt(key);
     }};

@@ -234,10 +234,13 @@ test('replay of an accepted early completion recovers its receipt exactly once',
     }});
   const operation={operation_id:'finish',group_first:4,expected_revision:0,action:'correct',performed_at:new Date().toISOString()};
   await assert.rejects(open().apply(scope,operation,{recall:true}),/offline/);
-  await assert.rejects(open().load(scope),/quota/);
+  const blocked=open();
+  await blocked.load(scope);
+  assert.equal(blocked.recallDeferred(),true);
+  assert.equal((await blocked.apply(scope,{operation_id:'next',expected_revision:1,action:'ready',tempo:50})).outcome,'applied');
   assert.equal(journal.pending(),true);
   await open().load(scope);
   await open().load(scope);
   assert.deepEqual(receipts,['retry','finish']);
-  assert.deepEqual(backend.writes,[operation]);
+  assert.deepEqual(backend.writes.map(row=>row.operation_id),['finish','next']);
 });

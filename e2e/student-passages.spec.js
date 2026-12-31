@@ -2627,7 +2627,7 @@ test('green recall combines timed visits, freezes while off and restores the sam
   await sheet.getByText('Metronome',{exact:true}).click();
   await page.clock.fastForward(120000);
   await expect(prompt).toBeVisible();
-  await expect(sheet.getByText('Metronome',{exact:true})).toHaveAttribute('aria-pressed','false');
+  await expect(sheet.getByText('Metronome',{exact:true})).toHaveAttribute('aria-pressed','true');
   const cue = await prompt.locator('h2').innerText();
   expect(cue).toMatch(/^Play bars (1–5|5–10) from memory\.$/);
   const saved = await store.load(scope);

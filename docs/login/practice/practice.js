@@ -400,6 +400,7 @@ async function initialize() {
 
   const catalog = await loadAssignedCatalog();
   if (leaving || accessBlocked) return;
+  const supportsRecall = piece => piece.drill || piece.coordination;
   const recallRoot = document.querySelector('#recall');
   if (recallRoot) {
     recall = mountRecall(current.userId, generationRead.credentialGeneration, recallRoot, active => {
@@ -425,7 +426,7 @@ async function initialize() {
     // Older cached shells lack the dedicated sheet. Other slots remain usable.
     const pieces = document.querySelector('#coordination') ? home.pieces : home.pieces.filter(piece => !piece.coordination);
     coordinationAvailable = pieces.some(piece => piece.coordination);
-    recall?.configure(coordinationAvailable || pieces.some(piece => piece.drill));
+    recall?.configure(pieces.some(supportsRecall));
     pendingProgress();
     return pieces;
   }
@@ -576,7 +577,7 @@ async function initialize() {
         // single editing grant must wait for the previous request to settle.
         const [acquired, authority, prepared] = await Promise.all([
           timing.enter(async owns => {
-            if (owns && (piece.drill || piece.coordination)) recall?.reconcile();
+            if (owns && supportsRecall(piece)) recall?.reconcile();
             await changed(owns);
             if (!owns) await previousVisitStart;
           }, signal),
@@ -637,7 +638,7 @@ async function initialize() {
         return false;
       }
       if (piece.coordination && attempts.discardIfObsolete(authority.credentialGeneration)) return false;
-      if (piece.drill || piece.coordination) {
+      if (supportsRecall(piece)) {
         recall?.configure(true, authority.credentialGeneration);
         if (recall?.active()) return false;
       }

@@ -1,5 +1,7 @@
 import {choose, record, ratings} from './recall-schedule.js';
 
+// A golden-ratio step rotates the shared random offset between turns.
+const goldenRatioStep = 0.618033988749895;
 const prefix = student => 'apartmender:recall:k545-v1:' + student + ':';
 
 export function clearRecall(student, through) {
@@ -49,7 +51,7 @@ export function recallJournal(student, generation, storage) {
       let id = read(draw);
       if (enabled && pool.length && !pool.includes(id)) {
         // Simultaneous readers draw the same passage from the saved seed.
-        const random = () => ((seed + turn * 0.618033988749895) % 1);
+        const random = () => ((seed + turn * goldenRatioStep) % 1);
         id = choose(pool,history,random);
         write(draw,id);
       }
