@@ -94,7 +94,7 @@ export function attemptJournal(student, generation) {
     },
     memoryOnly() { return hasMemoryAttempts(student, generation); },
     pending() { return pendingKeys()?.length !== 0; },
-    save(exercise, operation, creditOnAcceptance) {
+    save(exercise, {operation, creditOnAcceptance}) {
       const key = prefix + exercise + ':' + operation.operation_id;
       const saved = JSON.stringify({operation, creditOnAcceptance});
       write(key, saved);

@@ -1,7 +1,7 @@
 import { availableLocks } from './clock-lock.js';
 import { loadAssignedCatalog } from "../assigned-catalog.js";
 import { verifiedGeneration } from './coordination/store.js';
-import { clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './revocation.js?recall=1';
+import { clearRevokedPractice, notifyPracticeTabs, watchPracticeTabs, revokesPractice } from './revocation.js?recall=1';
 import { mountRecall } from './green-recall.js';
 import { attemptJournal, hasMemoryAttempts } from './coordination/attempts.js?recall=1';
 import { manualRetryUnavailable } from "../../practice-pause.js";
@@ -242,12 +242,7 @@ async function initialize() {
   } catch { /* Cross-tab notices are unavailable in this browser. */ }
   function onRecorderStatus(status, fromPeer = false, generation) {
     const revoked = revokesPractice(status);
-    if (!fromPeer && blocksPracticeTabs(status)) {
-      // A cached listener clears every queue on hard_revoked. Only the tab
-      // with the ingestion response knows which upload was refused.
-      try { accessChannel?.postMessage({status:revoked ? "account_denied" : status}); }
-      catch { /* Retry remains local. */ }
-    }
+    if (!fromPeer) notifyPracticeTabs(accessChannel,current.userId,status);
     if (revoked) {
       blockPracticeAccess();
       // Finish the active visit first. It may belong to a newer generation
@@ -277,7 +272,7 @@ async function initialize() {
     if (practiceAccessLost(status)) {
       blockPracticeAccess();
       void finishActiveVisit();
-      uploadMessage.textContent = "Sign in again to sync Practice.";
+      uploadMessage.textContent = status === "identity_changed" ? "Account has changed. Sign in again to sync Practice." : "Sign in again to sync Practice.";
       return;
     }
     const canRetry = status === "retry" || status === "practice_not_ready";
@@ -303,11 +298,7 @@ async function initialize() {
     }[status] ?? "";
     retrySync.hidden = status !== "retry";
   }
-  accessChannel?.addEventListener("message", (event) => {
-    if (blocksPracticeTabs(event.data?.status)) {
-      onRecorderStatus(event.data.status, true);
-    }
-  });
+  watchPracticeTabs(accessChannel,current.userId,status => onRecorderStatus(status,true));
   let switchToMemory;
   try {
     const uploads = createUploadStatus();
@@ -408,7 +399,10 @@ async function initialize() {
       void practiceHost?.timingChanged();
     }, () => earTraining?.isOpen() || document.querySelector('#warm-up')?.hidden === false);
   }
-  browserData.watchPracticeIdentity(current.userId, () => onRecorderStatus('identity_changed'));
+  let recallEligible = false;
+  browserData.watchPracticeIdentity(current.userId, () => {
+    if (recallEligible) onRecorderStatus('identity_changed');
+  });
   let coordinationAvailable = false;
   function assignmentHome(assignments) {
     const home = buildAssignmentHome(assignments, catalog ?? []);
@@ -426,7 +420,8 @@ async function initialize() {
     // Older cached shells lack the dedicated sheet. Other slots remain usable.
     const pieces = document.querySelector('#coordination') ? home.pieces : home.pieces.filter(piece => !piece.coordination);
     coordinationAvailable = pieces.some(piece => piece.coordination);
-    recall?.configure(pieces.some(supportsRecall));
+    recallEligible = pieces.some(supportsRecall);
+    recall?.configure(recallEligible);
     pendingProgress();
     return pieces;
   }
@@ -732,19 +727,15 @@ async function initialize() {
   earTraining = mountStudentEarTraining({ browserData, actorId: current.userId,
     home: document.querySelector("#home"), pieceList,
     canOpen: () => mayOpenActivity() && document.querySelector("#warm-up")?.hidden !== false,
-    onAccessLost(outcome) {
-      if (outcome === "identity_changed") activityMessage.textContent = "Account has changed. Reload to use Ear Training.";
-      else onRecorderStatus(outcome);
-    } });
+    onAccessLost: activityAccessLost });
   warmUp = mountStudentWarmUp({ browserData, actorId: current.userId,
     home: document.querySelector("#home"), pieceList, canOpen: () => mayOpenActivity() && !earTraining?.isOpen(),
-    onAccessLost(outcome) {
-      if (outcome === "identity_changed") {
-        // Warm Up's old actor view is disposed. Existing Practice/fingering
-        // session policy continues to own its separate account transitions.
-        activityMessage.textContent = "Account has changed. Reload to use Warm Up.";
-      } else onRecorderStatus(outcome);
-    } });
+    onAccessLost: activityAccessLost });
+  function activityAccessLost(outcome) {
+    if (outcome === 'identity_changed' && !recallEligible) {
+      activityMessage.textContent = 'Account has changed. Reload Practice.';
+    } else onRecorderStatus(outcome);
+  }
 }
 
 function commentNode(comment) {

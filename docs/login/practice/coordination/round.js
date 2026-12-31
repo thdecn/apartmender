@@ -112,8 +112,9 @@ export async function openRound({student, store, signal, checkpoint, onExpire, c
     const setup = action === 'ready';
     const finalAttempt = phase === 'final' && action !== 'graduate';
     // Keep local completion metadata outside the RPC for lost-response replay.
-    const early = phase === 'playing' && finishesGroup(progress, order[index], action);
-    pending = {onApplied:receipt => onApplied(receipt,early), creditOnAcceptance:early && recallEnabled?.(), operation: {
+    const completesSetBeforeTimeout = phase === 'playing' && finishesGroup(progress, order[index], action);
+    pending = {onApplied:receipt => onApplied(receipt,completesSetBeforeTimeout),
+      creditOnAcceptance:completesSetBeforeTimeout && recallEnabled?.(), operation: {
       expected_revision: progress.revision, operation_id: id(),
       performed_at: finalAttempt ? new Date(lastActiveAt).toISOString() : timestamp(),
       action, group_first: setup ? null : order[index].first, tempo: setup ? bpm : null,

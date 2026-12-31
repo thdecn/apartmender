@@ -99,7 +99,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
       .some(entry => !deferred.has(entry.key) && entry.operation.operation_id !== operation.operation_id)) {
       return {outcome:'reopen'};
     }
-    const key = existingKey ?? journal.save(scope.exerciseVersion, operation, creditOnAcceptance);
+    const key = existingKey ?? journal.save(scope.exerciseVersion, {operation, creditOnAcceptance});
     const result = await request(scope, operation);
     // Keep stale attempts through interrupted loads until the Student
     // acknowledges the conflict. Never rebase a rating onto another prompt.

@@ -40,7 +40,7 @@ async function openStudent(page) {
   await page.route('**/login/supabase.js?*', route => route.fulfill({contentType:'text/javascript',body:`
     import {createBrowserData} from '/login/browser-data.js?auth=operator-onboarding-v1&passages=1';
     const user = {id:'${student}'};
-    const auth = {getUser:async()=>({data:{user}}), getSession:async()=>window.heldAuth ?? ({data:{session:{access_token:window.testToken ?? 'fixture-token',user:{id:sessionStorage.getItem('test-actor') ?? user.id}}}}),
+    const auth = {getUser:async()=>({data:{user:window.testUser ?? user}}), getSession:async()=>window.heldAuth ?? ({data:{session:{access_token:window.testToken ?? 'fixture-token',user:{id:sessionStorage.getItem('test-actor') ?? user.id}}}}),
       onAuthStateChange(cb){const listeners=window.authListeners??=new Set();
         listeners.add(cb);
         queueMicrotask(()=>cb('INITIAL_SESSION',{user}));
@@ -1316,8 +1316,8 @@ test('coordination Ready waits for a rating queued in another tab after setup',a
   await expect(sheet.getByText('Ready',{exact:true})).toBeVisible();
   await page.evaluate(async ({student,exerciseVersion}) => {
     const {attemptJournal} = await import('/login/practice/coordination/attempts.js?recall=1');
-    attemptJournal(student,1).save(exerciseVersion,{operation_id:crypto.randomUUID(),expected_revision:0,
-      performed_at:new Date().toISOString(),action:'correct',group_first:18,tempo:null});
+    attemptJournal(student,1).save(exerciseVersion,{operation:{operation_id:crypto.randomUUID(),expected_revision:0,
+      performed_at:new Date().toISOString(),action:'correct',group_first:18,tempo:null}});
   },scope);
   await sheet.getByText('Ready',{exact:true}).click();
   await expect(sheet).toContainText('Pending progress from another tab');
@@ -2810,4 +2810,50 @@ for (const outcome of ['hard_revoked','missing_identity']) test('green recall cl
   await page.route('**/rpc/student_ingest_practice_session_v1',route=>route.fulfill({json:{contractVersion:1,outcome}}));
   await page.goto(site.origin+'/login/practice/weekly-summary/');
   await expect.poll(()=>page.evaluate(prefix=>[1,2].map(n=>localStorage.getItem(prefix+n+':option')),prefix)).toEqual([null,'{}']);
+});
+
+test('green recall masks an actor mismatch on activity refresh without an auth callback',async({page})=>{
+  slots=[redSlot(),null,null];
+  await page.reload();
+  await page.getByLabel('Interleave green practice').check();
+  const key=await page.evaluate(seedRecallTurn);
+  await expect(page.locator('dialog.green-recall')).toBeVisible();
+  await page.evaluate(()=>{
+    window.testUser={id:crypto.randomUUID()};
+    sessionStorage.setItem('test-actor',window.testUser.id);
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.locator('dialog.green-recall')).toBeHidden();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  expect(await page.evaluate(key=>localStorage.getItem(key+'rating:1'),key)).toBeNull();
+});
+
+test('green recall clears obsolete progress on verified generation change',async({page})=>{
+  slots=[redSlot(),null,null];
+  await page.reload();
+  await page.getByLabel('Interleave green practice').check();
+  const key=await page.evaluate(seedRecallTurn);
+  await page.route('**/rpc/student_practice_generation_v1',route=>route.fulfill({json:{contractVersion:1,outcome:'generation',credentialGeneration:2}}));
+  await page.reload();
+  await expect(redExerciseButton(page)).toBeVisible();
+  expect(await page.evaluate(key=>Object.keys(localStorage).some(name=>name.startsWith(key)),key)).toBe(false);
+});
+
+test('green recall is blocked when Weekly Summary learns of disablement without BroadcastChannel', async({page,context})=>{
+  const peer=await context.newPage();
+  await openStudent(peer);
+  slots=[redSlot(),null,null];
+  await page.reload();
+  await page.getByLabel('Interleave green practice').check();
+  await page.evaluate(seedRecallTurn);
+  await expect(page.locator('dialog.green-recall')).toBeVisible();
+  await seedBothQueues(page);
+  await peer.addInitScript(()=>{ window.BroadcastChannel=undefined; });
+  await peer.route(/\/rpc\/student_ingest_practice_session_v[12]$/,route=>route.fulfill({json:{
+    contractVersion:route.request().postDataJSON().payload.eventVersion,outcome:'disabled'
+  }}));
+  await peer.goto(site.origin+'/login/practice/weekly-summary/');
+  await expect(page.locator('dialog.green-recall')).toBeHidden();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  await peer.close();
 });

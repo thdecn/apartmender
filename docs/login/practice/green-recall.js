@@ -1,8 +1,9 @@
 import {trial, ratings} from './recall-schedule.js';
-import {recallJournal, withRatingTransaction} from './recall-journal.js';
+import {recallJournal, clearRecall, withRatingTransaction} from './recall-journal.js';
 
 const ids = trial.map(item => item.id);
 export function mountRecall(student, generation, root, peerChanged, independentActivity) {
+  clearRecall(student, generation - 1);
   let pool = [], journal, continuation, retryAction;
   let suspended = false;
   const dialog = document.createElement('dialog');
@@ -153,6 +154,7 @@ export function mountRecall(student, generation, root, peerChanged, independentA
       if (currentGeneration !== generation) {
         continuation = retryAction = undefined;
         generation = currentGeneration;
+        clearRecall(student, generation - 1);
         journal = undefined;
       }
       pool = eligible ? ids : [];
