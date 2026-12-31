@@ -1,4 +1,5 @@
-import { coordinationFile, validateCoordination } from '../docs/login/assigned-catalog.js';
+import { pieceManifest } from '../docs/piece-manifest.js';
+import { coordinationFile, validateCoordination, materialFile, materialDeck, validateMaterial } from '../docs/login/assigned-catalog.js';
 import { coordinationDeck } from '../docs/login/practice/coordination/progress.js';
 import { readFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
@@ -10,8 +11,7 @@ import { imagePassageEdition, scorePassageEdition } from '../docs/passage-catalo
 import { validateNotationFiles } from './notation-edition.mjs';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
-export const pieceVersion = piece => `sha256:${sha256(JSON.stringify({ id: piece.id, label: piece.label,
-  cards: piece.cards.map((name, index) => [name, piece.cardAssets[index].sha256]) }))}`;
+export const pieceVersion = piece => `sha256:${sha256(pieceManifest(piece))}`;
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 export async function validateCatalogFiles(root = resolve(projectRoot, 'docs'), { previousCatalog = [] } = {}) {
@@ -23,7 +23,9 @@ export async function validateCatalogFiles(root = resolve(projectRoot, 'docs'), 
   validateCatalog(base);
   if (base.some(piece => piece.id === coordinationDeck.slug))
     throw Error('Legacy clients must not receive Coordination in pieces.json');
+  if (base.some(piece => piece.id === materialDeck.slug)) throw Error('Keep New Material out of pieces.json');
   const catalog = [...base];
+  if (ledger.slugs.includes(materialDeck.slug)) catalog.push(validateMaterial(await json(materialFile)));
   if (ledger.slugs.includes(coordinationDeck.slug)) {
     catalog.push(validateCoordination(await json(coordinationFile)));
   }
@@ -64,6 +66,7 @@ function baselineCatalog(ref) {
   if (git('ls-tree', '--name-only', ref, '--', 'docs/' + coordinationFile).trim()) {
     previous.push(...read(coordinationFile));
   }
+  if (git('ls-tree', '--name-only', ref, '--', 'docs/' + materialFile).trim()) previous.push(...read(materialFile));
   return previous;
 }
 

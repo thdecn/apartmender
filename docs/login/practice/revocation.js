@@ -1,3 +1,4 @@
+import { clearMaterial } from './material-storage.js';
 import { clearAttempts, hasMemoryAttempts } from './coordination/attempts.js';
 
 export const revokesPractice = status => status === 'hard_revoked' || status === 'missing_identity';
@@ -5,10 +6,50 @@ export const revokesPractice = status => status === 'hard_revoked' || status ===
 export const blocksPracticeTabs = status => revokesPractice(status) ||
   ['account_denied','disabled','password_change_required'].includes(status);
 
+const noticeKey = student => 'apartmender.practice-notice.' + student;
+
+// Both a verified generation advance and a definitive rejection invalidate
+// earlier progress. A storage event reaches tabs without BroadcastChannel.
+export function notifyCutoff(channel, student, through, status) {
+  if (!Number.isSafeInteger(through) || through < 1) return;
+  sendNotice(channel,student,{revokedThrough:through,status});
+}
+
+function sendNotice(channel, student, notice) {
+  try { channel?.postMessage(notice); } catch {}
+  try {
+    const key = noticeKey(student);
+    localStorage.setItem(key,JSON.stringify(notice));
+    localStorage.removeItem(key);
+  } catch { /* No persistent storage is required for channel delivery. */ }
+}
+
+export function watchPracticeTabs(channel, student, receive) {
+  channel?.addEventListener('message', ({data}) => receive(data));
+  window.addEventListener('storage',event=>{
+    if (event.key !== noticeKey(student) || !event.newValue) return;
+    let notice;
+    try { notice = JSON.parse(event.newValue); } catch { return; }
+    receive(notice);
+  });
+}
+
+// Cached listeners clear every queue on hard_revoked. Only the uploader
+// knows which generation was refused, so peers receive a non-destructive block.
+export function notifyPracticeTabs(channel, student, status, generation) {
+  if (!blocksPracticeTabs(status)) return;
+  if (revokesPractice(status) && Number.isSafeInteger(generation)) {
+    notifyCutoff(channel,student,generation,'account_denied');
+    return;
+  }
+  sendNotice(channel,student,{status:revokesPractice(status) ? 'account_denied' : status});
+}
+
 async function erase(recorders, student, through) {
   const removed = clearAttempts(student, through);
+  const materialRemoved = clearMaterial(student, through);
   const results = await Promise.allSettled(recorders.map(recorder => recorder.clear(through)));
-  return removed && results.every(result => result.status === 'fulfilled');
+  return removed && materialRemoved && results.every(result => result.status === 'fulfilled');
 }
 
 // Called only for a definitive ingestion response. A permission error

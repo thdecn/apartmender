@@ -1,4 +1,4 @@
-import { coordinationFile } from '../docs/login/assigned-catalog.js';
+import { coordinationFile, materialFile } from '../docs/login/assigned-catalog.js';
 // Explicit maintainer operation, separate from validation; never runs during a browser visit.
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
@@ -8,7 +8,7 @@ import { cardAssetPath } from '../docs/piece-catalog.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../docs');
 if (process.argv.length !== 3 || process.argv[2] !== '--write') throw Error('Usage: build-piece-assets.mjs --write');
-const files = await Promise.all(['pieces.json', coordinationFile].map(async name => {
+const files = await Promise.all(['pieces.json', materialFile, coordinationFile].map(async name => {
   const path = resolve(root, name);
   return {path, catalog:JSON.parse(await readFile(path, 'utf8'))};
 }));

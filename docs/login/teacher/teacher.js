@@ -1,8 +1,8 @@
-import { loadAssignedCatalog } from "../assigned-catalog.js";
+import { loadAssignedCatalog } from "../assigned-catalog.js?material=1";
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1";
 import { teacherRows } from "./teacher-model.js?weekly-hands=1";
 import { isUuid } from "./teacher-practice.js";
-import { createTeacherSlots } from "./teacher-slots.js?focus=1&coordination=1";
+import { createTeacherSlots } from "./teacher-slots.js?material=1&focus=1&coordination=1";
 import { createTeacherDetail } from "./teacher-detail.js";
 import { createTeacherScore } from './teacher-score.js';
 
@@ -85,7 +85,7 @@ async function load() {
   const plan = slotView ? await browserData.readTeacherSlots(studentId) : null;
   if (request !== requestNumber || leaving) return;
   if (plan && ["account_denied","unauthenticated"].includes(plan.outcome)) { detailContext.onDenied(); return; }
-  const catalog = await loadAssignedCatalog() ?? [];
+  const catalog = await loadAssignedCatalog({material:true}) ?? [];
   if (request !== requestNumber || leaving) return;
   const latestIdentity = await browserData.sessionIdentity();
   if (request !== requestNumber || leaving) return;

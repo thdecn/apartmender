@@ -1,9 +1,9 @@
 import { availableLocks } from '../clock-lock.js';
-import { loadAssignedCatalog } from "../../assigned-catalog.js";
-import { blocksPracticeTabs } from '../revocation.js';
-import { browserData } from "../../supabase.js?auth=operator-onboarding-v1&passages=1";
+import { loadAssignedCatalog } from "../../assigned-catalog.js?material=1";
+import { watchPracticeTabs, notifyPracticeTabs, blocksPracticeTabs, revokesPractice, clearRevokedPractice } from '../revocation.js?material=1';
+import { browserData } from "../../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
 import { createSessionJournal } from "../session-journal.js";
-import { createSessionRecorder, scopedPartition } from "../session-recorder.js?passages=1&handoff=1";
+import { createSessionRecorder, scopedPartition } from "../session-recorder.js?coordination=1&passages=1&visits=1&handoff=1&recovery=1";
 import { createUploadStatus } from "../upload-status.js";
 import { createSessionMarkerOwnership } from "../session-ownership.js?handoff=1";
 import { buildWeeklySummary } from "../weekly-summary-model.js";
@@ -60,18 +60,25 @@ async function initialize() {
   const uploads = createUploadStatus();
   // Use the same access block as a denied summary read. A peer notice
   // alone never authorizes deleting a queue.
+  let channel;
   try {
-    const channel = new BroadcastChannel('apartmender-practice-access:' + userId);
-    channel.addEventListener('message', ({data}) => {
-      if (blocksPracticeTabs(data?.status)) denyAccess();
-    });
-  } catch { /* Cross-tab notices are unavailable in this browser. */ }
+    channel = new BroadcastChannel('apartmender-practice-access:' + userId);
+  } catch { /* Storage events can still deliver a definitive rejection. */ }
+  watchPracticeTabs(channel,userId,notice=>{
+    if (blocksPracticeTabs(notice?.status)) denyAccess();
+  });
   const recorders = partitions.map(partitionKey => createSessionRecorder({ userId, partitionKey, journal,
     ownership: createSessionMarkerOwnership(locks, userId),
     syncWhenAnotherTabActive: true,
     submit: (event) => authorizedOnline && navigator.onLine
       ? browserData.ingestPractice(event, userId) : Promise.resolve({ outcome: "retry" }),
-    onStatus: (state) => {
+    onStatus: (state, generation) => {
+      notifyPracticeTabs(channel, userId, state, generation);
+      if (revokesPractice(state)) {
+        denyAccess();
+        void clearRevokedPractice(userId, generation, recorders, browserData);
+        return;
+      }
       if (accessBlocked) return;
       if (state === "password_completion_required") {
         denyAccess();
@@ -156,6 +163,7 @@ async function initialize() {
     authorizedOnline = true;
     const result = await browserData.readWeeklySummary();
     if (request !== requestNumber || accessBlocked) return;
+    notifyPracticeTabs(channel, userId, result.outcome);
     if (["account_denied", "unauthenticated"].includes(result.outcome)) {
       denyAccess();
     } else if (result.outcome === "summary_loaded") {
@@ -192,7 +200,7 @@ async function initialize() {
 
   showSnapshot();
   if (snapshot) status.textContent = "Showing your saved summary.";
-  catalog = await loadAssignedCatalog() ?? [];
+  catalog = await loadAssignedCatalog({material:true}) ?? [];
   showSnapshot();
   await refreshSummary();
   await showQueue();

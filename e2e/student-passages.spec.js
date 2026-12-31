@@ -1418,6 +1418,252 @@ test('Student Home pairs the two Coordination accents and keeps the ordinary slo
   await expect(buttons.last()).toHaveCSS('border-inline-start-width','1px');
 });
 
+async function materialSummary(page) {
+  await page.route('**/rpc/student_weekly_summary_v1',route => route.fulfill({json:{
+    contractVersion:1,outcome:'summary',asOf:'2026-12-29T12:00:00Z',
+    week:{studentTimeZone:'UTC',isoWeekNumber:53,isoWeekYear:2026,startLocalDate:'2026-12-28',
+      startsAt:'2026-12-28T00:00:00Z',endsAt:'2027-01-04T00:00:00Z'},
+    pieces:slots.flatMap((slot,i)=>slot ? [{slug:slot.slug,currentPosition:i+1,totalSeconds:0}] : []),
+    days:Array.from({length:7},(_,i)=>{
+      const start = new Date(Date.UTC(2026,11,28+i)).toISOString();
+      return {localDate:start.slice(0,10),startsAt:start,endsAt:new Date(Date.UTC(2026,11,29+i)).toISOString(),
+        totalSeconds:0,pieceSeconds:slots.filter(Boolean).map(({slug})=>({slug,seconds:0}))};
+    }),totalSeconds:0,
+  }}));
+}
+
+async function assignMaterial(page, time) {
+  await materialSummary(page);
+  slots[2] = {...makeSlot(2,'together',null,null),slug:'mozart-k545-1-new-material',
+    assignmentId:'55555555-5555-4555-8555-555555555555'};
+  await page.clock.install({time});
+  await page.reload();
+  const root = page.locator('#material');
+  const open = () => page.getByRole('button',{name:'New Material',exact:true}).click();
+  const click = name => root.getByRole('button',{name}).click();
+  return {root,open,click};
+}
+
+test('New Material chooser persists independent direction and excludes browsing and pauses', async ({page}) => {
+  await page.addInitScript(() => {
+    window.locks = [];
+    Object.defineProperty(navigator,'wakeLock',{value:{request:async type=>{
+      window.locks.push(type);
+      return {addEventListener(){},release(){window.locks.push('released')}};
+    }}});
+  });
+  const {root,open,click} = await assignMaterial(page);
+  const legacyIds = await page.evaluate(async () => {
+    const {loadAssignedCatalog} = await import('/login/assigned-catalog.js');
+    return (await loadAssignedCatalog()).map(piece => piece.id);
+  });
+  expect(legacyIds).toContain('mozart-k545-1-orange');
+  expect(legacyIds).not.toContain('mozart-k545-1-new-material');
+  await open();
+  await root.getByLabel('Bars 46–49 direction').selectOption('backward');
+  await click('Back');
+  await page.reload();
+  await open();
+  await expect(root.getByLabel('Bars 46–49 direction')).toHaveValue('backward');
+  await expect(root.getByLabel('Bars 50–53 direction')).toHaveValue('forward');
+  await click(/Bars 46/);
+  await expect(root.getByRole('img')).toHaveAccessibleName('Bar 49');
+  for (const n of [48,47,46]) {
+    await click('Next bar');
+    await expect(root.getByRole('img')).toHaveAccessibleName('Bar '+n);
+  }
+  await expect(root.getByRole('button',{name:'Next bar'})).toBeDisabled();
+  await root.locator('.material-cards').evaluate(strip=>strip.scrollTo(0,0));
+  await expect(root.getByRole('img')).toHaveAccessibleName('Bar 49');
+  await page.clock.fastForward(8000);
+  await click('Home');
+  await open();
+  await expect(root).toContainText('0 of 3');
+  expect(uploads).toHaveLength(0);
+  await click(/Bars 50/);
+  await expect(root.getByRole('img')).toHaveAccessibleName('Bar 50');
+  await click('Start');
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(4000);
+  await click('Pause');
+  await page.clock.fastForward(10000);
+  await click('Resume');
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(3000);
+  await click('Finish visit');
+  await expect.poll(()=>uploads.length).toBe(1);
+  expect(uploads[0]).toMatchObject({durationSeconds:7,instructionId:slots[2].instructionId});
+  expect(await page.evaluate(()=>window.locks)).toEqual(['screen','released','screen','released']);
+  await open();
+  await expect(root.getByRole('button',{name:/Bars 50/})).toContainText('1 of 3');
+  await expect(root.getByRole('button',{name:/Bars 46/})).toContainText('0 of 3');
+});
+
+test('New Material caps time, pauses in portrait and Home saves without completion',async ({page})=>{
+  const {root,open,click} = await assignMaterial(page);
+  for (const end of ['Home','timer']) {
+    await open();
+    await expect(root.getByRole('button',{name:/Bars 46/})).toContainText('0 of 3');
+    await click(/Bars 46/);
+    await click('Start');
+    await expect(root).toContainText('Pause');
+    if (end === 'Home') {
+      await page.clock.fastForward(5000);
+      await page.setViewportSize({width:400,height:800});
+      await expect(root).toContainText('Resume');
+      await page.clock.fastForward(5000);
+      await click('Home');
+      await page.setViewportSize({width:1024,height:768});
+    } else await page.clock.fastForward(310000);
+    await expect(root).toBeHidden();
+  }
+  await expect.poll(()=>uploads.map(x=>x.durationSeconds)).toEqual([5,300]);
+  await open();
+  await expect(root).toContainText('1 of 3');
+});
+
+test('New Material rests and retires independently and handles a missing supplement', async ({page})=>{
+  const {root,open} = await assignMaterial(page);
+  await page.evaluate(({student,id})=>{
+    const key = 'apartmender.material.v1.'+student+'.1.'+id+'.';
+    const now = new Date();
+    const date = Math.floor(now.getTime()/86400000)-1;
+    localStorage.setItem(key+'50', JSON.stringify({day:3,date,visits:2}));
+    localStorage.setItem(key+'46', JSON.stringify({day:9,date,visits:1}));
+  },{student,id:slots[2].instructionId});
+  await open();
+  await expect(root.getByRole('heading').last()).toHaveText('To be classified');
+  await expect(root.locator('section button').first()).toContainText('Rest · Day 5 tomorrow');
+  await expect(root.locator('section button:disabled')).toHaveCount(2);
+  await page.route('**/new-material-v1.json',r=>r.abort());
+  await page.reload();
+  await expect(page.locator('[data-practice-piece]')).toHaveCount(1);
+  await expect(page.getByRole('button',{name:'New Material'})).toHaveCount(0);
+});
+
+test('New Material verifies the other passage too before starting', async ({page})=>{
+  const {root,open,click} = await assignMaterial(page);
+  await page.route('**/cards/mozart-k545-1-new-material/*-m53-*',r=>r.fulfill({body:'broken'}));
+  await open();
+  await click(/Bars 46/);
+  await expect(root).toBeHidden();
+  await expect(page.locator('#piece-status')).toContainText('New Material unavailable');
+  expect(uploads).toHaveLength(0);
+});
+
+test('New Material overnight completion follows the Student date and actual timer end',async ({page})=>{
+  const {open,click,root} = await assignMaterial(page,new Date('2026-12-20T23:54:45Z'));
+  await open();
+  await click(/Bars 46/);
+  await click('Start');
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(325000);
+  await open();
+  await expect(root.getByRole('button',{name:/Bars 46/})).toContainText('Day 2');
+  await page.clock.setSystemTime(new Date('2026-12-21T23:59:50Z'));
+  await click(/Bars 50/);
+  await click('Start');
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(20000);
+  await click('Finish visit');
+  await open();
+  await expect(root.getByRole('button',{name:/Bars 50/})).toContainText('Day 1 of 9 · 1 of 3');
+});
+
+test('New Material cannot resume on a rest day',async ({page})=>{
+  const {open,click,root} = await assignMaterial(page,new Date('2026-12-20T23:59:40Z'));
+  await page.evaluate(({student,id})=>{
+    localStorage.setItem('apartmender.material.v1.'+student+'.1.'+id+'.46',
+      JSON.stringify({day:3,date:Math.floor(Date.now()/86400000),visits:1}));
+  },{student,id:slots[2].instructionId});
+  await open();
+  await click(/Bars 46/);
+  await click('Start');
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(5000);
+  await click('Pause');
+  await page.clock.fastForward(25000);
+  await click('Resume');
+  await expect(root).toBeHidden();
+  await expect.poll(()=>uploads.map(x=>x.durationSeconds)).toEqual([5]);
+  await open();
+  await expect(root.getByRole('button',{name:/Bars 46/})).toBeDisabled();
+});
+
+test('New Material keeps an unsaved timing warning through the chooser until retry',async ({page})=>{
+  await useMemoryTiming(page);
+  holdUploads = true;
+  const {open,click,root} = await assignMaterial(page);
+  await open();
+  await click(/Bars 46/);
+  await click('Start');
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(5000);
+  await click('Finish visit');
+  await expect.poll(()=>uploads.length).toBe(1);
+  await open();
+  await expect(root).toContainText('Practice time is unsaved');
+  await click(/Bars 50/);
+  await expect(root).toContainText('Practice time is unsaved');
+  holdUploads = false;
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await expect.poll(()=>uploads.length).toBe(2);
+  await expect(root).not.toContainText('Practice time is unsaved');
+});
+
+for (const [outcome,messaging] of [['hard_revoked',true],['hard_revoked',false],['missing_identity',false],['disabled',true],['disabled',false],['account_denied',true],['account_denied',false],['password_change_required',false]]) {
+test('Weekly Summary '+outcome+' stops New Material in another tab without clearing newer progress, messaging='+messaging,async ({page,context})=>{
+  if (!messaging) await page.addInitScript(()=>{ window.BroadcastChannel = undefined; });
+  const summary = await context.newPage();
+  await openStudent(summary);
+  // A pre-Orange recorder only passed the status, omitting the rejected generation.
+  await summary.route('**/session-recorder.js?passages=1',async route=>{
+    const response = await route.fetch();
+    const body = (await response.text()).replace('onStatus(outcome.outcome, queued.event.credentialGeneration)', 'onStatus(outcome.outcome)');
+    await route.fulfill({response,body});
+  });
+  const {root,open,click} = await assignMaterial(page);
+  await open();
+  await root.getByLabel('Bars 46–49 direction').selectOption('backward');
+  await click(/Bars 46/);
+  await click('Start');
+  await expect(root).toContainText('Pause');
+  const key = 'apartmender.material.v1.'+student+'.';
+  await page.evaluate(key=>localStorage.setItem(key+'2.zone','UTC'),key);
+  await seedBothQueues(page);
+  if (outcome === 'account_denied') {
+    await summary.route('**/rpc/student_weekly_summary_v1',route=>route.fulfill({status:403,json:{code:'42501'}}));
+  } else await materialSummary(summary);
+  await summary.route(/\/rpc\/student_ingest_practice_session_v[12]$/, route => route.fulfill({json:{
+    contractVersion:route.request().postDataJSON().payload.eventVersion,outcome
+  }}));
+  await summary.goto(site.origin+'/login/practice/weekly-summary/');
+  await expect(root).toBeHidden();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  const progress = () => page.evaluate(key=>Object.keys(localStorage).filter(k=>k.startsWith(key)),key);
+  if (['hard_revoked','missing_identity'].includes(outcome)) await expect.poll(progress).toEqual([key+'2.zone']);
+  else expect(await progress()).toContain(key+'1.'+slots[2].instructionId+'.46.direction');
+  await summary.close();
+});
+}
+
+test('New Material explicit finish after a pause uses the end date without counting paused time',async ({page})=>{
+  const {open,click,root} = await assignMaterial(page,new Date('2026-12-20T23:59:40Z'));
+  await open();
+  await click(/Bars 46/);
+  await click('Start');
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(5000);
+  await click('Pause');
+  await page.clock.fastForward(30000);
+  await click('Finish visit');
+  await expect.poll(()=>uploads.length).toBe(1);
+  expect(uploads[0].durationSeconds).toBe(5);
+  expect(uploads[0].clientEndedAt).toMatch(/^2026-12-21/);
+  await open();
+  await expect(root.getByRole('button',{name:/Bars 46/})).toContainText('Day 1 of 9 · 1 of 3');
+});
+
 const dayMs = 24 * 60 * 60 * 1000;
 
 async function timedVisit(page) {
@@ -2586,4 +2832,171 @@ test('handoff: query denied during Home recovery preserves a live peer and permi
   await page.clock.fastForward(2000);
   await page.locator('#home-btn').click();
   await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([4]);
+});
+
+test('New Material shows Retry instead of day one when the saved schedule is inaccessible',async({page})=>{
+  const {root,open,click} = await assignMaterial(page);
+  await page.evaluate(({student,id})=>{
+    localStorage.setItem('apartmender.material.v1.'+student+'.1.'+id+'.46',
+      JSON.stringify({day:9,date:1,visits:1}));
+    const disk = localStorage;
+    Object.defineProperty(window,'localStorage',{configurable:true,get(){throw Error('denied');}});
+    window.restoreProgress = ()=>Object.defineProperty(window,'localStorage',{value:disk});
+  },{student,id:slots[2].instructionId});
+  await open();
+  await expect(root).toContainText('Saved progress unavailable');
+  await expect(root.getByRole('button',{name:/Bars/})).toHaveCount(0);
+  await page.evaluate(()=>window.restoreProgress());
+  await click('Retry');
+  await expect(root.getByRole('button',{name:/Bars 46/})).toBeDisabled();
+  await expect(root).toContainText('To be classified');
+  await expect(root.getByRole('button',{name:/Bars 50/})).toBeEnabled();
+});
+
+test('New Material drains a pause before another tab starts and requires Resume on return',async({page})=>{
+  const other = await practicePeer(page);
+  const {root,open,click} = await assignMaterial(page);
+  await open();
+  await click(/Bars 46/);
+  await click('Start');
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(3500);
+  await injectJournalFault(page,{write:'pause',fault:'delay'});
+  const opening = startPeer(other);
+  await waitForHeldWrite(page);
+  await expect(root.getByRole('button',{name:'Resume'})).toBeDisabled();
+  await expect(other.locator('#practice')).toBeHidden();
+  await acknowledgeWrite(page);
+  await opening;
+  await page.clock.fastForward(6000);
+  await foreground(page);
+  await pausedTab(other,true);
+  await page.clock.fastForward(2000);
+  await click('Resume');
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(2000);
+  await click('Finish visit');
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([5]);
+});
+
+test('New Material stops when a delayed peer visit reveals a rest day',async({page})=>{
+  const peer = await practicePeer(page);
+  const {root,open,click} = await assignMaterial(page,new Date('2026-12-20T12:00:00Z'));
+  const key = 'apartmender.material.v1.'+student+'.1.'+slots[2].instructionId+'.46';
+  const date = await page.evaluate(()=>Math.floor(Date.now()/86400000));
+  await page.evaluate(({key,date})=>localStorage.setItem(key,JSON.stringify({day:2,date:date-2,visits:1})),{key,date});
+  await open();
+  await click(/Bars 46/);
+  await click('Start');
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(2400);
+  await peer.evaluate(({key,date})=>localStorage.setItem(key+'.visit.late',String(date-1)),{key,date});
+  await expect(root).toBeHidden();
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([2]);
+  await open();
+  await expect(root.getByRole('button',{name:/Bars 46/})).toContainText('Rest');
+});
+
+test('New Material cleans an old generation on a fresh login without the revoked tab',async({page})=>{
+  const prefix = 'apartmender.material.v1.'+student+'.';
+  await page.evaluate(prefix=>{
+    for (const gen of [1,2]) localStorage.setItem(prefix+gen+'.zone','UTC');
+  },prefix);
+  await page.route('**/rpc/student_practice_generation_v1',route=>route.fulfill({json:{
+    contractVersion:1,outcome:'generation',credentialGeneration:2,
+  }}));
+  await page.reload();
+  await expect(page.getByRole('button',{name:/Slot 1 .*Left hand/})).toBeVisible();
+  expect(await page.evaluate(prefix=>[1,2].map(gen=>localStorage.getItem(prefix+gen+'.zone')),prefix)).toEqual([null,'UTC']);
+});
+
+test('New Material retries a failed purge on Login without signing back in',async({page})=>{
+  const key = 'apartmender.material.v1.'+student+'.1.zone';
+  await page.evaluate(async({key,student})=>{
+    const {clearMaterial} = await import('/login/practice/material-storage.js');
+    localStorage.setItem(key,'UTC');
+    Storage.prototype.removeItem = ()=>{throw Error('denied');};
+    clearMaterial(student,1);
+  },{key,student});
+  await page.route('**/login/login.js*',route=>route.fulfill({contentType:'text/javascript',body:''}));
+  await page.goto(site.origin+'/login/');
+  await expect.poll(()=>page.evaluate(key=>localStorage.getItem(key),key)).toBeNull();
+});
+
+test('New Material accepts Resume just before expiry even when the checkpoint settles later',async({page})=>{
+  const {root,open,click} = await assignMaterial(page,new Date('2026-12-20T12:00:00Z'));
+  await open();
+  await click(/Bars 46/);
+  await page.clock.pauseAt(new Date('2026-12-20T12:01:00Z'));
+  await click('Start');
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(2500);
+  await click('Pause');
+  await page.clock.fastForward(dayMs-1);
+  await injectJournalFault(page,{write:'unpaused',fault:'delay'});
+  await click('Resume');
+  await releaseDelayedWrite(page,500);
+  await expect(root).toContainText('Pause');
+  await page.clock.fastForward(2000);
+  await click('Finish visit');
+  await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([4]);
+});
+
+test('New Material cannot retry an older tab’s direction after a new generation signs in',async({page})=>{
+  const {root,open} = await assignMaterial(page);
+  await open();
+  const key = 'apartmender.material.v1.'+student+'.';
+  await page.evaluate(key=>{
+    const set = Storage.prototype.setItem;
+    window.restoreWrites = ()=>{ Storage.prototype.setItem = set; };
+    Storage.prototype.setItem = function(name,value) {
+      if (name.startsWith(key+'1.')) throw Error('quota');
+      return set.call(this,name,value);
+    };
+    localStorage.setItem(key+'2.zone','UTC');
+  },key);
+  await root.getByLabel('Bars 46–49 direction').selectOption('backward');
+  await expect(root).toContainText('unsaved');
+  const peer = await practicePeer(page);
+  await peer.route('**/rpc/student_practice_generation_v1',route=>route.fulfill({json:{
+    contractVersion:1,outcome:'generation',credentialGeneration:2,
+  }}));
+  await peer.reload();
+  await expect(root).toBeHidden();
+  await page.evaluate(()=>window.restoreWrites());
+  await page.clock.fastForward(1000);
+  expect(await peer.evaluate(key=>Object.keys(localStorage).filter(k=>k.startsWith(key)),key)).toEqual([key+'2.zone']);
+});
+
+test('New Material stops an outdated chooser when Start learns of a newer generation',async({page})=>{
+  const {root,open,click} = await assignMaterial(page);
+  await open();
+  await root.getByLabel('Bars 46–49 direction').selectOption('backward');
+  await click(/Bars 46/);
+  await page.route('**/rpc/student_practice_generation_v1',route=>route.fulfill({json:{
+    contractVersion:1,outcome:'generation',credentialGeneration:2,
+  }}));
+  await click('Start');
+  await expect(root).toBeHidden();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  expect(await page.evaluate(student=>Object.keys(localStorage).filter(key=>key.startsWith('apartmender.material.v1.'+student+'.1.')),student)).toEqual([]);
+  expect(uploads).toEqual([]);
+});
+
+test('New Material blocks an account denial even when the rejected upload predates the active generation',async({page})=>{
+  const peer = await practicePeer(page);
+  await page.route('**/rpc/student_practice_generation_v1',route=>route.fulfill({json:{
+    contractVersion:1,outcome:'generation',credentialGeneration:2,
+  }}));
+  const {root,open} = await assignMaterial(page);
+  await open();
+  await root.getByLabel('Bars 46–49 direction').selectOption('backward');
+  await peer.evaluate(async student=>{
+    const {notifyPracticeTabs} = await import('/login/practice/revocation.js?material=1');
+    notifyPracticeTabs(null,student,'hard_revoked',1);
+  },student);
+  await expect(root).toBeHidden();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  const key = 'apartmender.material.v1.'+student+'.2.'+slots[2].instructionId+'.46.direction';
+  expect(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).value,key)).toBe('backward');
 });
