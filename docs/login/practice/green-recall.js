@@ -55,7 +55,7 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
       dismiss();
     }
   }
-  let visibilityEpoch = 0;
+  let visibilityEpoch = 0, checkingReturn = false;
   async function withSession(handle) {
     const current = journal, epoch = visibilityEpoch;
     const identity = await verifySession();
@@ -112,6 +112,7 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
     if (suspended) return;
     let message;
     if (verified) {
+      checkingReturn = false;
       try { flushCredits(); }
       catch { message = 'Recall could not be saved. Check browser storage and retry.'; }
     } else if (pendingCredits.size || continuation || view.active()) {
@@ -124,7 +125,7 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
     });
   }
   function reconcile() {
-    if (pendingCredits.size) return void checkForPrompt();
+    if (checkingReturn || pendingCredits.size) return void checkForPrompt();
     if (pool.length) notifyIfOpened(() => applyAction());
   }
   const home = root.closest('#home');
@@ -136,12 +137,13 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
   });
   document.addEventListener('visibilitychange', () => {
     if (view.active()) {
+      checkingReturn = true;
       visibilityEpoch++;
       view.checking();
     }
     if (!document.hidden) void checkForPrompt();
   });
-  function hold(resume, receipt) {
+  function checkCompletionAndMaybePause(resume, receipt) {
     if (!pool.length || suspended || !recall.enabled()) return false;
     if (receipt) pendingCredits.add(receipt);
     if (masked || independentActivity()) return false;
@@ -161,6 +163,7 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
   }
   const recall = {
     saveBeforeDeparture,
+    hasPending: () => pendingCredits.size > 0,
     active: () => view.active(),
     enabled: () => {
       try { return Boolean(!suspended && pool.length && journal?.enabled()); }
@@ -171,7 +174,14 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
       journal.credit(receipt);
     },
     reconcile, checkForPrompt,
-    invalidate() {
+    invalidate(through) {
+      // A stale upload can block this page without revoking its newer work.
+      // Keep any failed write bound to the original journal for logout retry.
+      if (through < generation && !saveBeforeDeparture()) {
+        visibilityEpoch++;
+        recall.configure(false);
+        return;
+      }
       pendingCredits.clear();
       journal = undefined;
       recall.configure(false);
@@ -196,8 +206,8 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
     },
     mask() { masked = true; view.hide(); },
     unmask() { masked = false; reconcile(); },
-    complete: resume => hold(resume, crypto.randomUUID()),
-    afterAcceptance: resume => hold(resume),
+    complete: resume => checkCompletionAndMaybePause(resume, crypto.randomUUID()),
+    afterAcceptance: resume => checkCompletionAndMaybePause(resume),
   };
   return recall;
 }

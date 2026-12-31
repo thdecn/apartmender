@@ -158,16 +158,28 @@ export function studentRevocation({student, recorders, browserData, hasVolatileW
   }
   // A bare legacy notice only hides the UI. With a cutoff, recheck access
   // before removing local work, never extending the rejected generation.
+  let verifiedThrough = 0;
+  const checking = new Map();
   async function verifyPeer(through) {
-    if (!Number.isSafeInteger(through) || through < 1) return;
-    if ((await browserData.sessionIdentity()).userId !== student) return;
+    if (!Number.isSafeInteger(through) || through <= verifiedThrough) return;
+    if (checking.has(through)) return checking.get(through);
+    const verification = checkPeer(through).finally(() => checking.delete(through));
+    checking.set(through,verification);
+    return verification;
+  }
+  async function checkPeer(through) {
+    const session = await browserData.sessionIdentity();
+    const retry = () => globalThis.addEventListener?.('online', () => void verifyPeer(through), {once:true});
+    if (session.outcome === 'auth_unavailable') return retry();
+    if (session.userId !== student) return;
     const access = await browserData.readPracticeGeneration(student);
     if (access.outcome === 'generation_loaded') {
       const obsolete = Math.min(through, access.credentialGeneration - 1);
       if (obsolete > 0) await clear(obsolete);
     } else if (denied(access)) {
       await clear(through);
-    }
+    } else return retry();
+    verifiedThrough = Math.max(verifiedThrough,through);
   }
   async function clearExpiredRecall(through) {
     await cleanThrough({student,through,scope:'recall'});

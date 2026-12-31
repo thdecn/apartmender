@@ -371,3 +371,22 @@ test('a dismissed cached rejection cannot become an accepted fifth Correct later
   assert.deepEqual(receipts,[]);
   assert.equal(journal.pending(),false);
 });
+
+test('an offline peer rechecks the rejected generation on reconnect',async t=>{
+  const events=new EventTarget();
+  const previous=globalThis.addEventListener;
+  globalThis.addEventListener=events.addEventListener.bind(events);
+  t.after(()=>{if(previous)globalThis.addEventListener=previous;else delete globalThis.addEventListener;});
+  let online=false;
+  const cleared=[];
+  const revocation=studentRevocation({student:'offline',recorders:[{clear:async through=>cleared.push(through)}],browserData:{
+    sessionIdentity:async()=>({userId:'offline'}),
+    readPracticeGeneration:async()=>online?{outcome:'generation_loaded',credentialGeneration:3}:{outcome:'practice_unavailable'}
+  }});
+  await revocation.verifyPeer(1);
+  assert.deepEqual(cleared,[]);
+  online=true;
+  events.dispatchEvent(new Event('online'));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(cleared,[1]);
+});

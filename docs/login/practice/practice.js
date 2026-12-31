@@ -81,7 +81,7 @@ async function initialize() {
   });
   let journal;
   const timeUnsaved = () => journal?.hasPending?.() ?? false;
-  const hasVolatileWork = () => retryMaterialWrites(currentUserId) || timeUnsaved() || hasMemoryAttempts(currentUserId);
+  const hasVolatileWork = () => retryMaterialWrites(currentUserId) || timeUnsaved() || hasMemoryAttempts(currentUserId) || recall?.hasPending();
   function confirmDeparture() {
     const recallSaved = recall?.saveBeforeDeparture() !== false;
     return (!hasVolatileWork() && recallSaved) || window.confirm('Leave this page and discard unsaved practice?');
@@ -149,14 +149,14 @@ async function initialize() {
   // has no active flow to finalize while that visit is running.
   let activeSheet;
   const finishActiveVisit = () => activeSheet ?? practiceHost?.finish();
-  function blockPracticeAccess() {
+  function blockPracticeAccess(through) {
     accessBlocked = true;
     retrySync.hidden = true;
-    maskPractice();
+    maskPractice(false, through);
     clearStudentView();
   }
-  function maskPractice(activityOpen = false) {
-    recall?.invalidate();
+  function maskPractice(activityOpen = false, through) {
+    recall?.invalidate(through);
     // A failed timing write must never keep the score on screen.
     document.querySelector('#practice').hidden = true;
     document.querySelector('#rotate-hint').hidden = true;
@@ -288,7 +288,7 @@ async function initialize() {
     const revoked = revokesPractice(status);
     if (!fromPeer) notifyPracticeTabs(accessChannel, current.userId, status, generation);
     if (revoked) {
-      blockPracticeAccess();
+      blockPracticeAccess(generation);
       // Finish the active visit first. It may belong to a newer generation
       // than the rejected upload, or the peer may not know a cutoff at all.
       uploadMessage.textContent = "Practice access has changed. Sign in again.";
@@ -314,7 +314,7 @@ async function initialize() {
       return;
     }
     if (practiceAccessLost(status)) {
-      blockPracticeAccess();
+      blockPracticeAccess(generation);
       void finishActiveVisit();
       uploadMessage.textContent = status === "identity_changed" ? "Account has changed. Sign in again to sync Practice." : "Sign in again to sync Practice.";
       return;
@@ -345,8 +345,8 @@ async function initialize() {
   watchPracticeTabs(accessChannel,current.userId,notice=>{
     // A rejection blocks access even if only an older queue can be cleared.
     const cutoff = notice?.revokedThrough;
-    if (peerDenial(notice) && cutoff > revokedThrough) {
-      if (!accessBlocked) onRecorderStatus(notice.status,true);
+    if (peerDenial(notice)) {
+      if (!accessBlocked) onRecorderStatus(notice.status,true,cutoff);
       void Promise.resolve(finishActiveVisit()).then(() =>
         revocation.verifyPeer(cutoff));
     }

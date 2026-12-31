@@ -3279,15 +3279,19 @@ test('New Material blocks an account denial even when the rejected upload predat
   expect(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).value,key)).toBe('backward');
 });
 
+function restoreAsAnotherStudent() {
+  dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+  sessionStorage.setItem('test-actor',crypto.randomUUID());
+  window.heldAuth=new Promise(()=>{});
+  dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+}
+
 test('green recall is hidden before a cached Home can restore for another student',async({page})=>{
   await enableRecall(page);
   const key=await page.evaluate(seedRecallTurn,recallKey);
   await expect(page.locator('dialog.green-recall')).toBeVisible();
+  await page.evaluate(restoreAsAnotherStudent);
   expect(await page.evaluate(key=>{
-    dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
-    sessionStorage.setItem('test-actor',crypto.randomUUID());
-    window.heldAuth=new Promise(()=>{});
-    dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
     return [document.querySelector('dialog.green-recall').open, localStorage.getItem(key+'rating:1')];
   },key)).toEqual([false,null]);
 });
@@ -3353,11 +3357,8 @@ test('green recall credits an Orange timeout on departure before the next render
 
 test('green recall hides idle Home on departure before a different login returns',async({page})=>{
   await enableRecall(page);
+  await page.evaluate(restoreAsAnotherStudent);
   expect(await page.evaluate(()=>{
-    dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
-    sessionStorage.setItem('test-actor',crypto.randomUUID());
-    window.heldAuth=new Promise(()=>{});
-    dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
     return [document.querySelector('#recall').hidden,document.querySelector('#pieces-section').hidden];
   })).toEqual([true,true]);
 });
@@ -3642,4 +3643,28 @@ test('green recall lets a student pause a held seventh set without losing it',as
   await expect(page.locator('#practice')).not.toHaveAttribute('inert','');
   await page.reload();
   await expect(dialog).toContainText('from memory');
+});
+
+test('green recall guards a timed handoff and saves newer receipts on older denial',async({page})=>{
+  const result=await page.evaluate(async key=>{
+    const {mountRecall}=await import('/login/practice/green-recall.js');
+    const root=document.createElement('div');
+    document.querySelector('#home').append(root);
+    let resolve;
+    const held=new Promise(r=>{resolve=r;});
+    const recall=mountRecall('handoff',2,root,{onPromptChange(){},independentActivity:()=>false,verifySession:()=>held});
+    localStorage.setItem(key+'option',JSON.stringify({enabled:true,seed:0,frozen:0}));
+    recall.configure(true);
+    for(let i=0;i<7;i++)recall.credit(i);
+    recall.reconcile();
+    document.dispatchEvent(new Event('visibilitychange'));
+    recall.reconcile();
+    const cue=document.querySelector('dialog[open] h2').textContent;
+    recall.complete();
+    recall.invalidate(1);
+    resolve('verified');
+    await Promise.resolve();
+    return [cue,recall.active(),Object.keys(localStorage).filter(k=>k.startsWith(key+'set:')).length];
+  },recallPrefix('handoff',2));
+  expect(result).toEqual(['Checking login…',false,8]);
 });
