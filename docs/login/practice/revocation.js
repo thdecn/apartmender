@@ -146,7 +146,7 @@ async function signOutDeniedStudent(student, browserData, hasVolatileWork, clean
   if (current.outcome === 'auth_unavailable') return 'retry';
   if (current.userId !== student) return;
   if (hasVolatileWork()) return;
-  await browserData.signOut();
+  if ((await browserData.signOut())?.outcome === 'logout_failed') return 'retry';
   if (cleaned) window.location.replace(new URL('../', import.meta.url).href);
 }
 

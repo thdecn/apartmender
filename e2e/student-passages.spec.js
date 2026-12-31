@@ -3407,7 +3407,7 @@ test('green recall resumes a masked continuation once when another tab rated',as
     const id=JSON.parse(localStorage.getItem(key+'draw:1'));
     localStorage.setItem(key+'rating:1',JSON.stringify({turn:1,id,rating:'Easy',interval:4}));
     recall.unmask();
-    recall.reconcile();
+    await recall.reconcile();
     return [resumed,recall.active()];
   },recallPrefix('fixture',1));
   expect(result).toEqual([1,false]);
@@ -3662,4 +3662,50 @@ for (const cutoff of [0,1]) test('green recall guards a peer turn during timed h
     return [cue,recall.active(),Object.keys(localStorage).filter(k=>k.startsWith(key+'set:')).length];
   },{key:recallPrefix('handoff',2),cutoff});
   expect(result).toEqual(['Checking login…',false,8]);
+});
+
+test('green recall a delayed upload permission error cannot discard the seventh set',async({page})=>{
+  await page.clock.install();
+  await enableRecall(page);
+  let release,started;
+  const pending=new Promise(r=>release=r), posted=new Promise(r=>started=r);
+  await page.route('**/rpc/student_ingest_practice_session_v2',async route=>{
+    started();
+    await pending;
+    await route.fulfill({status:403,json:{code:'42501'}});
+  });
+  await startTimedRed(page,3000);
+  await page.locator('#home-btn').click();
+  await posted;
+  await expect(page.locator('#home')).toBeVisible();
+  await page.evaluate(seedRecallTurn,{key:recallKey,count:6,notify:false});
+  await startTimedRed(page,1000);
+  await page.evaluate(()=>{window.heldAuth=new Promise(()=>{});});
+  await page.clock.fastForward(120000);
+  const dialog=page.locator('dialog.green-recall');
+  await expect(dialog).toBeVisible();
+  release();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  expect(await page.evaluate(k=>Object.keys(localStorage).filter(key=>key.startsWith(k+'set:')).length,recallKey)).toBe(7);
+});
+
+test('green recall verifies a peer cue during focus-only timing transfer',async({page})=>{
+  const peer=await practicePeer(page);
+  await enableRecall(page);
+  await peer.reload();
+  await redExerciseButton(page).click();
+  await expect(page.locator('#practice')).toBeVisible();
+  await peer.evaluate(seedRecallTurn,{key:recallKey,count:6,notify:false});
+  await redExerciseButton(peer).click();
+  await expect(peer.locator('#practice')).toBeVisible();
+  await pausedTab(page,true);
+  await page.evaluate(()=>{
+    sessionStorage.setItem('test-actor',crypto.randomUUID());
+    window.heldAuth=new Promise(()=>{});
+  });
+  await peer.evaluate(seedRecallTurn,{key:recallKey,count:1,notify:false});
+  await foreground(page);
+  await pausedTab(peer,true);
+  await expect(page.locator('dialog[open] h2')).toHaveText('Checking login…');
 });

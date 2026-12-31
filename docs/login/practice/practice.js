@@ -314,7 +314,10 @@ async function initialize() {
       return;
     }
     if (practiceAccessLost(status)) {
-      blockPracticeAccess(status === 'account_denied' ? generation ?? 0 : undefined);
+      // A generic upload denial carries the attempted event's generation,
+      // not a verified revocation cutoff. Only a scoped peer notice has one.
+      const cutoff = fromPeer && Number.isSafeInteger(generation) ? generation : 0;
+      blockPracticeAccess(status === 'account_denied' ? cutoff : undefined);
       void finishActiveVisit();
       uploadMessage.textContent = status === "identity_changed" ? "Account has changed. Sign in again to sync Practice." : "Sign in again to sync Practice.";
       return;

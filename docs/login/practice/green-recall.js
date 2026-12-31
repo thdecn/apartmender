@@ -125,15 +125,17 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
     });
   }
   function reconcile() {
-    if (checkingReturn || pendingCredits.size) {
-      if (!view.active() && !masked && !independentActivity() && recall.enabled()) {
+    // Two windows can trade timing ownership without a visibility change.
+    // Hold a due turn synchronously, but verify the login before revealing it.
+    if (!masked && !independentActivity() && recall.enabled()) {
+      if (view.active()) view.checking();
+      else {
         try {
           if (journal.promptDue(pendingCredits.size)) notifyIfOpened(() => view.checking());
         } catch { /* The verified read below will offer recovery. */ }
       }
-      return void checkForPrompt();
     }
-    if (pool.length) notifyIfOpened(() => applyAction());
+    return checkForPrompt();
   }
   const home = root.closest('#home');
   new MutationObserver(() => {

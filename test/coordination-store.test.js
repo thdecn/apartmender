@@ -392,17 +392,22 @@ test('an offline peer rechecks the rejected generation on reconnect',async t=>{
 });
 
 test('duplicate peer notice retries a deferred sign-out without repeating cleanup',async t=>{
-  globalThis.window={localStorage:fakeStorage(),sessionStorage:fakeStorage(),location:{replace(){}}};
+  let redirects=0;
+  globalThis.window={localStorage:fakeStorage(),sessionStorage:fakeStorage(),location:{replace(){redirects++;}}};
   t.after(()=>delete globalThis.window);
   let reads=0, signs=0, clears=0;
   const revocation=studentRevocation({student:'delayed',recorders:[{clear:async()=>clears++}],browserData:{
     sessionIdentity:async()=>({userId:'delayed'}),
     readPracticeGeneration:async()=>({outcome:[2,3].includes(++reads)?'practice_unavailable':'account_denied'}),
-    signOut:async()=>{signs++;}
+    signOut:async()=>({outcome:++signs===1?'logout_failed':'signed_out'})
   }});
   await revocation.verifyPeer(1);
   assert.equal(signs,0);
   await revocation.verifyPeer(1);
   assert.equal(signs,1);
+  assert.equal(redirects,0);
+  await revocation.verifyPeer(1);
+  assert.equal(signs,2);
+  assert.equal(redirects,1);
   assert.equal(clears,1);
 });
