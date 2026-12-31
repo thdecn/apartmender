@@ -1,6 +1,6 @@
 import { availableLocks } from '../clock-lock.js';
 import { loadAssignedCatalog } from "../../assigned-catalog.js?material=1";
-import { verifyPeerDenial, watchPracticeTabs, notifyPracticeTabs, blocksPracticeTabs, revokesPractice, clearRevokedPractice } from '../revocation.js?material=1&recall=1';
+import { peerDenial, studentRevocation, watchPracticeTabs, notifyPracticeTabs, blocksPracticeTabs, revokesPractice } from '../revocation.js?material=1&recall=1';
 import { browserData } from "../../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
 import { createSessionJournal } from "../session-journal.js";
 import { createSessionRecorder, scopedPartition } from "../session-recorder.js?coordination=1&passages=1&visits=1&handoff=1&recovery=1";
@@ -66,8 +66,8 @@ async function initialize() {
   } catch { /* Storage events can still deliver a definitive rejection. */ }
   watchPracticeTabs(channel,userId,notice=>{
     if (blocksPracticeTabs(notice?.status)) denyAccess();
-    if (notice?.status === 'account_denied' && Number.isSafeInteger(notice.revokedThrough)) {
-      void verifyPeerDenial(userId, notice.revokedThrough, recorders, browserData);
+    if (peerDenial(notice)) {
+      void revocation.verifyPeer(notice.revokedThrough);
     }
   });
   const recorders = partitions.map(partitionKey => createSessionRecorder({ userId, partitionKey, journal,
@@ -79,7 +79,7 @@ async function initialize() {
       notifyPracticeTabs(channel, userId, state, generation);
       if (revokesPractice(state)) {
         denyAccess();
-        void clearRevokedPractice(userId, generation, recorders, browserData);
+        void revocation.clear(generation);
         return;
       }
       if (accessBlocked) return;
@@ -97,6 +97,8 @@ async function initialize() {
       void showQueue();
     },
   }));
+
+  const revocation = studentRevocation({student:userId, recorders, browserData});
 
   async function syncQueues() {
     for (const recorder of recorders) if (!accessBlocked) await recorder.sync();

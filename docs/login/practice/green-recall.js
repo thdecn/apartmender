@@ -60,7 +60,13 @@ export function mountRecall(student, generation, root, peerChanged, independentA
       if (current === journal && view.active()) applyAction(action);
     };
     try {
-      if (await verifySession() && current === journal && view.active()) await withRatingTransaction(save);
+      const identity = await verifySession();
+      if (!identity || current !== journal || !view.active()) return;
+      if (identity === 'retry') {
+        view.failure('Could not verify this login. Retry to save your rating.', () => rate(action));
+        return;
+      }
+      await withRatingTransaction(save);
     }
     catch {
       if (current !== journal || !view.active()) return;
@@ -89,6 +95,12 @@ export function mountRecall(student, generation, root, peerChanged, independentA
   });
   function hold(resume, action) {
     if (!pool.length || suspended) return false;
+    // A deadline observed while leaving still counts without opening a dialog.
+    if (action?.earned && (masked || independentActivity())) {
+      try { journal.credit(action.receipt); }
+      catch { retryAction = action; }
+      return false;
+    }
     applyAction(action);
     if (view.active() && resume) continuation = resume;
     return view.active();

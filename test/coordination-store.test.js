@@ -1,5 +1,5 @@
 import {fakeStorage} from '../e2e/recall-storage.js';
-import { clearRevokedPractice, resumePracticeCleanup, verifyPeerDenial } from '../docs/login/practice/revocation.js';
+import { clearRevokedPractice, resumePracticeCleanup, studentRevocation } from '../docs/login/practice/revocation.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { attemptJournal, clearAttempts } from '../docs/login/practice/coordination/attempts.js?recall=1';
@@ -285,7 +285,13 @@ test('cleanup survives navigation and never widens the rejected generation',asyn
   storage.removeItem=()=>{throw Error('interrupted');};
   globalThis.window={localStorage:storage,sessionStorage};
   try {
-    await clearRevokedPractice('old',1,[],{signOut(){assert.fail('premature navigation');}});
+    let signedOut=false;
+    await clearRevokedPractice('old',1,[],{
+      sessionIdentity:async()=>({userId:'old'}),
+      readPracticeGeneration:async()=>({outcome:'account_denied'}),
+      signOut:async()=>{signedOut=true;},
+    });
+    assert.equal(signedOut,true);
     storage.removeItem=remove;
     const calls=[];
     await resumePracticeCleanup(student=>[{clear:async cutoff=>calls.push([student,cutoff])}]);
@@ -301,10 +307,11 @@ test('peer confirmation protects newer volatile work after rejection',async()=>{
   old.save(exerciseVersion,{operation_id:'prior'});
   recent.save(exerciseVersion,{operation_id:'current'});
   const data={sessionIdentity:async()=>({userId:'peer'}),readPracticeGeneration:async()=>({outcome:'retry'})};
-  await verifyPeerDenial('peer',1,[],data);
+  const revocation=studentRevocation({student:'peer',recorders:[],browserData:data});
+  await revocation.verifyPeer(1);
   assert.equal(old.pending(),true);
   data.readPracticeGeneration=async()=>({outcome:'account_denied'});
-  await verifyPeerDenial('peer',1,[],data);
+  await revocation.verifyPeer(1);
   assert.equal(old.pending(),false);
   assert.equal(recent.pending(),true);
   clearAttempts('peer');

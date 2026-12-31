@@ -69,6 +69,12 @@ async function cleanThrough(student, generation, recorders) {
   return false;
 }
 
+function retryCleanup(student, generation, recorders) {
+  window.setTimeout?.(async () => {
+    if (!await cleanThrough(student, generation, recorders)) retryCleanup(student, generation, recorders);
+  }, 5000);
+}
+
 export async function resumePracticeCleanup(createRecorders) {
   let keys;
   try { keys = Object.keys(window.sessionStorage); } catch { return; }
@@ -77,24 +83,21 @@ export async function resumePracticeCleanup(createRecorders) {
     const [student, value] = key.slice(pendingPrefix.length).split(':');
     const generation = Number(value);
     if (!student || !Number.isSafeInteger(generation) || generation < 1) continue;
-    await cleanThrough(student, generation, createRecorders(student));
+    const recorders = createRecorders(student);
+    if (!await cleanThrough(student, generation, recorders)) retryCleanup(student, generation, recorders);
   }
 }
 
 // A permission error cannot establish whether a later generation was revoked.
 // Keep the blocked page alive when deletion fails, even without storage.
 export async function clearRevokedPractice(student, generation, recorders, browserData, hasVolatileWork = () => hasMemoryAttempts(student)) {
-  if (Number.isSafeInteger(generation) && generation > 0 &&
-      !await cleanThrough(student, generation, recorders)) {
-    window.setTimeout?.(() => {
-      void clearRevokedPractice(student, generation, recorders, browserData, hasVolatileWork);
-    }, 5000);
-    return;
-  }
-  return signOutDeniedStudent(student, browserData, hasVolatileWork);
+  const cleaned = !Number.isSafeInteger(generation) || generation < 1 ||
+    await cleanThrough(student, generation, recorders);
+  if (!cleaned) retryCleanup(student, generation, recorders);
+  return signOutDeniedStudent(student, browserData, hasVolatileWork, cleaned);
 }
 
-async function signOutDeniedStudent(student, browserData, hasVolatileWork) {
+async function signOutDeniedStudent(student, browserData, hasVolatileWork, cleaned) {
   const sameStudent = async () => (await browserData.sessionIdentity()).userId === student;
   if (!await sameStudent()) return;
   // Keep the blocked tab alive if recovery cannot be checked. Navigating
@@ -104,19 +107,27 @@ async function signOutDeniedStudent(student, browserData, hasVolatileWork) {
   if (!['account_denied','unauthenticated'].includes(access.outcome) || !await sameStudent()) return;
   if (hasVolatileWork()) return;
   await browserData.signOut();
-  window.location.replace(new URL('../', import.meta.url).href);
+  if (cleaned) window.location.replace(new URL('../', import.meta.url).href);
 }
 
-// A bare legacy notice only hides the UI. With a cutoff, recheck access
-// before removing local work, never extending the rejected generation.
-export async function verifyPeerDenial(student, through, recorders, browserData, hasVolatileWork) {
-  if (!Number.isSafeInteger(through) || through < 1) return;
-  if ((await browserData.sessionIdentity()).userId !== student) return;
-  const access = await browserData.readPracticeGeneration(student);
-  if (access.outcome === 'generation_loaded') {
-    const obsolete = Math.min(through, access.credentialGeneration - 1);
-    if (obsolete > 0) await clearRevokedPractice(student, obsolete, recorders, browserData, hasVolatileWork);
-  } else if (['account_denied','unauthenticated'].includes(access.outcome)) {
-    await clearRevokedPractice(student, through, recorders, browserData, hasVolatileWork);
+export function peerDenial(notice) {
+  return notice?.status === 'account_denied' && Number.isSafeInteger(notice.revokedThrough) && notice.revokedThrough > 0;
+}
+
+export function studentRevocation({student, recorders, browserData, hasVolatileWork}) {
+  const clear = through => clearRevokedPractice(student, through, recorders, browserData, hasVolatileWork);
+  // A bare legacy notice only hides the UI. With a cutoff, recheck access
+  // before removing local work, never extending the rejected generation.
+  async function verifyPeer(through) {
+    if (!Number.isSafeInteger(through) || through < 1) return;
+    if ((await browserData.sessionIdentity()).userId !== student) return;
+    const access = await browserData.readPracticeGeneration(student);
+    if (access.outcome === 'generation_loaded') {
+      const obsolete = Math.min(through, access.credentialGeneration - 1);
+      if (obsolete > 0) await clear(obsolete);
+    } else if (['account_denied','unauthenticated'].includes(access.outcome)) {
+      await clear(through);
+    }
   }
+  return {clear, verifyPeer};
 }

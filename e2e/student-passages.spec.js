@@ -3312,3 +3312,39 @@ test('green recall defers a peer prompt until leaving New Material',async({page}
   await click('Finish visit');
   await expect(dialog).toBeVisible();
 });
+
+test('ordinary Student Home clears on sign-out without a recall assignment',async({page})=>{
+  await page.evaluate(()=>{for(const cb of window.authListeners)cb('SIGNED_OUT',null);});
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  await expect(page.locator('[data-practice-piece]')).toHaveCount(0);
+});
+
+test('green recall allows rating retry after a transient local login error',async({page})=>{
+  await enableRecall(page);
+  const key=await page.evaluate(seedRecallTurn);
+  const dialog=page.locator('dialog.green-recall');
+  await page.evaluate(()=>{window.heldAuth={error:{status:503}};});
+  await dialog.getByText('Easy').click();
+  await expect(dialog).toContainText('Could not verify this login');
+  expect(await page.evaluate(key=>localStorage.getItem(key+'rating:1'),key)).toBeNull();
+  await page.evaluate(()=>{delete window.heldAuth;});
+  await dialog.getByText('Retry save').click();
+  await expect(dialog).toBeHidden();
+  await expect(redExerciseButton(page)).toBeVisible();
+  expect(await page.evaluate(key=>JSON.parse(localStorage.getItem(key+'rating:1')).rating,key)).toBe('Easy');
+});
+
+test('green recall credits an Orange timeout on departure before the next render',async({page})=>{
+  const {open,sheet}=await assignCoordination(page,false);
+  await page.getByLabel('Interleave green practice').check();
+  await startSeededGroup(open,sheet);
+  const result=await page.evaluate(()=>{
+    const key=Object.keys(localStorage).find(name=>name.startsWith('apartmender:recall:')).replace(/option$/,'');
+    for(let i=0;i<6;i++)localStorage.setItem(key+'set:'+i,'1');
+    const expired=performance.now()+120000;
+    performance.now=()=>expired;
+    dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+    return [Object.keys(localStorage).filter(k=>k.startsWith(key+'set:')).length,document.querySelector('dialog.green-recall').open];
+  });
+  expect(result).toEqual([7,false]);
+});

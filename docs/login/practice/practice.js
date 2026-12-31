@@ -2,7 +2,7 @@ import { availableLocks } from './clock-lock.js';
 import { loadAssignedCatalog } from "../assigned-catalog.js?material=1";
 import { verifiedGeneration } from './coordination/store.js';
 import { clearMaterial, retryMaterialWrites } from "./material-storage.js";
-import { verifyPeerDenial, notifyCutoff, watchPracticeTabs, notifyPracticeTabs, clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './revocation.js?material=1&recall=1';
+import { peerDenial, studentRevocation, notifyCutoff, watchPracticeTabs, notifyPracticeTabs, blocksPracticeTabs, revokesPractice } from './revocation.js?material=1&recall=1';
 import { attemptJournal, hasMemoryAttempts } from './coordination/attempts.js?recall=1';
 import { materialVisit } from './material.js';
 import { mountRecall } from './green-recall.js';
@@ -70,8 +70,9 @@ async function initialize() {
     pageDeparted = true;
     if (!accessBlocked) retryMaterialWrites(currentUserId);
     departedDuringVisit = Boolean(recall?.active() || visitToken || visitOpening || sheetController || (practiceHost && !practiceHost.isHome()));
-    if (departedDuringVisit) recall?.configure(false);
+    // Abort freezes the Orange clock and can earn a final receipt.
     sheetController?.abort();
+    if (departedDuringVisit) recall?.configure(false);
     slotCheck?.abort();
     if (visitToken) fingeringCard.clear();
     closeVisit();
@@ -260,6 +261,7 @@ async function initialize() {
       accessChannel = new window.BroadcastChannel(`apartmender-practice-access:${current.userId}`);
     }
   } catch { /* Cross-tab notices are unavailable in this browser. */ }
+  const revocation = studentRevocation({student:current.userId, recorders, browserData, hasVolatileWork});
   function onRecorderStatus(status, fromPeer = false, generation) {
     const revoked = revokesPractice(status);
     if (!fromPeer) notifyPracticeTabs(accessChannel, current.userId, status, generation);
@@ -269,7 +271,7 @@ async function initialize() {
       // than the rejected upload, or the peer may not know a cutoff at all.
       uploadMessage.textContent = "Practice access has changed. Sign in again.";
       void Promise.resolve(finishActiveVisit()).finally(() => {
-        if (!fromPeer) return clearRevokedPractice(current.userId, generation, recorders, browserData, hasVolatileWork).finally(pendingProgress);
+        if (!fromPeer) return revocation.clear(generation).finally(pendingProgress);
       });
       return;
     }
@@ -321,10 +323,10 @@ async function initialize() {
   watchPracticeTabs(accessChannel,current.userId,notice=>{
     // A rejection blocks access even if only an older queue can be cleared.
     const cutoff = notice?.revokedThrough;
-    if (notice?.status === 'account_denied' && Number.isSafeInteger(cutoff) && cutoff > revokedThrough) {
+    if (peerDenial(notice) && cutoff > revokedThrough) {
       if (!accessBlocked) onRecorderStatus(notice.status,true);
       void Promise.resolve(finishActiveVisit()).then(() =>
-        verifyPeerDenial(current.userId, cutoff, recorders, browserData, hasVolatileWork));
+        revocation.verifyPeer(cutoff));
     }
     invalidateMaterial(cutoff);
     if (!accessBlocked && blocksPracticeTabs(notice?.status)) onRecorderStatus(notice.status,true);
@@ -434,14 +436,14 @@ async function initialize() {
     async () => {
       const session = await browserData.sessionIdentity();
       if (!canContinue()) return false;
+      if (session.outcome === 'auth_unavailable') return 'retry';
       if (session.outcome === 'authenticated' && session.userId === current.userId) return true;
       onRecorderStatus('identity_changed');
       return false;
     });
   }
-  let recallEligible = false;
   browserData.watchPracticeIdentity(current.userId, () => {
-    if (recallEligible) onRecorderStatus('identity_changed');
+    onRecorderStatus('identity_changed');
   });
   let coordinationAvailable = false;
   function assignmentHome(assignments) {
@@ -460,8 +462,7 @@ async function initialize() {
     // Older cached shells lack the dedicated sheet. Other slots remain usable.
     const pieces = document.querySelector('#coordination') ? home.pieces : home.pieces.filter(piece => piece.sheet !== "coordination");
     coordinationAvailable = pieces.some(piece => piece.sheet === "coordination");
-    recallEligible = pieces.some(supportsRecall);
-    recall?.configure(recallEligible);
+    recall?.configure(pieces.some(supportsRecall));
     pendingProgress();
     return pieces.filter(piece => piece.sheet !== "material" || document.querySelector('#material'));
   }
@@ -794,15 +795,10 @@ async function initialize() {
   earTraining = mountStudentEarTraining({ browserData, actorId: current.userId,
     home: document.querySelector("#home"), pieceList,
     canOpen: () => mayOpenActivity() && document.querySelector("#warm-up")?.hidden !== false,
-    onAccessLost: activityAccessLost });
+    onAccessLost: outcome => onRecorderStatus(outcome) });
   warmUp = mountStudentWarmUp({ browserData, actorId: current.userId,
     home: document.querySelector("#home"), pieceList, canOpen: () => mayOpenActivity() && !earTraining?.isOpen(),
-    onAccessLost: activityAccessLost });
-  function activityAccessLost(outcome) {
-    if (outcome === 'identity_changed' && !recallEligible) {
-      activityMessage.textContent = 'Account has changed. Reload Practice.';
-    } else onRecorderStatus(outcome);
-  }
+    onAccessLost: outcome => onRecorderStatus(outcome) });
 }
 
 function commentNode(comment) {
