@@ -48,7 +48,7 @@ export async function verifiedGeneration(browserData, student, signal, onAccessL
   return result.outcome === 'generation_loaded' ? result.credentialGeneration : null;
 }
 
-export function coordinationStore({browserData, journal, signal, onAccessLost, onUnavailable, maskForAuth, recall}) {
+export function coordinationStore({browserData, journal, signal, onAccessLost, onUnavailable, maskForAuth, recall, observeGeneration}) {
   const journalOptions = {includeCredit:Boolean(recall)};
   const conflicts = new Map();
   const cleanup = new Set();
@@ -66,6 +66,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
     if (operation) {
       const generation = await verifiedGeneration(browserData, scope.student, signal, onAccessLost);
       if (generation === null) throw Error('Generation unavailable');
+      observeGeneration?.(generation);
       if (journal.discardIfObsolete(generation)) {
         onAccessLost('unauthenticated');
         throw Error('Generation changed');

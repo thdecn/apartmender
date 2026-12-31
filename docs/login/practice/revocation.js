@@ -1,3 +1,4 @@
+import { clearSummary, safeLocalStorage } from './weekly-summary-cache.js?recall=1';
 import { clearRecall } from './recall-journal.js';
 import { clearMaterial } from './material-storage.js';
 import { clearAttempts, hasMemoryAttempts } from './coordination/attempts.js?recall=1';
@@ -48,17 +49,20 @@ export function notifyPracticeTabs(channel, student, status, generation) {
 
 async function erase(recorders, student, through) {
   const recallRemoved = clearRecall(student, through);
+  // A generation advance by itself never authorizes deleting a queue.
+  if (!recorders) return recallRemoved;
+  const summaryRemoved = typeof window === 'undefined' || clearSummary(safeLocalStorage(),student);
   const removed = clearAttempts(student, through);
   const materialRemoved = clearMaterial(student, through);
   const results = await Promise.allSettled(recorders.map(recorder => recorder.clear(through)));
-  return recallRemoved && removed && materialRemoved && results.every(result => result.status === 'fulfilled');
+  return recallRemoved && summaryRemoved && removed && materialRemoved && results.every(result => result.status === 'fulfilled');
 }
 
 // A separate key per cutoff prevents a stale tab from lowering a pending
-// cleanup. Only a definitive upload response creates this obligation.
+// cleanup. Keep metadata-only cleanup distinct from a rejected upload.
 const pendingPrefix = 'apartmender.practice-cleanup.';
 async function cleanThrough(student, generation, recorders) {
-  const key = pendingPrefix + student + ':' + generation;
+  const key = pendingPrefix + student + ':' + generation + (recorders ? ':upload' : ':recall');
   try { window.sessionStorage.setItem(key,'1'); } catch {}
   for (let attempt = 0; attempt < 2; attempt++) {
     if (await erase(recorders, student, generation)) {
@@ -80,10 +84,11 @@ export async function resumePracticeCleanup(createRecorders) {
   try { keys = Object.keys(window.sessionStorage); } catch { return; }
   for (const key of keys) {
     if (!key.startsWith(pendingPrefix)) continue;
-    const [student, value] = key.slice(pendingPrefix.length).split(':');
+    const [student, value, kind] = key.slice(pendingPrefix.length).split(':');
     const generation = Number(value);
     if (!student || !Number.isSafeInteger(generation) || generation < 1) continue;
-    const recorders = createRecorders(student);
+    if (kind !== 'upload' && kind !== 'recall') continue;
+    const recorders = kind === 'upload' ? createRecorders(student) : null;
     if (!await cleanThrough(student, generation, recorders)) retryCleanup(student, generation, recorders);
   }
 }
@@ -129,5 +134,8 @@ export function studentRevocation({student, recorders, browserData, hasVolatileW
       await clear(through);
     }
   }
-  return {clear, verifyPeer};
+  async function clearExpiredRecall(through) {
+    if (!await cleanThrough(student,through,null)) retryCleanup(student,through,null);
+  }
+  return {clear, verifyPeer, clearExpiredRecall};
 }

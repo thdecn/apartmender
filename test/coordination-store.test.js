@@ -316,3 +316,19 @@ test('peer confirmation protects newer volatile work after rejection',async()=>{
   assert.equal(recent.pending(),true);
   clearAttempts('peer');
 });
+
+test('a summary purge failure keeps the rejection retryable after navigation',async()=>{
+  const storage=fakeStorage(),sessionStorage=fakeStorage();
+  const key='apartmender-weekly-summary-v1:old';
+  storage[key]='cached';
+  const remove=storage.removeItem;
+  storage.removeItem=function(name){if(name===key)throw Error('locked'); remove.call(this,name);};
+  globalThis.window={localStorage:storage,sessionStorage};
+  try {
+    await clearRevokedPractice('old',1,[],{sessionIdentity:async()=>({userId:'other'})});
+    assert.equal(storage[key],'cached');
+    storage.removeItem=remove;
+    await resumePracticeCleanup(()=>[]);
+    assert.equal(storage[key],undefined);
+  } finally {delete globalThis.window;}
+});

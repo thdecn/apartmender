@@ -68,7 +68,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
     const journal = await Promise.race([openJournal(signal), done]);
     if (!journal || signal.aborted) return;
     const store = coordinationStore({browserData, journal, signal, onAccessLost,
-      recall:lifecycle.recall,
+      recall:lifecycle.recall, observeGeneration:lifecycle.observeGeneration,
       maskForAuth() {
         root.hidden = true;
         dismissAuth = lifecycle.accessScreen(leave);

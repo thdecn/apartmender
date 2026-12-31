@@ -1,11 +1,10 @@
 import {withRatingTransaction} from './rating-lock.js';
 import {recallView} from './recall-view.js';
 import {trial} from './recall-schedule.js';
-import {recallJournal, clearRecall} from './recall-journal.js';
+import {recallJournal} from './recall-journal.js';
 
 const ids = trial.map(item => item.id);
 export function mountRecall(student, generation, root, peerChanged, independentActivity, verifySession) {
-  clearRecall(student, generation - 1);
   let pool = [], journal, continuation, retryAction;
   let suspended = false, masked = false;
   const view = recallView(root,rate,dismiss);
@@ -61,12 +60,12 @@ export function mountRecall(student, generation, root, peerChanged, independentA
     };
     try {
       const identity = await verifySession();
-      if (!identity || current !== journal || !view.active()) return;
+      if (identity === 'blocked' || current !== journal || !view.active()) return;
       if (identity === 'retry') {
         view.failure('Could not verify this login. Retry to save your rating.', () => rate(action));
         return;
       }
-      await withRatingTransaction(save);
+      if (identity === 'verified') await withRatingTransaction(save);
     }
     catch {
       if (current !== journal || !view.active()) return;
@@ -120,7 +119,6 @@ export function mountRecall(student, generation, root, peerChanged, independentA
       if (currentGeneration !== generation) {
         continuation = retryAction = undefined;
         generation = currentGeneration;
-        clearRecall(student, generation - 1);
         journal = undefined;
       }
       pool = eligible ? ids : [];

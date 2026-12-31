@@ -3348,3 +3348,25 @@ test('green recall credits an Orange timeout on departure before the next render
   });
   expect(result).toEqual([7,false]);
 });
+
+test('green recall hides idle Home on departure before a different login returns',async({page})=>{
+  await enableRecall(page);
+  expect(await page.evaluate(()=>{
+    dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+    sessionStorage.setItem('test-actor',crypto.randomUUID());
+    window.heldAuth=new Promise(()=>{});
+    dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+    return [document.querySelector('#recall').hidden,document.querySelector('#pieces-section').hidden];
+  })).toEqual([true,true]);
+});
+
+test('green recall erases only obsolete records on a live generation advance',async({page})=>{
+  await enableRecall(page);
+  const old='apartmender:recall:k545-v1:'+student+':1:option';
+  const recent=old.replace(':1:option',':2:option');
+  await page.evaluate(key=>localStorage.setItem(key,'{}'),recent);
+  await page.route('**/rpc/student_practice_generation_v1',route=>route.fulfill({json:{contractVersion:1,outcome:'generation',credentialGeneration:2}}));
+  await redExerciseButton(page).click();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  expect(await page.evaluate(keys=>keys.map(k=>localStorage.getItem(k)),[old,recent])).toEqual([null,'{}']);
+});

@@ -53,7 +53,7 @@ async function initialize() {
   let pageDeparted = false;
   let visitOpening = false;
   let previousVisitStart = Promise.resolve();
-  let departedDuringVisit = false;
+  let requiresRestoreCheck = false;
   let recoveringHome = false;
   const recheckAssignmentsButton = document.createElement("button");
   recheckAssignmentsButton.className = "text-btn";
@@ -69,10 +69,10 @@ async function initialize() {
   window.addEventListener("pagehide", () => {
     pageDeparted = true;
     if (!accessBlocked) retryMaterialWrites(currentUserId);
-    departedDuringVisit = Boolean(recall?.active() || visitToken || visitOpening || sheetController || (practiceHost && !practiceHost.isHome()));
+    requiresRestoreCheck = Boolean(recall || visitToken || visitOpening || sheetController || (practiceHost && !practiceHost.isHome()));
     // Abort freezes the Orange clock and can earn a final receipt.
     sheetController?.abort();
-    if (departedDuringVisit) recall?.configure(false);
+    if (requiresRestoreCheck) recall?.configure(false);
     slotCheck?.abort();
     if (visitToken) fingeringCard.clear();
     closeVisit();
@@ -98,7 +98,7 @@ async function initialize() {
     logout.before(proceed);
   }
   window.addEventListener("pageshow", async event => {
-    if (!event.persisted || !departedDuringVisit) {
+    if (!event.persisted || !requiresRestoreCheck) {
       pageDeparted = false;
       return;
     }
@@ -242,10 +242,11 @@ async function initialize() {
   let accessChannel = null;
   let homeGeneration;
   let revokedThrough = 0;
-  function invalidateMaterial(through) {
+  function invalidateProgress(through) {
     if (!Number.isSafeInteger(through) || through <= revokedThrough) return;
     revokedThrough = through;
     clearMaterial(current.userId,through);
+    revocation.clearExpiredRecall(through);
     if (homeGeneration <= through && !accessBlocked) onRecorderStatus('account_denied',true);
   }
   function observeGeneration(generation) {
@@ -253,7 +254,7 @@ async function initialize() {
     // A verified newer credential permanently invalidates earlier generations,
     // even when the old page never uploaded a rejected event.
     const through = generation - 1;
-    invalidateMaterial(through);
+    invalidateProgress(through);
     notifyCutoff(accessChannel,current.userId,through);
   }
   try {
@@ -328,7 +329,7 @@ async function initialize() {
       void Promise.resolve(finishActiveVisit()).then(() =>
         revocation.verifyPeer(cutoff));
     }
-    invalidateMaterial(cutoff);
+    invalidateProgress(cutoff);
     if (!accessBlocked && blocksPracticeTabs(notice?.status)) onRecorderStatus(notice.status,true);
   });
   let switchToMemory;
@@ -435,11 +436,11 @@ async function initialize() {
     }, () => pageDeparted || materialOpen || earTraining?.isOpen() || document.querySelector('#warm-up')?.hidden === false,
     async () => {
       const session = await browserData.sessionIdentity();
-      if (!canContinue()) return false;
+      if (!canContinue()) return 'blocked';
       if (session.outcome === 'auth_unavailable') return 'retry';
-      if (session.outcome === 'authenticated' && session.userId === current.userId) return true;
+      if (session.outcome === 'authenticated' && session.userId === current.userId) return 'verified';
       onRecorderStatus('identity_changed');
-      return false;
+      return 'blocked';
     });
   }
   browserData.watchPracticeIdentity(current.userId, () => {
@@ -594,7 +595,7 @@ async function initialize() {
     timing.leave(previousVisitStart);
   }
   const lifecycle = {
-    watchesIdentity:true, recall,
+    watchesIdentity:true, recall, observeGeneration,
     ownsTiming: timing.owns,
     onHome: refreshHome,
     timeNotice: () => [uploadMessage.textContent, singleTab.textContent].filter(Boolean).join(' '),
