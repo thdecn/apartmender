@@ -48,7 +48,7 @@ export async function verifiedGeneration(browserData, student, signal, onAccessL
   return result.outcome === 'generation_loaded' ? result.credentialGeneration : null;
 }
 
-export function coordinationStore({browserData, journal, signal, onAccessLost, onUnavailable, maskForAuth, creditRecall, onRecovered}) {
+export function coordinationStore({browserData, journal, signal, onAccessLost, onUnavailable, maskForAuth, recall}) {
   const conflicts = new Map();
   const cleanup = new Set();
   // These attempts already have a server receipt. Keep the original UUID
@@ -110,7 +110,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
       if (creditOnAcceptance) {
         // A failed receipt write leaves the accepted operation retryable.
         for (let attempt = 1; attempt <= 2; attempt++) {
-          try { creditRecall(operation.operation_id); break; }
+          try { recall.credit(operation.operation_id); break; }
           catch {
             if (attempt === 2) {
               deferred.add(key);
@@ -119,7 +119,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
           }
         }
         deferred.delete(key);
-        if (existingKey || result.appliedRevision !== result.revision) onRecovered?.(operation.operation_id);
+        if (existingKey || result.appliedRevision !== result.revision) recall.complete(undefined,operation.operation_id);
       }
       removeAttempt(key);
     }

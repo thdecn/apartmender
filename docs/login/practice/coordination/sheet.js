@@ -32,6 +32,11 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   let timer, observer, displayed, clickWanted = false, audioGeneration = 0;
   let round, cards, click, unavailable = false;
   let holdClick = false;
+  function muteForRecall() {
+    if (!clickWanted) return;
+    holdClick = true;
+    click.play(0);
+  }
   function silence() { holdClick = false; audioGeneration++; clickWanted = false; click?.stop(); }
   function dispose() {
     if (life.signal.aborted) return;
@@ -43,17 +48,15 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   signal.addEventListener('abort', dispose, {once: true});
   try {
     round = await openRound({...options, signal: life.signal,
+      recallEnabled:options.recall?.enabled,
       completeSet(resume, receipt) {
-        const held = options.completeSet?.(() => {
+        const held = options.recall?.complete(() => {
           if (!life.signal.aborted) {
             resume?.();
             render();
           }
         }, receipt);
-        if (held && clickWanted) {
-          holdClick = true;
-          click.play(0);
-        }
+        if (held) muteForRecall();
         return held;
       }, onExpire() {
       dispose();
@@ -64,7 +67,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   let interruptions = 0;
   function interrupt(reason) {
     interruptions++;
-    if (reason === 'recall' && clickWanted) holdClick = true;
+    if (reason === 'recall') muteForRecall();
     else silence();
     round.pause(reason);
     render();

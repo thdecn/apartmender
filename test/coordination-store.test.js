@@ -223,7 +223,7 @@ async function earlyFinish(student) {
   data.groups[4].streak=4;
   backend.seed(scope,data);
   function open(creditRecall,afterApply) {
-    return coordinationStore({journal,signal:new AbortController().signal,creditRecall,browserData:{
+    return coordinationStore({journal,signal:new AbortController().signal,recall:{credit:creditRecall,complete(){}},browserData:{
       async readPracticeGeneration(){return {outcome:'generation_loaded',credentialGeneration:1};},
       async coordinationProgress(student,exercise,operation){
         if(!operation) return {data:await backend.load(scope)};

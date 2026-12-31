@@ -728,15 +728,16 @@ async function initialize() {
   piecesSection.hidden = false;
   modePicker.hidden = false;
   summaryLink.hidden = false;
+  const mayOpenActivity = () => canContinue() && !recall?.active() && practiceHost.isHome();
   earTraining = mountStudentEarTraining({ browserData, actorId: current.userId,
     home: document.querySelector("#home"), pieceList,
-    canOpen: () => !leaving && !accessBlocked && practiceHost.isHome() && document.querySelector("#warm-up")?.hidden !== false,
+    canOpen: () => mayOpenActivity() && document.querySelector("#warm-up")?.hidden !== false,
     onAccessLost(outcome) {
       if (outcome === "identity_changed") activityMessage.textContent = "Account has changed. Reload to use Ear Training.";
       else onRecorderStatus(outcome);
     } });
   warmUp = mountStudentWarmUp({ browserData, actorId: current.userId,
-    home: document.querySelector("#home"), pieceList, canOpen: () => practiceHost.isHome() && !earTraining?.isOpen(),
+    home: document.querySelector("#home"), pieceList, canOpen: () => mayOpenActivity() && !earTraining?.isOpen(),
     onAccessLost(outcome) {
       if (outcome === "identity_changed") {
         // Warm Up's old actor view is disposed. Existing Practice/fingering

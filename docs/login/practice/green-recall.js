@@ -47,7 +47,27 @@ export function mountRecall(student, generation, root, peerChanged, independentA
     resume?.();
     if (!resume && pool.length) peerChanged(false);
   }
-  function refresh(action) {
+  function render(state) {
+    toggle.checked = state.enabled;
+    toggle.disabled = false;
+    warning.textContent = alert.textContent = '';
+    pause.hidden = retry.hidden = true;
+    retry.onclick = null;
+    controls.hidden = false;
+    if (!state.enabled || !state.pending) return dismiss();
+    const {id,token} = state.pending;
+    cue.textContent = 'Play ' + trial.find(item => item.id === id).cue + ' from memory.';
+    controls.replaceChildren(...ratings.map(rating => {
+      const button = document.createElement('button');
+      button.textContent = rating;
+      button.type = 'button';
+      button.className = 'text-btn';
+      button.onclick = () => rate({rating,token});
+      return button;
+    }));
+    if (!dialog.open) dialog.showModal();
+  }
+  function applyAction(action) {
     root.hidden = !pool.length;
     if (!pool.length) {
       continuation = retryAction = undefined;
@@ -63,24 +83,7 @@ export function mountRecall(student, generation, root, peerChanged, independentA
       journal ??= recallJournal(student, generation, window.localStorage);
       const state = journal.update(pool,action ?? retryAction);
       retryAction = undefined;
-      toggle.checked = state.enabled;
-      toggle.disabled = false;
-      warning.textContent = alert.textContent = '';
-      pause.hidden = retry.hidden = true;
-      retry.onclick = null;
-      controls.hidden = false;
-      if (!state.enabled || !state.pending) return dismiss();
-      const {id,token} = state.pending;
-      cue.textContent = 'Play ' + trial.find(item => item.id === id).cue + ' from memory.';
-      controls.replaceChildren(...ratings.map(rating => {
-        const button = document.createElement('button');
-        button.textContent = rating;
-        button.type = 'button';
-        button.className = 'text-btn';
-        button.onclick = () => rate({rating,token});
-        return button;
-      }));
-      if (!dialog.open) dialog.showModal();
+      render(state);
     } catch {
       if (dialog.open || (action?.earned)) {
         retryAction = action ?? retryAction;
@@ -88,7 +91,7 @@ export function mountRecall(student, generation, root, peerChanged, independentA
         alert.textContent = 'Recall could not be saved. Check browser storage and retry.';
         controls.hidden = true;
         pause.hidden = retry.hidden = false;
-        retry.onclick = () => refresh();
+        retry.onclick = () => applyAction();
         return;
       }
       if (action?.enabled !== undefined) {
@@ -105,7 +108,7 @@ export function mountRecall(student, generation, root, peerChanged, independentA
   async function rate(action) {
     const current = journal;
     const save = () => {
-      if (current === journal && dialog.open) refresh(action);
+      if (current === journal && dialog.open) applyAction(action);
     };
     try { await withRatingTransaction(save); }
     catch {
@@ -117,12 +120,12 @@ export function mountRecall(student, generation, root, peerChanged, independentA
   }
   toggle.onchange = () => {
     suspended = false;
-    refresh({enabled:toggle.checked});
+    applyAction({enabled:toggle.checked});
   };
   function reconcile() {
     if (!pool.length) return;
     const wasOpen = dialog.open;
-    refresh();
+    applyAction();
     if (!wasOpen && dialog.open) peerChanged(true);
   }
   const home = root.closest('#home');
@@ -153,13 +156,13 @@ export function mountRecall(student, generation, root, peerChanged, independentA
         journal = undefined;
       }
       pool = eligible ? ids : [];
-      refresh();
+      applyAction();
     },
     complete(resume, acceptedOperationId) {
       if (!pool.length || suspended) return false;
       // Early Orange receipts are durable before the attempt is removed.
-      if (acceptedOperationId) refresh();
-      else refresh({earned:recall.enabled(), receipt:crypto.randomUUID()});
+      if (acceptedOperationId) applyAction();
+      else applyAction({earned:recall.enabled(), receipt:crypto.randomUUID()});
       if (dialog.open && resume) continuation = resume;
       return dialog.open;
     },

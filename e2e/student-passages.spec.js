@@ -2785,3 +2785,29 @@ test('green recall defers a peer prompt until Warm Up closes and honors a failed
   await page.evaluate(seedRecallTurn);
   await expect(dialog).toBeHidden();
 });
+
+for(const activity of ['warm-up','ear-training']) test('green recall is actionable when reopening a saved '+activity+' route',async({page})=>{
+  slots=[redSlot(),null,null];
+  await page.reload();
+  await page.getByLabel('Interleave green practice').check();
+  await page.evaluate(seedRecallTurn);
+  await page.route('**/rpc/student_'+activity.replace('-','_')+'_v1',route=>route.fulfill({json:{enabled:true}}));
+  await page.evaluate(activity=>history.replaceState(null,'','#'+activity+'/student'),activity);
+  await page.reload();
+  const dialog=page.locator('dialog.green-recall');
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('#home')).toBeVisible();
+  await dialog.getByText('Easy').click();
+  await expect(dialog).toBeHidden();
+});
+
+for (const outcome of ['hard_revoked','missing_identity']) test('green recall cleans only the rejected generation from Weekly Summary on '+outcome,async({page})=>{
+  const prefix='apartmender:recall:k545-v1:'+student+':';
+  await seedBothQueues(page);
+  await page.evaluate(prefix=>{
+    for(const n of [1,2]) localStorage.setItem(prefix+n+':option','{}');
+  },prefix);
+  await page.route('**/rpc/student_ingest_practice_session_v1',route=>route.fulfill({json:{contractVersion:1,outcome}}));
+  await page.goto(site.origin+'/login/practice/weekly-summary/');
+  await expect.poll(()=>page.evaluate(prefix=>[1,2].map(n=>localStorage.getItem(prefix+n+':option')),prefix)).toEqual([null,'{}']);
+});
