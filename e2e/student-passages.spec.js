@@ -2915,9 +2915,10 @@ test('green recall holds the next timed card without adding practice time',async
 });
 
 const recallKey='apartmender:recall:k545-v1:'+student+':1:';
-function seedRecallTurn(key) {
-  for(let i=0;i<7;i++) localStorage.setItem(key+'set:'+crypto.randomUUID(),'1');
-  dispatchEvent(new StorageEvent('storage',{key}));
+function seedRecallTurn(input) {
+  const {key,count=7,notify=true}=typeof input==='string'?{key:input}:input;
+  for(let i=0;i<count;i++) localStorage.setItem(key+'set:'+crypto.randomUUID(),'1');
+  if(notify) dispatchEvent(new StorageEvent('storage',{key}));
   return key;
 }
 
@@ -3339,8 +3340,8 @@ test('green recall credits an Orange timeout on departure before the next render
   const {open,sheet}=await assignCoordination(page,false);
   await page.getByLabel('Interleave green practice').check();
   await startSeededGroup(open,sheet);
+  await page.evaluate(seedRecallTurn,{key:recallKey,count:6,notify:false});
   const result=await page.evaluate(key=>{
-    for(let i=0;i<6;i++)localStorage.setItem(key+'set:'+i,'1');
     const expired=performance.now()+120000;
     performance.now=()=>expired;
     dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
@@ -3412,10 +3413,8 @@ for (const color of ['red','orange']) test('green recall checks the student at t
     await page.getByLabel('Interleave green practice').check();
     await startSeededGroup(open,sheet);
   }
-  await page.evaluate(key=>{
-    for(let i=0;i<6;i++)localStorage.setItem(key+'set:'+i,'1');
-    sessionStorage.setItem('test-actor',crypto.randomUUID());
-  },recallKey);
+  await page.evaluate(seedRecallTurn,{key:recallKey,count:6,notify:false});
+  await page.evaluate(()=>sessionStorage.setItem('test-actor',crypto.randomUUID()));
   await page.clock.fastForward(120000);
   await expect(page.locator('#pieces-section')).toBeHidden();
   await expect(page.locator('dialog.green-recall')).toBeHidden();
@@ -3480,10 +3479,8 @@ test('green recall preserves a Red timeout through pagehide during a held login 
   await page.clock.install();
   await enableRecall(page);
   await startTimedRed(page,1000);
-  await page.evaluate(key=>{
-    for(let i=0;i<6;i++)localStorage.setItem(key+'set:'+i,'1');
-    window.heldAuth=new Promise(()=>{});
-  },recallKey);
+  await page.evaluate(seedRecallTurn,{key:recallKey,count:6,notify:false});
+  await page.evaluate(()=>{window.heldAuth=new Promise(()=>{});});
   await page.clock.fastForward(120000);
   await page.evaluate(()=>dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
   await page.reload();
@@ -3571,4 +3568,44 @@ test('green recall keeps Orange 4 and Red 10 available after both overlapping cu
   await page.locator('#home-btn').click();
   await startSeededGroup(open,sheet);
   await expect(sheet).toContainText('Play bars 4–4');
+});
+
+test('green recall allows permanent opt-out when rating storage is blocked',async({page})=>{
+  await enableRecall(page);
+  await page.evaluate(seedRecallTurn,recallKey);
+  const dialog=page.locator('dialog.green-recall');
+  await page.evaluate(()=>{indexedDB.open=()=>{throw Error('blocked');};});
+  await dialog.getByText('Easy').click();
+  await dialog.getByText('Pause recall for this tab').click();
+  const toggle=page.getByLabel('Interleave green practice');
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  await expect(toggle).toBeEnabled();
+  await page.reload();
+  await expect(toggle).not.toBeChecked();
+  await expect(dialog).toBeHidden();
+  await toggle.check();
+  await expect(dialog).toBeVisible();
+});
+
+test('green recall preserves a completed set on logout during a held login check',async({page})=>{
+  await page.clock.install();
+  await enableRecall(page);
+  await startTimedRed(page,1000);
+  await page.evaluate(()=>{window.heldAuth=new Promise(()=>{});});
+  await page.clock.fastForward(120000);
+  await page.locator('#home-btn').click();
+  await expect(page.locator('#logout')).toBeVisible();
+  expect(await page.evaluate(key=>{
+    const write=Storage.prototype.setItem;
+    Storage.prototype.setItem=()=>{throw Error('quota');};
+    let warned=false;
+    window.confirm=()=>{warned=true;return false;};
+    document.querySelector('#logout').click();
+    if(!warned)throw Error('Lost pending set without warning');
+    Storage.prototype.setItem=write;
+    window.confirm=()=>true;
+    document.querySelector('#logout').click();
+    return Object.keys(localStorage).filter(k=>k.startsWith(key+'set:')).length;
+  },recallKey)).toBe(1);
 });

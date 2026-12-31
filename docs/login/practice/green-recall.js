@@ -12,7 +12,7 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
   view.pause.onclick = () => {
     suspended = true;
     retryAction = undefined;
-    view.suspend('Recall paused in this tab. Saved prompts remain pending. Unsaved progress may be lost.');
+    view.suspend('Recall paused in this tab. Turn off the switch to disable future prompts. Unsaved progress may be lost.', true);
     dismiss();
   };
   function dismiss() {
@@ -54,6 +54,9 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
       dismiss();
     }
   }
+  function stale(current, identity) {
+    return identity === 'blocked' || current !== journal;
+  }
   async function rate(action) {
     const current = journal;
     const save = () => {
@@ -61,7 +64,7 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
     };
     try {
       const identity = await verifySession();
-      if (identity === 'blocked' || current !== journal || !view.active()) return;
+      if (stale(current, identity) || !view.active()) return;
       if (identity === 'retry') {
         view.failure('Could not verify this login. Retry to save your rating.', () => rate(action));
         return;
@@ -78,7 +81,7 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
     const enabled = view.toggle.checked;
     view.toggle.disabled = true;
     const identity = await verifySession();
-    if (identity === 'blocked' || current !== journal || !pool.length) return;
+    if (stale(current, identity) || !pool.length) return;
     view.toggle.disabled = false;
     if (identity === 'retry') {
       view.preferenceRetry(!enabled);
@@ -104,7 +107,7 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
     if ((!pool.length && !pendingCredits.size) || suspended) return;
     const current = journal;
     const identity = await verifySession();
-    if (identity === 'blocked' || current !== journal || suspended) return;
+    if (stale(current, identity) || suspended) return;
     let message;
     if (identity === 'verified') {
       try { flushCredits(); }
@@ -146,7 +149,12 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
     void checkForPrompt();
     return holdClock;
   }
+  function saveBeforeDeparture() {
+    try { flushCredits(); return true; }
+    catch { return false; }
+  }
   const recall = {
+    saveBeforeDeparture,
     active: () => view.active(),
     enabled: () => {
       try { return Boolean(!suspended && pool.length && journal?.enabled()); }
@@ -165,7 +173,7 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
     depart() {
       // The deadline may have been observed by either pagehide listener.
       // Keep receipts with their original journal, never show a cue here.
-      try { flushCredits(); } catch { /* Storage may be unavailable on exit. */ }
+      saveBeforeDeparture();
       recall.configure(false);
     },
     configure(eligible, currentGeneration = generation) {

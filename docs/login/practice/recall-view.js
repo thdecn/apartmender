@@ -65,8 +65,8 @@ export function recallView(root, rate, dismiss) {
       toggle.checked = previous;
       warning.textContent = 'Could not verify this login. Try changing the switch again.';
     },
-    suspend(message) {
-      toggle.checked = false;
+    suspend(message, enabled = false) {
+      toggle.checked = enabled;
       warning.textContent = message;
     },
     unavailable() {

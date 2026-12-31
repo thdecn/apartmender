@@ -83,7 +83,8 @@ async function initialize() {
   const timeUnsaved = () => journal?.hasPending?.() ?? false;
   const hasVolatileWork = () => retryMaterialWrites(currentUserId) || timeUnsaved() || hasMemoryAttempts(currentUserId);
   function confirmDeparture() {
-    return !hasVolatileWork() || window.confirm('Leave this page and discard unsaved practice?');
+    const recallSaved = recall?.saveBeforeDeparture() !== false;
+    return (!hasVolatileWork() && recallSaved) || window.confirm('Leave this page and discard unsaved practice?');
   }
   summaryLink.addEventListener('click', event => {
     if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !confirmDeparture()) event.preventDefault();
