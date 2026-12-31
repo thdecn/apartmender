@@ -93,7 +93,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
     return data;
   }
 
-  async function apply(scope, operation, {existingKey, creditOnAcceptance} = {}) {
+  async function apply(scope, operation, {existingKey, creditOnAcceptance, creditOnly} = {}) {
     signal.throwIfAborted();
     // Ready runs under timing ownership. Another tab may have queued a
     // rating since setup loaded. Reopen to replay it before advancing.
@@ -106,6 +106,10 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
     // Keep stale attempts through interrupted loads until the Student
     // acknowledges the conflict. Never rebase a rating onto another prompt.
     if (['stale','rejected'].includes(result.outcome)) {
+      if (creditOnly) {
+        removeAttempt(key);
+        return result;
+      }
       journal.quarantine(key, operation, result.outcome);
       conflicts.set(key, operation);
     } else {
@@ -129,9 +133,19 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
   }
 
   async function load(scope) {
-    for (const {key, operation, reason, creditOnAcceptance} of journal.entries(scope.exerciseVersion,journalOptions)) {
+    for (const {key, operation, reason, creditOnAcceptance, creditOnly} of journal.entries(scope.exerciseVersion,journalOptions)) {
+      // A cached client may have dismissed a rejection. Only replay a lone
+      // receipt once its revision has passed, so it cannot become a new edit.
+      if (creditOnly) {
+        const snapshot = await request(scope);
+        if (!validProgress(snapshot)) throw Error('Progress unavailable');
+        if (snapshot.revision <= operation.expected_revision) {
+          removeAttempt(key);
+          continue;
+        }
+      }
       if (reason) conflicts.set(key, operation);
-      else await apply(scope, operation, {existingKey:key, creditOnAcceptance});
+      else await apply(scope, operation, {existingKey:key, creditOnAcceptance, creditOnly});
     }
     return request(scope);
   }

@@ -11,6 +11,7 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
   const view = recallView(root,rate,dismiss);
   view.pause.onclick = () => {
     suspended = true;
+    saveBeforeDeparture();
     retryAction = undefined;
     view.suspend('Recall paused in this tab. Turn off the switch to disable future prompts. Unsaved progress may be lost.', true);
     dismiss();
@@ -54,41 +55,41 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
       dismiss();
     }
   }
-  function stale(current, identity) {
-    return identity === 'blocked' || current !== journal;
+  let visibilityEpoch = 0;
+  async function withSession(handle) {
+    const current = journal, epoch = visibilityEpoch;
+    const identity = await verifySession();
+    const isCurrent = () => current === journal && epoch === visibilityEpoch;
+    if (identity !== 'blocked' && isCurrent()) return handle(identity === 'verified', isCurrent);
   }
-  async function rate(action) {
-    const current = journal;
-    const save = () => {
-      if (current === journal && view.active()) applyAction(action);
-    };
-    try {
-      const identity = await verifySession();
-      if (stale(current, identity) || !view.active()) return;
-      if (identity === 'retry') {
+  function rate(action) {
+    return withSession(async (verified, isCurrent) => {
+      if (!view.active()) return;
+      if (!verified) {
         view.failure('Could not verify this login. Retry to save your rating.', () => rate(action));
         return;
       }
-      if (identity === 'verified') await withRatingTransaction(save);
-    }
-    catch {
-      if (current !== journal || !view.active()) return;
-      view.failure('Could not reserve this rating. Retry or pause recall.', () => rate(action));
-    }
+      try {
+        await withRatingTransaction(() => {
+          if (isCurrent() && view.active()) applyAction(action);
+        });
+      } catch {
+        if (isCurrent() && view.active()) {
+          view.failure('Could not reserve this rating. Retry or pause recall.', () => rate(action));
+        }
+      }
+    });
   }
-  view.toggle.onchange = async () => {
-    const current = journal;
+  view.toggle.onchange = () => {
     const enabled = view.toggle.checked;
     view.toggle.disabled = true;
-    const identity = await verifySession();
-    if (stale(current, identity) || !pool.length) return;
-    view.toggle.disabled = false;
-    if (identity === 'retry') {
-      view.preferenceRetry(!enabled);
-      return;
-    }
-    suspended = false;
-    notifyIfOpened(() => applyAction({enabled}));
+    return withSession(verified => {
+      if (!pool.length) return;
+      view.toggle.disabled = false;
+      if (!verified) return view.preferenceRetry(!enabled);
+      suspended = false;
+      notifyIfOpened(() => applyAction({enabled}));
+    });
   };
   function notifyIfOpened(render) {
     const wasOpen = view.active();
@@ -103,13 +104,14 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
   }
   // An assignment may finish while another activity is opening. Saving the
   // completed set does not require the prompt to be visible.
-  async function checkForPrompt() {
+  function checkForPrompt() {
     if ((!pool.length && !pendingCredits.size) || suspended) return;
-    const current = journal;
-    const identity = await verifySession();
-    if (stale(current, identity) || suspended) return;
+    return withSession(showPrompt);
+  }
+  function showPrompt(verified) {
+    if (suspended) return;
     let message;
-    if (identity === 'verified') {
+    if (verified) {
       try { flushCredits(); }
       catch { message = 'Recall could not be saved. Check browser storage and retry.'; }
     } else if (pendingCredits.size || continuation || view.active()) {
@@ -133,6 +135,10 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
     if (event.key === null || (journal && event.key.startsWith(journal.key))) void checkForPrompt();
   });
   document.addEventListener('visibilitychange', () => {
+    if (view.active()) {
+      visibilityEpoch++;
+      view.checking();
+    }
     if (!document.hidden) void checkForPrompt();
   });
   function hold(resume, receipt) {

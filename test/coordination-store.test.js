@@ -353,3 +353,21 @@ test('mixed-cache revocation clears old and current memory journals through the 
     assert.equal(signedOut,true);
   } finally {delete globalThis.window;}
 });
+
+test('a dismissed cached rejection cannot become an accepted fifth Correct later',async t=>{
+  const storage=fakeStorage();
+  globalThis.window={localStorage:storage};
+  t.after(()=>delete globalThis.window);
+  const {scope,journal,backend,receipts,open}=await earlyFinish('dismissed');
+  const operation={operation_id:'rejected',group_first:4,expected_revision:0,action:'correct',performed_at:new Date().toISOString()};
+  const key=journal.save(exerciseVersion,operation,{creditOnAcceptance:true});
+  // Old clients quarantine and dismiss only the primary, leaving credit: intact.
+  storage.setItem(key,JSON.stringify({operation,reason:'rejected'}));
+  storage.removeItem(key);
+  const store=open(id=>receipts.push(id));
+  const result=await store.load(scope);
+  assert.equal(result.groups[4].streak,4);
+  assert.equal(backend.writes.length,0);
+  assert.deepEqual(receipts,[]);
+  assert.equal(journal.pending(),false);
+});

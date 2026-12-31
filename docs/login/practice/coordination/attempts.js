@@ -77,7 +77,10 @@ export function attemptJournal(student, generation) {
         if (!pending.includes(key)) key = backup(key);
         if (!memory.has(key)) durable.add(key);
         const saved = memory.get(key) ?? window.localStorage.getItem(key);
-        return saved && {key, ...JSON.parse(saved)};
+        if (!saved) return null;
+        const entry = {key, ...JSON.parse(saved)};
+        if (primary(key) !== key) entry.creditOnly = true;
+        return entry;
       }).filter(Boolean);
     },
     forget(key, {includeCredit = false} = {}) {
