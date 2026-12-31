@@ -1,9 +1,10 @@
+import {withRatingTransaction} from './rating-lock.js';
 import {recallView} from './recall-view.js';
 import {trial} from './recall-schedule.js';
-import {recallJournal, clearRecall, withRatingTransaction} from './recall-journal.js';
+import {recallJournal, clearRecall} from './recall-journal.js';
 
 const ids = trial.map(item => item.id);
-export function mountRecall(student, generation, root, peerChanged, independentActivity) {
+export function mountRecall(student, generation, root, peerChanged, independentActivity, verifySession) {
   clearRecall(student, generation - 1);
   let pool = [], journal, continuation, retryAction;
   let suspended = false, masked = false;
@@ -58,7 +59,9 @@ export function mountRecall(student, generation, root, peerChanged, independentA
     const save = () => {
       if (current === journal && view.active()) applyAction(action);
     };
-    try { await withRatingTransaction(save); }
+    try {
+      if (await verifySession() && current === journal && view.active()) await withRatingTransaction(save);
+    }
     catch {
       if (current !== journal || !view.active()) return;
       view.failure('Could not reserve this rating. Retry or pause recall.', () => rate(action));

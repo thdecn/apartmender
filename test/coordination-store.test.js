@@ -1,5 +1,5 @@
 import {fakeStorage} from '../e2e/recall-storage.js';
-import { clearRevokedPractice } from '../docs/login/practice/revocation.js';
+import { clearRevokedPractice, resumePracticeCleanup, verifyPeerDenial } from '../docs/login/practice/revocation.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { attemptJournal, clearAttempts } from '../docs/login/practice/coordination/attempts.js?recall=1';
@@ -274,4 +274,38 @@ test('a cached client retiring the ordinary attempt leaves its replayable recall
   assert.deepEqual(receipts,['retired']);
   assert.equal(backend.writes.length,1);
   assert.equal(journal.pending(),false);
+});
+
+test('cleanup survives navigation and never widens the rejected generation',async()=>{
+  const storage=fakeStorage(), sessionStorage=fakeStorage();
+  const old='apartmender:recall:k545-v1:old:1:option';
+  const recent='apartmender:recall:k545-v1:old:2:option';
+  storage[old]=storage[recent]='{}';
+  const remove=storage.removeItem;
+  storage.removeItem=()=>{throw Error('interrupted');};
+  globalThis.window={localStorage:storage,sessionStorage};
+  try {
+    await clearRevokedPractice('old',1,[],{signOut(){assert.fail('premature navigation');}});
+    storage.removeItem=remove;
+    const calls=[];
+    await resumePracticeCleanup(student=>[{clear:async cutoff=>calls.push([student,cutoff])}]);
+    await resumePracticeCleanup(()=>assert.fail('already cleared'));
+    assert.deepEqual(calls,[['old',1]]);
+    assert.equal(storage[old],undefined);
+    assert.equal(storage[recent],'{}');
+  } finally {delete globalThis.window;}
+});
+
+test('peer confirmation protects newer volatile work after rejection',async()=>{
+  const old=attemptJournal('peer',1), recent=attemptJournal('peer',2);
+  old.save(exerciseVersion,{operation_id:'prior'});
+  recent.save(exerciseVersion,{operation_id:'current'});
+  const data={sessionIdentity:async()=>({userId:'peer'}),readPracticeGeneration:async()=>({outcome:'retry'})};
+  await verifyPeerDenial('peer',1,[],data);
+  assert.equal(old.pending(),true);
+  data.readPracticeGeneration=async()=>({outcome:'account_denied'});
+  await verifyPeerDenial('peer',1,[],data);
+  assert.equal(old.pending(),false);
+  assert.equal(recent.pending(),true);
+  clearAttempts('peer');
 });
