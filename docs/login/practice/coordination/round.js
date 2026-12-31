@@ -7,7 +7,7 @@ const doubleTapMs = 350;
 
 // load(scope) and apply(scope, operation) return authoritative snapshots.
 // apply handles one action, including 'open', and deduplicates operation_id.
-export async function openRound({student, store, signal, checkpoint, onExpire, wallTime = Date.now, now = () => performance.now(),
+export async function openRound({student, store, signal, checkpoint, onExpire, completeSet, wallTime = Date.now, now = () => performance.now(),
   timestamp = () => new Date().toISOString(), random = Math.random, id = () => crypto.randomUUID()}) {
   if (!student) throw new Error('Student context required');
   const scope = {student, exerciseVersion};
@@ -44,9 +44,19 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
     return phase === 'closed';
   }
   const canResume = () => phase === 'paused' && !pending;
+  let counted = false, recalling = false;
+  function countGroup(resume) {
+    if (counted) return false;
+    counted = true;
+    recalling = Boolean(completeSet?.(() => {
+      recalling = false;
+      resume?.();
+    }));
+    return recalling;
+  }
   function tick() {
     if (expireIfDue()) return;
-    if (phase === 'playing' && used() >= limitMs) { stop(); browsing = current().start; phase = 'final'; }
+    if (phase === 'playing' && used() >= limitMs) { stop(); browsing = current().start; phase = 'final'; countGroup(); }
   }
   function showPrompt() {
     browsing = current().start;
@@ -65,7 +75,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
     if (phase === 'playing') { stop(); showPrompt(); }
     if (phase === 'final') phase = 'paused';
   }
-  signal.addEventListener('abort', () => { stop(); phase = 'closed'; }, {once: true});
+  signal.addEventListener('abort', () => { tick(); stop(); phase = 'closed'; }, {once: true});
 
   // Keep the entire request, including the original attempt instant, until
   // acknowledged. A failed next-group open must never resubmit a rating.
@@ -105,18 +115,32 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
     }};
   }
   function enter() {
+    counted = false;
     elapsed = 0;
     if (!order[index]) { phase = 'complete'; return; }
     phase = 'opening';
     enqueue('open', showPrompt);
   }
   function advance() {
+    // At timeout the group is already stopped for its final rating. An
+    // earlier successful finish must hold the next open until recall ends.
+    if (countGroup(() => {
+      if (expireIfDue() || signal.aborted) return;
+      nextGroup();
+      void flush().catch(() => {}); // Retry save remains available.
+    })) {
+      phase = 'recall';
+      return;
+    }
+    nextGroup();
+  }
+  function nextGroup() {
     prior += elapsed;
     index++;
     enter();
   }
   function canRate() {
-    return !pending && (phase === 'playing' || phase === 'final') && now() >= acceptAfter;
+    return !recalling && !pending && (phase === 'playing' || phase === 'final') && now() >= acceptAfter;
   }
   return {
     snapshot() {
@@ -186,7 +210,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, w
     },
     skipFinal() {
       tick();
-      if (phase !== 'final' || pending) return;
+      if (recalling || phase !== 'final' || pending) return;
       acceptAfter = now() + doubleTapMs;
       advance();
       return flush();

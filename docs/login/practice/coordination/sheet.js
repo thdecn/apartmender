@@ -1,5 +1,5 @@
 import { interruptionReason } from "../../../practice-pause.js";
-import { openRound, limitMs } from './round.js?recovery=1';
+import { openRound, limitMs } from './round.js?recovery=1&recall=1';
 import { writtenBars, ratingLabels } from './progress.js';
 import { createClick } from './click.js';
 import { fitInk } from '../../../card-viewport.js';
@@ -41,7 +41,17 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   signal.throwIfAborted();
   signal.addEventListener('abort', dispose, {once: true});
   try {
-    round = await openRound({...options, signal: life.signal, onExpire() {
+    round = await openRound({...options, signal: life.signal,
+      completeSet(resume) {
+        const held = options.completeSet?.(() => {
+          if (!life.signal.aborted) {
+            resume?.();
+            render();
+          }
+        });
+        if (held) silence();
+        return held;
+      }, onExpire() {
       dispose();
       onHome();
     }});

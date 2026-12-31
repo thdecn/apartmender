@@ -109,9 +109,17 @@ function scheduleCountdown() {
   }, remaining === 0 ? 0 : remaining % 1000 || 1000);
 }
 
+let countedCard;
+function checkTimedSet(state) {
+  if (!activePiece?.drill || state.remainingMs !== 0 || state.currentCardIndex === countedCard) return;
+  countedCard = state.currentCardIndex;
+  return lifecycle?.completeSet?.(() => updateActiveTiming());
+}
+
 function pausePracticeTimer() {
   if (!practiceFlow) return;
   practiceFlow.dispatch({ type: "timer-paused" });
+  checkTimedSet(practiceFlow.snapshot());
   if (timerInterval !== null) {
     window.clearInterval(timerInterval);
     timerInterval = null;
@@ -180,7 +188,7 @@ function updatePracticeAvailability() {
 
 function mayTimePractice() {
   return document.visibilityState === "visible" &&
-    (!lifecycle || (isLandscape() && lifecycle.ownsTiming?.() !== false));
+    (!lifecycle || (!lifecycle.recalling?.() && isLandscape() && lifecycle.ownsTiming?.() !== false));
 }
 
 // Keep one checkpoint across overlapping visibility and orientation changes.
@@ -450,6 +458,7 @@ async function startPiece(piece) {
   }
   resetPracticeTimer();
   drillCards = preparedDrillCards;
+  countedCard = undefined;
   activePiece = piece;
   practiceFlow = createPracticeFlow(piece.passageCards ?? piece.cards, {
     cardDurationMs: piece.drill?.cardDurationMs,
@@ -560,12 +569,14 @@ async function onAdvance() {
   if (!activePiece || !practiceFlow) return;
   const state = practiceFlow.snapshot();
   if (state.remainingMs !== 0 && !canAdvanceOrResume(state)) return;
+  const recalling = checkTimedSet(state);
   haptic(state.isBrowsing ? 12 : 24);
   practiceFlow.dispatch({ type: "advance" });
   if (practiceFlow.snapshot().status === "complete") {
     await goHome();
     return;
   }
+  if (recalling) updateActiveTiming();
   showCard();
   renderPracticeTimer();
 }

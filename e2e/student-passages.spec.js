@@ -2587,3 +2587,76 @@ test('handoff: query denied during Home recovery preserves a live peer and permi
   await page.locator('#home-btn').click();
   await expect.poll(()=>uploads.map(event=>event.durationSeconds)).toEqual([4]);
 });
+
+test('green recall combines timed visits, freezes while off and restores the same unrated cue', async ({page}) => {
+  slots = [redSlot(),null,null];
+  const {open,sheet,scope,store} = await assignCoordination(page,false);
+  const toggle = page.getByLabel('Interleave green practice');
+  const prompt = page.locator('dialog.green-recall');
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await page.reload();
+  await expect(toggle).toBeChecked();
+  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+60000)));
+  async function red(count) {
+    await startTimedRed(page,120000);
+    for(let i=1;i<count;i++) await page.clock.fastForward(120000);
+    if (count < 3) await page.locator('#home-btn').click();
+    await expect(toggle).toBeVisible();
+  }
+  async function orange() {
+    await startSeededGroup(open,sheet);
+    await page.clock.fastForward(120000);
+    await sheet.getByText('Finish group without rating',{exact:true}).click();
+    await sheet.getByText('Home',{exact:true}).click();
+  }
+  await red(3);
+  await orange();
+  await red(1);
+  await toggle.uncheck();
+  await red(1);
+  await orange();
+  await page.reload();
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await red(1);
+  await startSeededGroup(open,sheet);
+  await sheet.getByText('Metronome',{exact:true}).click();
+  await page.clock.fastForward(120000);
+  await expect(prompt).toBeVisible();
+  await expect(sheet.getByText('Metronome',{exact:true})).toHaveAttribute('aria-pressed','false');
+  const cue = await prompt.locator('h2').innerText();
+  expect(cue).toMatch(/^Play bars (1–5|5–10) from memory\.$/);
+  const saved = await store.load(scope);
+  await page.reload();
+  await expect(prompt.locator('h2')).toHaveText(cue);
+  await prompt.getByText('Easy').click();
+  await expect(prompt).toBeHidden();
+  expect(await store.load(scope)).toEqual(saved);
+  await expect(toggle).toBeChecked();
+  await expect(redExerciseButton(page)).toBeVisible();
+});
+
+test('green recall holds the next timed card without adding practice time',async({page})=>{
+  slots = [redSlot(),null,null];
+  await page.clock.install();
+  await page.reload();
+  await page.getByLabel('Interleave green practice').check();
+  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+60000)));
+  for (let visit=0;visit<2;visit++) {
+    await startTimedRed(page,120000);
+    await page.clock.fastForward(120000);
+    await page.clock.fastForward(120000);
+    await expect(redExerciseButton(page)).toBeVisible();
+  }
+  await startTimedRed(page,120000);
+  const prompt = page.locator('dialog.green-recall');
+  await expect(prompt).toBeVisible();
+  await page.clock.fastForward(180000);
+  await prompt.getByText('Effort').click();
+  await expect(prompt).toBeHidden();
+  await expect(page.locator('#practice')).not.toHaveAttribute('inert','');
+  await page.clock.fastForward(5000);
+  await page.locator('#home-btn').click();
+  await expect.poll(()=>uploads.map(row=>row.durationSeconds)).toEqual([360,360,125]);
+});

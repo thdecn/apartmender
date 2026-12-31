@@ -273,3 +273,24 @@ test('a late callback after midnight retains the prior day at the actual cutoff'
   assert.equal(store.writes.at(-1).performed_at,'2026-12-29T23:59:59.950Z');
   assert.deepEqual((await store.load(scope)).groups[4].easyDays,['2026-12-28','2026-12-29']);
 });
+
+test('early group completion holds the next group without counting recall time',async()=>{
+  let now=0, release, completed=0;
+  const round = await openRound({student:scope.student,store:memoryStore(),signal:new AbortController().signal,
+    now:()=>now,random:()=>0.99,completeSet(resume){completed++; release=resume; return true;}});
+  await round.ready();
+  for(let n=0;n<5;n++) { now+=1000; await round.rate('correct'); }
+  assert.equal(round.snapshot().phase,'recall');
+  now+=200000;
+  release();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(round.snapshot().phase,'playing');
+  assert.equal(round.snapshot().totalMs,5000);
+  now+=limitMs;
+  await round.skipFinal();
+  assert.equal(round.snapshot().phase,'final');
+  release();
+  await round.skipFinal();
+  assert.equal(round.snapshot().index,2);
+  assert.equal(completed,2);
+});

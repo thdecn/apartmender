@@ -1,5 +1,5 @@
 import { resumeCheckpoint, timingCheckpoint, writeCheckpoint } from "../../../practice-pause.js";
-import { openCoordinationSheet } from './sheet.js?handoff=1&recovery=1';
+import { openCoordinationSheet } from './sheet.js?handoff=1&recovery=1&recall=1';
 import { coordinationStore } from './store.js';
 
 // Keep the host busy until the sheet and its single instruction have closed.
@@ -80,7 +80,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
         leave();
       }});
     const mounted = openCoordinationSheet(root, {student, store, signal, start, checkpoint, resume,
-      onHome:returnHome, onComplete:finish, timeNotice:lifecycle.timeNotice});
+      completeSet:lifecycle.completeSet, onHome:returnHome, onComplete:finish, timeNotice:lifecycle.timeNotice});
     await Promise.race([mounted, done]);
     await done;
   } catch {

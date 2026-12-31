@@ -1,12 +1,13 @@
 import { availableLocks } from './clock-lock.js';
 import { loadAssignedCatalog } from "../assigned-catalog.js";
 import { verifiedGeneration } from './coordination/store.js';
-import { clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './revocation.js';
+import { clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './revocation.js?recall=1';
+import { mountRecall } from './green-recall.js';
 import { attemptJournal, hasMemoryAttempts } from './coordination/attempts.js';
 import { manualRetryUnavailable } from "../../practice-pause.js";
-import { coordinationVisit } from './coordination/visit.js?handoff=1&recovery=1';
+import { coordinationVisit } from './coordination/visit.js?handoff=1&recovery=1&recall=1';
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
-import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=2&handoff=1&recovery=1";
+import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=2&handoff=1&recovery=1&recall=1";
 import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1&focus=1&coordination=2";
 import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js?coordination=1&handoff=1&recovery=1";
 import { createSessionRecorder, scopedPartition } from "./session-recorder.js?coordination=1&passages=1&visits=1&handoff=1&recovery=1";
@@ -45,6 +46,7 @@ async function initialize() {
   let practiceHost;
   let currentUserId = null;
   let warmUp, earTraining, coordination, slotCheck, attempts;
+  let recall;
   let visitToken;
   let pageDeparted = false;
   let visitOpening = false;
@@ -131,6 +133,7 @@ async function initialize() {
     clearStudentView();
   }
   function maskPractice() {
+    recall?.configure(false);
     // A failed timing write must never keep the score on screen.
     document.querySelector('#practice').hidden = true;
     document.querySelector('#rotate-hint').hidden = true;
@@ -139,6 +142,7 @@ async function initialize() {
     piecesSection.before(syncStatus);
   }
   function clearStudentView() {
+    recall?.configure(false);
     recoveringHome = false;
     recheckAssignmentsButton.remove();
     display.hidden = false;
@@ -396,6 +400,8 @@ async function initialize() {
 
   const catalog = await loadAssignedCatalog();
   if (leaving || accessBlocked) return;
+  const recallRoot = document.querySelector('#recall');
+  if (recallRoot) recall = mountRecall(current.userId, generationRead.credentialGeneration, recallRoot);
   let coordinationAvailable = false;
   function assignmentHome(assignments) {
     const home = buildAssignmentHome(assignments, catalog ?? []);
@@ -413,6 +419,7 @@ async function initialize() {
     // Older cached shells lack the dedicated sheet. Other slots remain usable.
     const pieces = document.querySelector('#coordination') ? home.pieces : home.pieces.filter(piece => !piece.coordination);
     coordinationAvailable = pieces.some(piece => piece.coordination);
+    recall?.configure(coordinationAvailable || pieces.some(piece => piece.drill));
     pendingProgress();
     return pieces;
   }
@@ -525,6 +532,8 @@ async function initialize() {
     timing.leave(previousVisitStart);
   }
   const lifecycle = {
+    recalling: () => recall?.active(),
+    completeSet: resume => !accessBlocked && !leaving && recall?.complete(resume),
     ownsTiming: timing.owns,
     onHome: refreshHome,
     timeNotice: () => [uploadMessage.textContent, singleTab.textContent].filter(Boolean).join(' '),
@@ -616,6 +625,10 @@ async function initialize() {
         return false;
       }
       if (piece.coordination && attempts.discardIfObsolete(authority.credentialGeneration)) return false;
+      if (piece.drill || piece.coordination) {
+        recall?.configure(true, authority.credentialGeneration);
+        if (recall?.active()) return false;
+      }
       recorder = piece.instructionId ? scopedRecorder : legacyRecorder;
       let entryFailure;
       const needsVisit = piece.instructionId && fingeringCard.supports(piece);

@@ -17,6 +17,12 @@
     <link rel="stylesheet" href="../../styles.css?focus=2" />
     <link rel="stylesheet" href="./fingerings.css" />
     <link rel="stylesheet" href="./coordination/sheet.css" />
+    <style>
+      .green-recall::backdrop { background: #14120f; }
+      .green-recall { background: #14120f; color: #fff; border: 0; text-align: center; margin: auto; }
+      .green-recall button { min-height: 48px; padding: 12px; }
+      #recall label { display: flex; align-items: center; gap: .5em; padding: .6em; }
+    </style>
   </head>
   <body>
     <div id="rotate-hint" class="rotate-hint" hidden>
@@ -42,6 +48,7 @@
         <button type="button" id="retry-sync" class="text-btn" hidden>Retry sync</button>
       </section>
 
+      <div id="recall" hidden></div>
       <fieldset id="student-practice-mode" class="practice-mode-picker" hidden>
         <legend>Practice mode</legend>
         <div class="practice-mode-options">
@@ -69,6 +76,6 @@
     <main id="coordination" class="screen" hidden></main>
     <main id="practice" class="screen practice" hidden></main>
 
-    <script type="module" src="./practice.js?auth=operator-onboarding-v1&amp;passages=1&amp;visits=1&amp;focus=1&amp;coordination=2&amp;catalog=2&amp;handoff=1&amp;recovery=1"></script>
+    <script type="module" src="./practice.js?auth=operator-onboarding-v1&amp;passages=1&amp;visits=1&amp;focus=1&amp;coordination=2&amp;catalog=2&amp;handoff=1&amp;recovery=1&amp;recall=1"></script>
   </body>
 </html>
