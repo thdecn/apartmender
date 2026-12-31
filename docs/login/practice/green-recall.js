@@ -4,7 +4,7 @@ import {trial} from './recall-schedule.js';
 import {recallJournal} from './recall-journal.js';
 
 const ids = trial.map(item => item.id);
-export function mountRecall(student, generation, root, onPromptChange, independentActivity, verifySession) {
+export function mountRecall(student, generation, root, {onPromptChange, independentActivity, verifySession}) {
   let pool = [], journal, continuation, retryAction;
   let suspended = false, masked = false;
   const view = recallView(root,rate,dismiss);
@@ -28,7 +28,7 @@ export function mountRecall(student, generation, root, onPromptChange, independe
       continuation = retryAction = undefined;
       return dismiss();
     }
-    if (suspended || masked || independentActivity()) return;
+    if (suspended || ((masked || independentActivity()) && action?.enabled === undefined)) return;
     if (!action && retryAction?.rating) {
       void rate(retryAction);
       return;
@@ -37,7 +37,7 @@ export function mountRecall(student, generation, root, onPromptChange, independe
       journal ??= recallJournal(student, generation, window.localStorage);
       const state = journal.update(pool,action ?? retryAction);
       retryAction = undefined;
-      view.render(state);
+      if (!masked && !independentActivity()) view.render(state);
     } catch {
       if (view.active() || (action?.earned)) {
         retryAction = action ?? retryAction;
@@ -107,6 +107,17 @@ export function mountRecall(student, generation, root, onPromptChange, independe
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) void checkForPrompt();
   });
+  async function verifyCompletion(current, action) {
+    const identity = await verifySession();
+    if (identity === 'blocked' || current !== journal || !pool.length) return;
+    if (identity === 'retry') {
+      view.failure('Could not verify this login. Retry to save progress.', () => verifyCompletion(current, action));
+      return;
+    }
+    const wasOpen = view.active();
+    applyAction(action);
+    if (!wasOpen && view.active()) onPromptChange(true);
+  }
   function hold(resume, action) {
     if (!pool.length || suspended) return false;
     // A deadline observed while leaving still counts without opening a dialog.
@@ -115,9 +126,19 @@ export function mountRecall(student, generation, root, onPromptChange, independe
       catch { retryAction = action; }
       return false;
     }
-    applyAction(action);
-    if (view.active() && resume) continuation = resume;
-    return view.active();
+    if (!action?.earned && !recall.enabled()) return false;
+    // Ordinary sets must not interrupt timing while the local login resolves.
+    // Only hold the clock at a potential prompt boundary.
+    try {
+      if (!journal.promptDue(action?.earned ? 1 : 0)) {
+        void verifyCompletion(journal,action);
+        return false;
+      }
+    } catch { /* Let the verified write present recovery controls. */ }
+    if (resume) continuation = resume;
+    view.checking();
+    void verifyCompletion(journal,action);
+    return true;
   }
   const recall = {
     active: () => view.active(),

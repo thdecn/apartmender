@@ -1,3 +1,5 @@
+// A cached entry can still own the unversioned module's memory journal.
+import {clearAttempts as clearCachedAttempts, hasMemoryAttempts as cachedPending} from './coordination/attempts.js';
 import { clearSummary, safeLocalStorage } from './weekly-summary-cache.js?recall=1';
 import { clearRecall } from './recall-journal.js';
 import { clearMaterial } from './material-storage.js';
@@ -53,9 +55,10 @@ async function erase({recorders, student, through, scope}) {
   if (scope === 'recall') return recallRemoved;
   const summaryRemoved = typeof window === 'undefined' || clearSummary(safeLocalStorage(),student);
   const removed = clearAttempts(student, through);
+  const cachedRemoved = clearCachedAttempts(student,through);
   const materialRemoved = clearMaterial(student, through);
   const results = await Promise.allSettled(recorders.map(recorder => recorder.clear(through)));
-  return recallRemoved && summaryRemoved && removed && materialRemoved && results.every(result => result.status === 'fulfilled');
+  return recallRemoved && summaryRemoved && cachedRemoved && removed && materialRemoved && results.every(result => result.status === 'fulfilled');
 }
 
 // A separate key per cutoff prevents a stale tab from lowering a pending
@@ -113,11 +116,13 @@ export async function resumePracticeCleanup(createRecorders) {
 
 // A permission error cannot establish whether a later generation was revoked.
 // Keep the blocked page alive when deletion fails, even without storage.
-export async function clearRevokedPractice(student, generation, recorders, browserData, hasVolatileWork = () => hasMemoryAttempts(student)) {
+export async function clearRevokedPractice(student, generation, recorders, browserData, hasVolatileWork = () => hasMemoryAttempts(student) || cachedPending(student)) {
   const cleaned = !Number.isSafeInteger(generation) || generation < 1 ||
     await cleanThrough({student,through:generation,scope:'upload',recorders});
   return signOutDeniedStudent(student, browserData, hasVolatileWork, cleaned);
 }
+
+const denied = access => ['account_denied','unauthenticated'].includes(access.outcome);
 
 async function signOutDeniedStudent(student, browserData, hasVolatileWork, cleaned) {
   const sameStudent = async () => (await browserData.sessionIdentity()).userId === student;
@@ -126,7 +131,7 @@ async function signOutDeniedStudent(student, browserData, hasVolatileWork, clean
   // would destroy any newer rating that only fits in memory.
   let access = await browserData.readPracticeGeneration(student);
   if (access.outcome === 'practice_unavailable') access = await browserData.readPracticeGeneration(student);
-  if (!['account_denied','unauthenticated'].includes(access.outcome) || !await sameStudent()) return;
+  if (!denied(access) || !await sameStudent()) return;
   if (hasVolatileWork()) return;
   await browserData.signOut();
   if (cleaned) window.location.replace(new URL('../', import.meta.url).href);
@@ -147,7 +152,7 @@ export function studentRevocation({student, recorders, browserData, hasVolatileW
     if (access.outcome === 'generation_loaded') {
       const obsolete = Math.min(through, access.credentialGeneration - 1);
       if (obsolete > 0) await clear(obsolete);
-    } else if (['account_denied','unauthenticated'].includes(access.outcome)) {
+    } else if (denied(access)) {
       await clear(through);
     }
   }

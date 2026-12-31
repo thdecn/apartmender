@@ -333,3 +333,23 @@ test('a summary purge failure keeps the rejection retryable after navigation',as
     assert.equal(storage[key],undefined);
   } finally {delete globalThis.window;}
 });
+
+test('mixed-cache revocation clears old and current memory journals through the rejected cutoff',async()=>{
+  const legacy=await import('../docs/login/practice/coordination/attempts.js');
+  const old=legacy.attemptJournal('mixed',1);
+  old.save(exerciseVersion,{operation_id:'legacy'});
+  const live=attemptJournal('mixed',1);
+  live.save(exerciseVersion,{operation_id:'live'});
+  let signedOut=false;
+  globalThis.window={localStorage:fakeStorage(),sessionStorage:fakeStorage(),location:{replace(){}}};
+  try {
+    await clearRevokedPractice('mixed',1,[],{
+      sessionIdentity:async()=>({userId:'mixed'}),
+      readPracticeGeneration:async()=>({outcome:'account_denied'}),
+      signOut:async()=>{signedOut=true;},
+    },()=>legacy.hasMemoryAttempts('mixed'));
+    assert.equal(old.pending(),false);
+    assert.equal(live.pending(),false);
+    assert.equal(signedOut,true);
+  } finally {delete globalThis.window;}
+});

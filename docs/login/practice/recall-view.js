@@ -48,6 +48,12 @@ export function recallView(root, rate, dismiss) {
   }
   return {
     render, toggle, pause,
+    checking() {
+      if (dialog.open) return;
+      cue.textContent = 'Checking login…';
+      controls.hidden = retry.hidden = pause.hidden = true;
+      dialog.showModal();
+    },
     active: () => dialog.open,
     hide() {
       dialog.close();

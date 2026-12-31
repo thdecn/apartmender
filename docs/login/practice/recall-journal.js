@@ -70,5 +70,9 @@ export function recallJournal(student, generation, storage) {
     }
     return {enabled,count:completed - history.length*cadence,history};
   }
-  return {key,update,credit,enabled:()=>preference().enabled};
+  function promptDue(additional) {
+    const turn = Math.floor((total() + additional) / cadence);
+    return turn > 0 && !read('rating:' + turn);
+  }
+  return {key,update,credit,promptDue,enabled:()=>preference().enabled};
 }

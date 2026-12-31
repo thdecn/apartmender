@@ -3384,13 +3384,14 @@ test('green recall resumes a masked continuation once when another tab rated',as
     const {mountRecall}=await import('/login/practice/green-recall.js');
     const root=document.createElement('div');
     document.querySelector('#home').append(root);
-    const recall=mountRecall('fixture',1,root,()=>{},()=>false,async()=> 'verified');
+    const recall=mountRecall('fixture',1,root,{onPromptChange(){},independentActivity:()=>false,verifySession:async()=> 'verified'});
     const key='apartmender:recall:k545-v1:fixture:1:';
     localStorage.setItem(key+'option',JSON.stringify({enabled:true,seed:0,frozen:0}));
     recall.configure(true);
     for(let i=0;i<6;i++)recall.credit(i);
     let resumed=0;
     recall.complete(()=>resumed++);
+    await Promise.resolve();
     recall.mask();
     const id=JSON.parse(localStorage.getItem(key+'draw:1'));
     localStorage.setItem(key+'rating:1',JSON.stringify({turn:1,id,rating:'Easy',interval:4}));
@@ -3399,4 +3400,69 @@ test('green recall resumes a masked continuation once when another tab rated',as
     return [resumed,recall.active()];
   });
   expect(result).toEqual([1,false]);
+});
+
+for (const color of ['red','orange']) test('green recall checks the student at the '+color+' deadline',async({page})=>{
+  if(color==='red'){
+    await page.clock.install();
+    await enableRecall(page);
+    await startTimedRed(page,1000);
+  } else {
+    const {open,sheet}=await assignCoordination(page,false);
+    await page.getByLabel('Interleave green practice').check();
+    await startSeededGroup(open,sheet);
+  }
+  await page.evaluate(key=>{
+    for(let i=0;i<6;i++)localStorage.setItem(key+'set:'+i,'1');
+    sessionStorage.setItem('test-actor',crypto.randomUUID());
+  },recallKey);
+  await page.clock.fastForward(120000);
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  await expect(page.locator('dialog.green-recall')).toBeHidden();
+  expect(await page.evaluate(key=>Object.keys(localStorage).filter(k=>k.startsWith(key+'set:')).length,recallKey)).toBe(6);
+});
+
+test('green recall saves a verified opt-out even if an independent activity opens',async({page})=>{
+  await enableRecall(page);
+  await page.evaluate(()=>{window.heldAuth=new Promise(r=>{window.finishAuth=r;});});
+  await page.getByLabel('Interleave green practice').uncheck();
+  await page.evaluate(student=>{
+    document.querySelector('#warm-up').hidden=false;
+    window.finishAuth({data:{session:{user:{id:student}}}});
+  },student);
+  await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k+'option')).enabled,recallKey)).toBe(false);
+});
+
+test('green recall restores idle Home offline only for the same login',async({page,context})=>{
+  await enableRecall(page);
+  await context.setOffline(true);
+  await page.evaluate(()=>{
+    dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+    dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+  });
+  await expect(redExerciseButton(page)).toBeVisible();
+  await expect(page.getByLabel('Interleave green practice')).toBeChecked();
+});
+
+test('green recall clears durable queues when the initial read had to fall back to memory',async({page})=>{
+  await seedBothQueues(page);
+  await page.addInitScript(()=>{
+    const get=IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get=function(...args){
+      if(this.name!=='students')return get.apply(this,args);
+      IDBObjectStore.prototype.get=get;
+      throw new Error('one failed read');
+    };
+  });
+  await page.clock.install();
+  await enableRecall(page);
+  await page.route('**/rpc/student_ingest_practice_session_v2',route=>route.fulfill({json:{contractVersion:2,outcome:'hard_revoked'}}));
+  await startTimedRed(page,3000);
+  await page.locator('#home-btn').click();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  await expect.poll(()=>page.evaluate(async id=>{
+    const {createSessionJournal}=await import('/login/practice/session-journal.js');
+    const journal=createSessionJournal(indexedDB);
+    return Promise.all([id,id+':slots-v2'].map(async key=>Object.keys((await journal.read(key)).queue).length));
+  },student)).toEqual([0,0]);
 });

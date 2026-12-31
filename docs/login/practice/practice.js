@@ -48,12 +48,12 @@ async function initialize() {
   let practiceHost;
   let currentUserId = null;
   let warmUp, earTraining, sheetController, slotCheck, attempts;
-  let recall, materialOpen = false;
+  let recall, materialOpen = false, recallEligible = false;
   let visitToken;
   let pageDeparted = false;
   let visitOpening = false;
   let previousVisitStart = Promise.resolve();
-  let requiresRestoreCheck = false;
+  let requiresRestoreCheck = false, idleHome = false;
   let recoveringHome = false;
   const recheckAssignmentsButton = document.createElement("button");
   recheckAssignmentsButton.className = "text-btn";
@@ -69,7 +69,9 @@ async function initialize() {
   window.addEventListener("pagehide", () => {
     pageDeparted = true;
     if (!accessBlocked) retryMaterialWrites(currentUserId);
-    requiresRestoreCheck = Boolean(recall || visitToken || visitOpening || sheetController || (practiceHost && !practiceHost.isHome()));
+    const visiting = visitToken || visitOpening || sheetController || (practiceHost && !practiceHost.isHome());
+    idleHome = Boolean(recall && !visiting);
+    requiresRestoreCheck = idleHome || Boolean(visiting);
     // Abort freezes the Orange clock and can earn a final receipt.
     sheetController?.abort();
     if (requiresRestoreCheck) recall?.configure(false);
@@ -108,6 +110,20 @@ async function initialize() {
     display.hidden = commentsSection.hidden = piecesSection.hidden = true;
     modePicker.hidden = summaryLink.hidden = true;
     piecesSection.before(retrySync);
+    if (idleHome && !accessBlocked && !leaving) {
+      const session = await browserData.sessionIdentity();
+      if (session.outcome !== 'authenticated' || session.userId !== currentUserId) {
+        onRecorderStatus('identity_changed',true);
+        return;
+      }
+      if (accessBlocked || leaving) return;
+      pageDeparted = false;
+      recoveringHome = true;
+      restoreVerifiedHome();
+      recall.configure(recallEligible);
+      void refreshHome();
+      return;
+    }
     await finishActiveVisit();
     if (accessBlocked || leaving) return;
     if (!hasVolatileWork() && !journal.hasRejected?.()) return window.location.reload();
@@ -216,13 +232,13 @@ async function initialize() {
     return;
   }
 
-  let memoryOnly = false;
+  let memoryOnly = false, durableUnavailable = false;
   journal = createSessionJournal(window.indexedDB);
   try {
     await journal.read(current.userId);
   } catch {
     journal = createMemorySessionJournal();
-    memoryOnly = true;
+    memoryOnly = durableUnavailable = true;
   }
   const locks = await availableLocks();
   let backlogJournal = null;
@@ -262,7 +278,17 @@ async function initialize() {
       accessChannel = new window.BroadcastChannel(`apartmender-practice-access:${current.userId}`);
     }
   } catch { /* Cross-tab notices are unavailable in this browser. */ }
-  const revocation = studentRevocation({student:current.userId, recorders, browserData, hasVolatileWork});
+  // Failed initial reads put new visits in memory. Cleanup must still
+  // account for both durable partitions without replaying either.
+  const cleanupRecorders = durableUnavailable ? [...recorders] : recorders;
+  if (durableUnavailable) {
+    for (const partitionKey of [current.userId, scopedPartition(current.userId)]) {
+      cleanupRecorders.push({clear: through => createSessionRecorder({
+        userId:current.userId, partitionKey, journal:createSessionJournal(window.indexedDB),
+      }).clear(through)});
+    }
+  }
+  const revocation = studentRevocation({student:current.userId, recorders:cleanupRecorders, browserData, hasVolatileWork});
   function onRecorderStatus(status, fromPeer = false, generation) {
     const revoked = revokesPractice(status);
     if (!fromPeer) notifyPracticeTabs(accessChannel, current.userId, status, generation);
@@ -350,6 +376,7 @@ async function initialize() {
         ownership: memoryOnly ? undefined : createSessionMarkerOwnership(locks, current.userId),
         syncWhenAnotherTabActive: Boolean(accessChannel)});
       recorders.push(currentRecorder);
+      if (durableUnavailable) cleanupRecorders.push(currentRecorder);
       if (backlogJournal) recorders.push(createSessionRecorder({...options, journal:backlogJournal, onStatus:(state,generation) => queueStatus("backlog:"+partitionKey,state,generation),
         ownership:createExclusiveSessionOwnership(null, current.userId)}));
       return currentRecorder;
@@ -430,17 +457,20 @@ async function initialize() {
   const supportsRecall = piece => piece.drill || piece.coordination;
   const recallRoot = document.querySelector('#recall');
   if (recallRoot) {
-    recall = mountRecall(current.userId, generationRead.credentialGeneration, recallRoot, active => {
-      if (active) sheetController?.signal.dispatchEvent(new Event('recall'));
-      void practiceHost?.timingChanged();
-    }, () => pageDeparted || materialOpen || earTraining?.isOpen() || document.querySelector('#warm-up')?.hidden === false,
-    async () => {
-      const session = await browserData.sessionIdentity();
-      if (!canContinue()) return 'blocked';
-      if (session.outcome === 'auth_unavailable') return 'retry';
-      if (session.outcome === 'authenticated' && session.userId === current.userId) return 'verified';
-      onRecorderStatus('identity_changed');
-      return 'blocked';
+    recall = mountRecall(current.userId, generationRead.credentialGeneration, recallRoot, {
+      onPromptChange(active) {
+        if (active) sheetController?.signal.dispatchEvent(new Event('recall'));
+        void practiceHost?.timingChanged();
+      },
+      independentActivity: () => pageDeparted || materialOpen || earTraining?.isOpen() || document.querySelector('#warm-up')?.hidden === false,
+      async verifySession() {
+        const session = await browserData.sessionIdentity();
+        if (!canContinue()) return 'blocked';
+        if (session.outcome === 'auth_unavailable') return 'retry';
+        if (session.outcome === 'authenticated' && session.userId === current.userId) return 'verified';
+        onRecorderStatus('identity_changed');
+        return 'blocked';
+      },
     });
   }
   browserData.watchPracticeIdentity(current.userId, () => {
@@ -463,7 +493,8 @@ async function initialize() {
     // Older cached shells lack the dedicated sheet. Other slots remain usable.
     const pieces = document.querySelector('#coordination') ? home.pieces : home.pieces.filter(piece => piece.sheet !== "coordination");
     coordinationAvailable = pieces.some(piece => piece.sheet === "coordination");
-    recall?.configure(pieces.some(supportsRecall));
+    recallEligible = pieces.some(supportsRecall);
+    recall?.configure(recallEligible);
     pendingProgress();
     return pieces.filter(piece => piece.sheet !== "material" || document.querySelector('#material'));
   }
