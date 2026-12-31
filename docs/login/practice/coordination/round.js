@@ -7,7 +7,7 @@ const doubleTapMs = 350;
 
 // load(scope) and apply(scope, operation) return authoritative snapshots.
 // apply handles one action, including 'open', and deduplicates operation_id.
-export async function openRound({student, store, signal, checkpoint, onExpire, completeSet, wallTime = Date.now, now = () => performance.now(),
+export async function openRound({student, store, signal, checkpoint, onExpire, completeSet, recallEnabled, wallTime = Date.now, now = () => performance.now(),
   timestamp = () => new Date().toISOString(), random = Math.random, id = () => crypto.randomUUID()}) {
   if (!student) throw new Error('Student context required');
   const scope = {student, exerciseVersion};
@@ -85,7 +85,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, c
     try {
       while (pending && !signal.aborted) {
         const {operation, onApplied} = pending;
-        const result = await store.apply(scope, operation, {completesGroup:pending.completesGroup});
+        const result = await store.apply(scope, operation, {recall:pending.recall});
         if (signal.aborted || expireIfDue()) return;
         pending = null;
         if (['rejected','reopen'].includes(result.outcome)) {
@@ -110,9 +110,9 @@ export async function openRound({student, store, signal, checkpoint, onExpire, c
     const finalAttempt = phase === 'final' && action !== 'graduate';
     // Keep local completion metadata outside the RPC for lost-response replay.
     const group = progress.groups[order[index]?.first];
-    const completesGroup = phase === 'playing' && action !== 'mistake' &&
+    const early = phase === 'playing' && action !== 'mistake' &&
       (group.stage === 'retrieve' || (group.start === order[index].first && group.streak === 4));
-    pending = {onApplied, completesGroup, operation: {
+    pending = {onApplied:receipt => onApplied(receipt,early), recall:early && recallEnabled?.(), operation: {
       expected_revision: progress.revision, operation_id: id(),
       performed_at: finalAttempt ? new Date(lastActiveAt).toISOString() : timestamp(),
       action, group_first: setup ? null : order[index].first, tempo: setup ? bpm : null,
@@ -205,9 +205,9 @@ export async function openRound({student, store, signal, checkpoint, onExpire, c
       acceptAfter = now() + doubleTapMs;
       const final = phase === 'final';
       stop();
-      enqueue(action, receipt => {
+      enqueue(action, (receipt, early) => {
         // Only a chaining or repair attempt can continue this visit.
-        if (final || progress.groups[order[index].first].stage === 'retrieve') advance(receipt);
+        if (final || early) advance(receipt);
         else showPrompt();
       });
       return flush();

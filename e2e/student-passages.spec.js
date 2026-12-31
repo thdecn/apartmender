@@ -2672,18 +2672,16 @@ test('green recall pauses for a peer turn, retries failed storage and masks on i
   await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+60000)));
   await startTimedRed(page,1000);
   await page.evaluate(()=>{
-    const key=Object.keys(localStorage).find(key=>key.startsWith('apartmender:recall:'));
+    const key=Object.keys(localStorage).find(key=>key.startsWith('apartmender:recall:')).replace(/option$/,'');
     const draw=()=>{
-      const state=JSON.parse(localStorage.getItem(key));
-      state.pending={id:'1:5',token:crypto.randomUUID()};
-      localStorage.setItem(key,JSON.stringify(state));
+      for(let i=0;i<7;i++) localStorage.setItem(key+'set:'+crypto.randomUUID(),'1');
       dispatchEvent(new StorageEvent('storage',{key}));
     };
     window.peerDraw=draw;
     draw();
     const set=Storage.prototype.setItem;
     Storage.prototype.setItem=function(name,value){
-      if(name===key) { Storage.prototype.setItem=set;throw Error('quota'); }
+      if(name.startsWith(key+'rating:')) { Storage.prototype.setItem=set;throw Error('quota'); }
       return set.call(this,name,value);
     };
   });
@@ -2701,4 +2699,35 @@ test('green recall pauses for a peer turn, retries failed storage and masks on i
   expect(uploads).toHaveLength(0);
   await page.reload();
   await expect.poll(()=>uploads.map(row=>row.durationSeconds)).toEqual([1]);
+});
+
+test('green recall keeps a concurrent receipt and accepts one rating across two tabs',async({page})=>{
+  const peer=await page.context().newPage();
+  await openStudent(peer);
+  slots=[redSlot(),null,null];
+  await page.reload();
+  await page.getByLabel('Interleave green practice').check();
+  await peer.reload();
+  await expect(peer.getByLabel('Interleave green practice')).toBeChecked();
+  const key=await page.evaluate(()=>{
+    const key=Object.keys(localStorage).find(name=>name.startsWith('apartmender:recall:')).replace(/option$/,'');
+    for(let i=0;i<7;i++) localStorage.setItem(key+'set:'+i,'1');
+    return key;
+  });
+  const dialog=tab=>tab.locator('dialog.green-recall');
+  await expect(dialog(peer)).toBeVisible();
+  await page.reload();
+  await expect(dialog(page)).toBeVisible();
+  await expect(dialog(page).locator('h2')).toHaveText(await dialog(peer).locator('h2').innerText());
+  await Promise.all([page,peer].map((tab,index)=>tab.evaluate(({key,index})=>{
+    if(index) localStorage.setItem(key+'set:late','1');
+    document.querySelectorAll('dialog.green-recall button')[index]?.click();
+  },{key,index})));
+  for(const tab of [peer,page]) await expect(dialog(tab)).toBeHidden();
+  expect(await page.evaluate(key=>Object.keys(localStorage).filter(k=>k.startsWith(key+'rating:')).length,key)).toBe(1);
+  await peer.evaluate(key=>{
+    for(let n=0;n<6;n++) localStorage.setItem(key+'set:next'+n,'1');
+  },key);
+  await expect(dialog(page)).toBeVisible();
+  await peer.close();
 });

@@ -59,7 +59,7 @@ export function mountRecall(student, generation, root, peerChanged) {
         button.textContent = rating;
         button.type = 'button';
         button.className = 'text-btn';
-        button.onclick = () => refresh({rating, token});
+        button.onclick = () => rate({rating,token});
         return button;
       }));
       if (!dialog.open) dialog.showModal();
@@ -78,6 +78,17 @@ export function mountRecall(student, generation, root, peerChanged) {
       dismiss();
     }
   }
+  async function rate(action) {
+    const current = journal;
+    const save = () => {
+      if (current === journal && dialog.open) refresh(action);
+    };
+    // Two simultaneous ratings share a turn. Recheck its token in the lock.
+    try {
+      if (navigator.locks) return await navigator.locks.request(current.key, save);
+    } catch { /* Single-tab fallback when browser locks are denied. */ }
+    save();
+  }
   toggle.onchange = () => refresh({enabled:toggle.checked});
   function reconcile() {
     if (!pool.length) return;
@@ -86,19 +97,26 @@ export function mountRecall(student, generation, root, peerChanged) {
     if (!wasOpen && dialog.open) peerChanged(true);
   }
   window.addEventListener('storage', event => {
-    if (event.key === journal?.key || event.key === null) reconcile();
+    if (event.key === null || (journal && event.key.startsWith(journal.key))) reconcile();
   });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) reconcile();
   });
   return {
     active: () => dialog.open,
-    enabled: () => !root.hidden && !toggle.disabled && toggle.checked,
+    enabled: () => {
+      try { return Boolean(pool.length && journal?.enabled()); }
+      catch { return toggle.checked; }
+    },
+    credit(receipt) {
+      if (!pool.length || !journal) throw Error('Recall unavailable');
+      journal.credit(receipt);
+    },
     reconcile,
-    configure(eligible, current = generation) {
-      if (current !== generation) {
+    configure(eligible, currentGeneration = generation) {
+      if (currentGeneration !== generation) {
         continuation = retryAction = undefined;
-        generation = current;
+        generation = currentGeneration;
         journal = undefined;
       }
       pool = eligible ? ids : [];
@@ -106,7 +124,8 @@ export function mountRecall(student, generation, root, peerChanged) {
     },
     complete(resume, receipt) {
       if (!pool.length) return false;
-      refresh({completed:true, receipt});
+      // Early Orange receipts are durable before the attempt is removed.
+      refresh(receipt ? {} : {completed:true});
       if (dialog.open && resume) continuation = resume;
       return dialog.open;
     },

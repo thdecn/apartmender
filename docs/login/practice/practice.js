@@ -543,6 +543,7 @@ async function initialize() {
   const lifecycle = {
     recalling: () => recall?.active(),
     recallEnabled: () => recall?.enabled(),
+    creditRecall: receipt => recall.credit(receipt),
     completeSet: (resume, receipt) => !accessBlocked && !leaving && recall?.complete(resume, receipt),
     ownsTiming: timing.owns,
     onHome: refreshHome,

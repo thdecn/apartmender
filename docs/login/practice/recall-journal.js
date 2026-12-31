@@ -6,7 +6,7 @@ export function clearRecall(student, through) {
   try {
     if (typeof window === "undefined") return true;
     for (const key of Object.keys(window.localStorage)) {
-      if (key.startsWith(prefix(student)) && Number(key.slice(prefix(student).length)) <= through) {
+      if (key.startsWith(prefix(student)) && Number(key.slice(prefix(student).length).split(":")[0]) <= through) {
         window.localStorage.removeItem(key);
       }
     }
@@ -14,46 +14,55 @@ export function clearRecall(student, through) {
   } catch { return false; }
 }
 
-// Store the pending draw and counter together before exposing the prompt.
-// A second tab returning to a completed turn must never rate a later draw.
+// One key per completion and per rated turn. A replay during setup cannot
+// overwrite a rating in another tab, even without browser timing ownership.
 export function recallJournal(student, generation, storage) {
-  const key = prefix(student) + generation;
-  function read() {
-    const data = storage.getItem(key);
-    if (data === null) return {enabled:false, count:0, history:[]};
-    const state = JSON.parse(data);
-    if ((state.pending !== undefined && (!state.pending?.token || typeof state.pending.id !== 'string')) ||
-        !Array.isArray(state.history) || typeof state.enabled !== 'boolean' ||
-        !Number.isInteger(state.count) || state.count < 0 || (state.count >= 7 && !state.pending) ||
-        !state.history.every(item => ratings.includes(item?.rating) && Number.isSafeInteger(item.interval))) {
-      throw Error('Unreadable recall progress');
-    }
-    return state;
+  const key = prefix(student) + generation + ':';
+  const sets = key + 'set:';
+  const read = name => JSON.parse(storage.getItem(key + name));
+  const write = (name,value) => storage.setItem(key + name, JSON.stringify(value));
+  const total = () => Object.keys(storage).filter(name => name.startsWith(sets)).length;
+  const preference = () => read('option') ?? {enabled:false, frozen:0};
+  function credit(receipt) {
+    storage.setItem(sets + receipt, '1');
   }
   function update(pool, action = {}) {
-    const state = read();
-    const before = JSON.stringify(state);
-    if (action.enabled !== undefined) state.enabled = action.enabled;
-    if (state.enabled && pool.length) {
-      // A late Orange acknowledgement can arrive during an earlier draw.
-      // Keep that set for the next turn and deduplicate replayed receipts.
-      if (action.completed && (!action.receipt || !state.receipts?.includes(action.receipt))) {
-        if (action.receipt) (state.receipts ??= []).push(action.receipt);
-        state.count++;
-      }
-      if (state.pending && state.pending.token === action.token && ratings.includes(action.rating)) {
-        state.history.push(record(state.history, state.pending.id, action.rating));
-        delete state.pending;
-      }
-      const replace = state.pending && !pool.includes(state.pending.id);
-      if (replace || (!state.pending && state.count >= 7)) {
-        if (!replace) state.count -= 7;
-        state.pending = {id:choose(pool,state.history), token:crypto.randomUUID()};
-      }
+    let option = preference();
+    if (action.enabled !== undefined) {
+      option = {enabled:action.enabled, frozen:total(), seed:option.seed ?? Math.random()};
+      write('option',option);
     }
-    const after = JSON.stringify(state);
-    if (before !== after) storage.setItem(key, after);
-    return state;
+    const {enabled,seed,frozen} = option;
+    if (enabled && pool.length && action.completed) credit(action.receipt ?? crypto.randomUUID());
+    const history = [];
+    const completed = enabled ? total() : frozen;
+    for (let turn=1;turn<=Math.floor(completed/7);turn++) {
+      const result = read('rating:'+turn);
+      if (result) {
+        if (result.turn !== turn || !ratings.includes(result.rating) || !Number.isSafeInteger(result.interval)) {
+          throw Error('Unreadable recall progress');
+        }
+        history.push(result);
+        continue;
+      }
+      const draw = 'draw:'+turn;
+      let id = read(draw);
+      if (enabled && pool.length && !pool.includes(id)) {
+        // Simultaneous readers draw the same passage from the saved seed.
+        const random = () => ((seed + turn * 0.618033988749895) % 1);
+        id = choose(pool,history,random);
+        write(draw,id);
+      }
+      const token = turn + '/' + id;
+      if (enabled && pool.includes(id) && action.token === token && ratings.includes(action.rating)) {
+        const item = record(history,id,action.rating);
+        write('rating:'+turn,item);
+        history.push(item);
+        continue;
+      }
+      return {enabled,count:completed - turn*7,history,pending:{id,token}};
+    }
+    return {enabled,count:completed - history.length*7,history};
   }
-  return {key,update,read};
+  return {key,update,credit,enabled:()=>preference().enabled};
 }

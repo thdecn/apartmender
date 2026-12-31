@@ -48,7 +48,7 @@ export async function verifiedGeneration(browserData, student, signal, onAccessL
   return result.outcome === 'generation_loaded' ? result.credentialGeneration : null;
 }
 
-export function coordinationStore({browserData, journal, signal, onAccessLost, onUnavailable, maskForAuth, recallEnabled, onRecovered}) {
+export function coordinationStore({browserData, journal, signal, onAccessLost, onUnavailable, maskForAuth, creditRecall, onRecovered}) {
   const conflicts = new Map();
   const cleanup = new Set();
   function removeAttempt(key) {
@@ -88,7 +88,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
     return data;
   }
 
-  async function apply(scope, operation, {existingKey, completesGroup, recall = completesGroup && recallEnabled?.()} = {}) {
+  async function apply(scope, operation, {existingKey, recall} = {}) {
     signal.throwIfAborted();
     // Ready runs under timing ownership. Another tab may have queued a
     // rating since setup loaded. Reopen to replay it before advancing.
@@ -104,7 +104,11 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
       journal.quarantine(key, operation, result.outcome);
       conflicts.set(key, operation);
     } else {
-      if (recall && (existingKey || result.appliedRevision !== result.revision)) onRecovered?.(operation.operation_id);
+      if (recall) {
+        // A failed receipt write leaves the accepted operation retryable.
+        creditRecall(operation.operation_id);
+        if (existingKey || result.appliedRevision !== result.revision) onRecovered?.(operation.operation_id);
+      }
       removeAttempt(key);
     }
     return result;

@@ -5,8 +5,7 @@ import {clearRecall,recallJournal} from '../docs/login/practice/recall-journal.j
 const trial=passages.map(item=>item.id);
 
 function device() {
-  const values = new Map();
-  const storage = {getItem:key=>values.get(key) ?? null, setItem:(key,value)=>values.set(key,value)};
+  const storage = {getItem(key){return this[key] ?? null;}, setItem(key,value){this[key]=value;}};
   return (student='a',generation=1) => recallJournal(student,generation,storage);
 }
 function seven(journal, pool) {
@@ -68,8 +67,8 @@ test('empty pool freezes progress, changed eligibility replaces pending once, st
   assert.ok(trial.includes(next.id));
   assert.deepEqual(open().update(trial,{token:first.token,rating:'Easy'}).pending,next);
   for (let i=0;i<2;i++) open().update(trial,{token:next.token,rating:'Effort'});
-  assert.equal(open().read().history.length,1);
-  for (const other of [open('b'),open('a',2)]) assert.deepEqual(other.read(),{count:0,enabled:false,history:[]});
+  assert.equal(open().update(trial).history.length,1);
+  for (const other of [open('b'),open('a',2)]) assert.deepEqual(other.update(trial),{count:0,enabled:false,history:[]});
 });
 
 test('generation cutoff leaves other Students and newer recall intact',t=>{
@@ -83,7 +82,7 @@ test('generation cutoff leaves other Students and newer recall intact',t=>{
   const journals=[['a',1],['b',1],['a',2]].map(([student,generation])=>recallJournal(student,generation,data));
   for (const journal of journals) journal.update(trial,{enabled:true});
   assert.equal(clearRecall('a',1),true);
-  assert.deepEqual(journals.map(j=>j.read().enabled),[false,true,true]);
+  assert.deepEqual(journals.map(j=>j.update(trial).enabled),[false,true,true]);
 });
 
 test('late confirmations during a pending turn carry over once',()=>{
@@ -94,4 +93,19 @@ test('late confirmations during a pending turn carry over once',()=>{
   assert.deepEqual(journal.update(trial,event).pending,pending);
   journal.update(trial,{token:pending.token,rating:'Easy'});
   assert.equal(journal.update(trial,event).count,1);
+});
+
+test('a receipt earned before disabling waits until reactivation and survives a concurrent rating',()=>{
+  const open=device(), live=open(), replay=open();
+  live.update(trial,{enabled:true});
+  for(let n=0;n<6;n++) live.update(trial,{completed:true});
+  live.update(trial,{enabled:false});
+  replay.credit('early');
+  assert.equal(live.update(trial).count,6);
+  const {pending}=live.update(trial,{enabled:true});
+  replay.credit('early');
+  replay.credit('other');
+  live.update(trial,{token:pending.token,rating:'Easy'});
+  assert.equal(replay.update(trial).count,1);
+  assert.equal(replay.update(trial).history.length,1);
 });

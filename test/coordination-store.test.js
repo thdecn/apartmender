@@ -223,7 +223,7 @@ test('replay of an accepted early completion recovers its receipt exactly once',
   backend.seed(scope,data);
   let drop=true;
   const open=()=>coordinationStore({journal,signal:new AbortController().signal,
-    recallEnabled:()=>true,onRecovered:id=>receipts.push(id),browserData:{
+    creditRecall:id=>{if(!receipts.length){receipts.push('retry');throw Error('quota');}receipts.push(id);},browserData:{
       async readPracticeGeneration(){return {outcome:'generation_loaded',credentialGeneration:1};},
       async coordinationProgress(student,exercise,operation){
         if(!operation) return {data:await backend.load(scope)};
@@ -233,9 +233,11 @@ test('replay of an accepted early completion recovers its receipt exactly once',
       }
     }});
   const operation={operation_id:'finish',group_first:4,expected_revision:0,action:'correct',performed_at:new Date().toISOString()};
-  await assert.rejects(open().apply(scope,operation,{completesGroup:true}),/offline/);
+  await assert.rejects(open().apply(scope,operation,{recall:true}),/offline/);
+  await assert.rejects(open().load(scope),/quota/);
+  assert.equal(journal.pending(),true);
   await open().load(scope);
   await open().load(scope);
-  assert.deepEqual(receipts,['finish']);
+  assert.deepEqual(receipts,['retry','finish']);
   assert.deepEqual(backend.writes,[operation]);
 });
