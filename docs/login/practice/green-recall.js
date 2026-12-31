@@ -26,7 +26,6 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
   function applyAction(action) {
     root.hidden = !pool.length;
     if (!pool.length) {
-      pendingCredits.clear();
       continuation = retryAction = undefined;
       return dismiss();
     }
@@ -86,7 +85,7 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
       return;
     }
     suspended = false;
-    applyAction({enabled});
+    notifyIfOpened(() => applyAction({enabled}));
   };
   function notifyIfOpened(render) {
     const wasOpen = view.active();
@@ -102,18 +101,18 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
   // An assignment may finish while another activity is opening. Saving the
   // completed set does not require the prompt to be visible.
   async function checkForPrompt() {
-    if (!pool.length || suspended) return;
+    if ((!pool.length && !pendingCredits.size) || suspended) return;
     const current = journal;
     const identity = await verifySession();
-    if (identity === 'blocked' || current !== journal || !pool.length || suspended) return;
+    if (identity === 'blocked' || current !== journal || suspended) return;
     let message;
     if (identity === 'verified') {
       try { flushCredits(); }
       catch { message = 'Recall could not be saved. Check browser storage and retry.'; }
-    } else if (pendingCredits.size || continuation) {
+    } else if (pendingCredits.size || continuation || view.active()) {
       message = 'Could not verify this login. Retry to save progress.';
     } else return;
-    if (masked || independentActivity()) return;
+    if (!pool.length || masked || independentActivity()) return;
     notifyIfOpened(() => {
       if (message) view.failure(message,checkForPrompt);
       else applyAction();
@@ -158,6 +157,11 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
       journal.credit(receipt);
     },
     reconcile, checkForPrompt,
+    invalidate() {
+      pendingCredits.clear();
+      journal = undefined;
+      recall.configure(false);
+    },
     depart() {
       // The deadline may have been observed by either pagehide listener.
       // Keep receipts with their original journal, never show a cue here.
@@ -172,7 +176,9 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
         journal = undefined;
       }
       pool = eligible ? ids : [];
-      applyAction();
+      root.hidden = !eligible;
+      if (eligible && pendingCredits.size) void checkForPrompt();
+      else notifyIfOpened(() => applyAction());
     },
     mask() { masked = true; view.hide(); },
     unmask() { masked = false; reconcile(); },

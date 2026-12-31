@@ -531,7 +531,7 @@ async function startSeededGroup(open,sheet) {
   await expect(sheet).toContainText('2/5 correct');
 }
 
-async function assignCoordination(page, loseResponse = true) {
+async function assignCoordination(page, loseResponse = true, expectedGroup = 18) {
   const slot = {...makeSlot(3,'together',null,null),slug:'mozart-k545-1-orange'};
   slot.assignmentId = '77777777-7777-4777-8777-777777777777';
   slots[1] = slot;
@@ -542,10 +542,10 @@ async function assignCoordination(page, loseResponse = true) {
   }
   Object.assign(snapshot.groups[18], {start:20,streak:2});
   store.seed(scope, snapshot);
-  return coordinationDevice(page,store,scope,loseResponse);
+  return coordinationDevice(page,store,scope,loseResponse,expectedGroup);
 }
 
-async function coordinationDevice(page, store, scope, loseResponse = false) {
+async function coordinationDevice(page, store, scope, loseResponse = false, expectedGroup = 18) {
   const account = {expected_student:student,exercise:exerciseVersion};
   await page.route('**/rpc/student_orange_progress_v1', async route => {
     expect(route.request().postDataJSON()).toEqual(account);
@@ -555,7 +555,7 @@ async function coordinationDevice(page, store, scope, loseResponse = false) {
     const args = route.request().postDataJSON();
     expect(args).toEqual({...account, expected_revision:expect.any(Number), operation_id:expect.any(String),
       action:expect.any(String), performed_at:expect.any(String),
-      group_first:args.action === 'ready' ? null : 18, tempo:args.action === 'ready' ? expect.any(Number) : null});
+      group_first:args.action === 'ready' ? null : expectedGroup, tempo:args.action === 'ready' ? expect.any(Number) : null});
     const {expected_student,exercise,...operation} = args;
     const json = await store.apply(scope, operation);
     if (loseResponse && operation.action === 'correct' && json.outcome === 'applied') return route.abort();
@@ -3509,4 +3509,66 @@ for (const initial of [0,6]) test('green recall pauses on temporary login failur
   if(initial===6)await expect(dialog).toContainText('from memory');
   else await expect(dialog).toBeHidden();
   expect(await page.evaluate(key=>Object.keys(localStorage).filter(k=>k.startsWith(key+'set:')).length,recallKey)).toEqual(initial+1);
+});
+
+test('green recall replay offers Retry when an accepted turn has no continuation',async({page})=>{
+  await page.evaluate(async()=>{
+    const {mountRecall}=await import('/login/practice/green-recall.js');
+    const root=document.createElement('div');
+    document.querySelector('#home').append(root);
+    window.testVerification='retry';
+    const recall=mountRecall('replay',1,root,{onPromptChange(){},independentActivity:()=>false,verifySession:async()=>window.testVerification});
+    localStorage.setItem('apartmender:recall:k545-v1:replay:1:option',JSON.stringify({enabled:true,seed:0,frozen:0}));
+    recall.configure(true);
+    for(let i=0;i<7;i++)recall.credit(i);
+    recall.afterAcceptance();
+  });
+  const dialog=page.locator('dialog.green-recall[open]');
+  await expect(dialog).toContainText('Could not verify');
+  await page.evaluate(()=>{window.testVerification='verified';});
+  await dialog.getByText('Retry save').click();
+  await expect(dialog).toContainText('from memory');
+});
+
+for(const activity of ['warm-up','ear-training'])test('green recall keeps Home hidden on cached '+activity+' restore',async({page})=>{
+  await page.route('**/rpc/student_'+activity.replace('-','_')+'_v1',route=>route.fulfill({json:{enabled:true}}));
+  await enableRecall(page);
+  await page.getByRole('button',{name:activity==='warm-up'?'Warm Up':'Ear Training',exact:true}).click();
+  await expect(page.locator('#home')).toBeHidden();
+  await page.evaluate(()=>{
+    dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+    dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+  });
+  await expect(page.locator('#pieces-section')).toHaveJSProperty('hidden',false);
+  await expect(page.locator('#home')).toBeHidden();
+  await expect(page.locator('#'+activity)).toBeVisible();
+});
+
+test('green recall keeps Orange 4 and Red 10 available after both overlapping cues',async({page})=>{
+  slots[0]=redSlot();
+  const {store,scope,open,sheet}=await assignCoordination(page,false,4);
+  const snapshot=await store.load(scope);
+  snapshot.groups[18].graduated=true;
+  snapshot.groups[18].stage='retrieve';
+  snapshot.groups[18].graduationDay='2026-02-01';
+  snapshot.groups[4]={...snapshot.groups[4],stage:'chain',graduated:false,start:4,streak:2};
+  delete snapshot.groups[4].graduationDay;
+  store.seed(scope,snapshot);
+  await page.getByLabel('Interleave green practice').check();
+  const cues=new Set();
+  for(let turn=0;turn<2;turn++){
+    await page.evaluate(seedRecallTurn,recallKey);
+    const dialog=page.locator('dialog.green-recall');
+    await expect(dialog).toBeVisible();
+    cues.add(await dialog.locator('h2').textContent());
+    await dialog.getByText('Mistake',{exact:true}).click();
+    await expect(dialog).toBeHidden();
+  }
+  expect(cues.size).toBe(2);
+  expect(await store.load(scope)).toEqual(snapshot);
+  await startTimedRed(page,1000);
+  await expect(page.locator('#card-meta')).toContainText('m. 10 ·');
+  await page.locator('#home-btn').click();
+  await startSeededGroup(open,sheet);
+  await expect(sheet).toContainText('Play bars 4–4');
 });

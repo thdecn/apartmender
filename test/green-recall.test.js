@@ -9,9 +9,13 @@ function device() {
   const storage = fakeStorage();
   return (student='a',generation=1) => recallJournal(student,generation,storage);
 }
+function complete(journal, pool, receipt = crypto.randomUUID()) {
+  if (pool.length) journal.credit(receipt);
+  return journal.update(pool);
+}
 function seven(journal, pool) {
-  for (let n=0;n<6;n++) assert.equal(journal.update(pool,{earned:true,receipt:crypto.randomUUID()}).pending,undefined);
-  return journal.update(pool,{earned:true,receipt:crypto.randomUUID()}).pending;
+  for (let n=0;n<6;n++) assert.equal(complete(journal,pool).pending,undefined);
+  return complete(journal,pool).pending;
 }
 
 test('overlapping passages retain independent intervals in turns',()=>{
@@ -61,7 +65,7 @@ for (const rating of ['Easy','Effort','Mistake']) test('one passage repeats afte
 test('empty pool freezes progress, changed eligibility replaces pending once, stale ratings cannot overwrite',()=>{
   const open=device(), journal=open();
   journal.update(trial,{enabled:true});
-  for(let n=0;n<9;n++) assert.equal(journal.update([],{earned:true,receipt:crypto.randomUUID()}).count,0);
+  for(let n=0;n<9;n++) assert.equal(complete(journal,[]).count,0);
   const first=seven(journal,['4']);
   assert.deepEqual(open().update([]).pending,first);
   const next=open().update(trial).pending;
@@ -86,16 +90,16 @@ test('late confirmations during a pending turn carry over once',()=>{
   const journal=device()();
   journal.update(trial,{enabled:true});
   const pending=seven(journal,trial);
-  const event={earned:true,receipt:'accepted'};
-  assert.deepEqual(journal.update(trial,event).pending,pending);
+  const receipt='accepted';
+  assert.deepEqual(complete(journal,trial,receipt).pending,pending);
   journal.update(trial,{token:pending.token,rating:'Easy'});
-  assert.equal(journal.update(trial,event).count,1);
+  assert.equal(complete(journal,trial,receipt).count,1);
 });
 
 test('a receipt earned before disabling waits until reactivation and survives a concurrent rating',()=>{
   const open=device(), live=open(), replay=open();
   live.update(trial,{enabled:true});
-  for(let n=0;n<6;n++) live.update(trial,{earned:true,receipt:crypto.randomUUID()});
+  for(let n=0;n<6;n++) complete(live,trial);
   live.update(trial,{enabled:false});
   replay.credit('early');
   assert.equal(live.update(trial).count,6);
@@ -119,9 +123,9 @@ test('retrying a failed seventh draw credits the original timed set only once',(
   const journal=recallJournal('a',1,storage);
   journal.update(trial,{enabled:true});
   for(let n=0;n<6;n++) journal.credit(n);
-  const event={earned:true,receipt:'seventh'};
-  assert.throws(()=>journal.update(trial,event),/quota/);
-  const {pending}=journal.update(trial,event);
+  const receipt='seventh';
+  assert.throws(()=>complete(journal,trial,receipt),/quota/);
+  const {pending}=complete(journal,trial,receipt);
   assert.equal(journal.update(trial,{token:pending.token,rating:'Easy'}).count,0);
 });
 
@@ -147,13 +151,13 @@ test('a timed credit earned before a failed write survives a peer disabling reca
   const live=recallJournal('a',1,storage), peer=recallJournal('a',1,storage);
   live.update(trial,{enabled:true});
   for(let i=0;i<6;i++) live.credit(i);
-  const event={earned:live.enabled(),receipt:'seventh'};
+  const receipt='seventh';
   const write=storage.setItem;
   storage.setItem=()=>{throw Error('quota');};
-  assert.throws(()=>live.update(trial,event));
+  assert.throws(()=>complete(live,trial,receipt));
   storage.setItem=write;
   peer.update(trial,{enabled:false});
-  assert.equal(live.update(trial,event).count,6);
+  assert.equal(complete(live,trial,receipt).count,6);
   assert.ok(peer.update(trial,{enabled:true}).pending);
 });
 

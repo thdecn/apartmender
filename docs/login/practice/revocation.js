@@ -1,3 +1,5 @@
+import { createSessionJournal } from './session-journal.js?coordination=1&handoff=1&recovery=1';
+import { createSessionRecorder, scopedPartition } from './session-recorder.js?coordination=1&passages=1&visits=1&handoff=1&recovery=1';
 // A cached entry can still own the unversioned module's memory journal.
 import {clearAttempts as clearCachedAttempts, hasMemoryAttempts as cachedPending} from './coordination/attempts.js';
 import { clearSummary, safeLocalStorage } from './weekly-summary-cache.js?recall=1';
@@ -98,6 +100,14 @@ async function cleanThrough(request) {
   return false;
 }
 
+export function durableCleanupRecorders(userId) {
+  return [userId, scopedPartition(userId)].map(partitionKey => ({
+    clear: through => createSessionRecorder({
+      userId, partitionKey, journal:createSessionJournal(window.indexedDB),
+    }).clear(through),
+  }));
+}
+
 export async function resumePracticeCleanup(createRecorders) {
   const keys = new Set();
   for (const storage of cleanupStores()) {
@@ -116,10 +126,9 @@ export async function resumePracticeCleanup(createRecorders) {
 
 // A permission error cannot establish whether a later generation was revoked.
 // Keep the blocked page alive when deletion fails, even without storage.
-export async function clearRevokedPractice(student, generation, recorders, browserData, hasVolatileWork = () => hasMemoryAttempts(student) || cachedPending(student)) {
-  const cleaned = !Number.isSafeInteger(generation) || generation < 1 ||
-    await cleanThrough({student,through:generation,scope:'upload',recorders});
-  return signOutDeniedStudent(student, browserData, hasVolatileWork, cleaned);
+export async function clearRevokedPractice(student, generation, recorders, browserData, hasVolatileWork) {
+  // The earlier cached entry still uses this positional signature.
+  return studentRevocation({student,recorders,browserData,hasVolatileWork}).clear(generation);
 }
 
 const denied = access => ['account_denied','unauthenticated'].includes(access.outcome);
@@ -141,8 +150,12 @@ export function peerDenial(notice) {
   return notice?.status === 'account_denied' && Number.isSafeInteger(notice.revokedThrough) && notice.revokedThrough > 0;
 }
 
-export function studentRevocation({student, recorders, browserData, hasVolatileWork}) {
-  const clear = through => clearRevokedPractice(student, through, recorders, browserData, hasVolatileWork);
+export function studentRevocation({student, recorders, browserData, hasVolatileWork = () => hasMemoryAttempts(student) || cachedPending(student)}) {
+  async function clear(through) {
+    const cleaned = !Number.isSafeInteger(through) || through < 1 ||
+      await cleanThrough({student,through,scope:'upload',recorders});
+    return signOutDeniedStudent(student, browserData, hasVolatileWork, cleaned);
+  }
   // A bare legacy notice only hides the UI. With a cutoff, recheck access
   // before removing local work, never extending the rejected generation.
   async function verifyPeer(through) {

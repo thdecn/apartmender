@@ -2,7 +2,7 @@ import { availableLocks } from './clock-lock.js';
 import { loadAssignedCatalog } from "../assigned-catalog.js?material=1";
 import { verifiedGeneration } from './coordination/store.js';
 import { clearMaterial, retryMaterialWrites } from "./material-storage.js";
-import { peerDenial, studentRevocation, notifyCutoff, watchPracticeTabs, notifyPracticeTabs, blocksPracticeTabs, revokesPractice } from './revocation.js?material=1&recall=1';
+import { durableCleanupRecorders, peerDenial, studentRevocation, notifyCutoff, watchPracticeTabs, notifyPracticeTabs, blocksPracticeTabs, revokesPractice } from './revocation.js?material=1&recall=1';
 import { attemptJournal, hasMemoryAttempts } from './coordination/attempts.js?recall=1';
 import { materialVisit } from './material.js';
 import { mountRecall } from './green-recall.js';
@@ -106,7 +106,8 @@ async function initialize() {
     }
     // A memory-only open marker isn't queued yet. End the visit before
     // deciding whether a reload would discard work. Keep uploads enabled.
-    maskPractice();
+    const activityOpen = idleHome && independentActivity();
+    maskPractice(activityOpen);
     display.hidden = commentsSection.hidden = piecesSection.hidden = true;
     modePicker.hidden = summaryLink.hidden = true;
     piecesSection.before(retrySync);
@@ -153,12 +154,12 @@ async function initialize() {
     maskPractice();
     clearStudentView();
   }
-  function maskPractice() {
-    recall?.configure(false);
+  function maskPractice(activityOpen = false) {
+    recall?.invalidate();
     // A failed timing write must never keep the score on screen.
     document.querySelector('#practice').hidden = true;
     document.querySelector('#rotate-hint').hidden = true;
-    document.querySelector('#home').hidden = false;
+    document.querySelector('#home').hidden = activityOpen;
     // Keep recovery guidance visible outside the hidden assignment list.
     piecesSection.before(syncStatus);
   }
@@ -198,7 +199,7 @@ async function initialize() {
     if (leaving) return;
     if (!confirmDeparture()) return;
     leaving = true;
-    recall?.configure(false);
+    recall?.invalidate();
     clearStudentView();
     logout.setAttribute("aria-disabled", "true");
     pieceStatus.textContent = "";
@@ -280,14 +281,7 @@ async function initialize() {
   } catch { /* Cross-tab notices are unavailable in this browser. */ }
   // Failed initial reads put new visits in memory. Cleanup must still
   // account for both durable partitions without replaying either.
-  const cleanupRecorders = durableUnavailable ? [...recorders] : recorders;
-  if (durableUnavailable) {
-    for (const partitionKey of [current.userId, scopedPartition(current.userId)]) {
-      cleanupRecorders.push({clear: through => createSessionRecorder({
-        userId:current.userId, partitionKey, journal:createSessionJournal(window.indexedDB),
-      }).clear(through)});
-    }
-  }
+  const cleanupRecorders = durableUnavailable ? durableCleanupRecorders(current.userId) : recorders;
   const revocation = studentRevocation({student:current.userId, recorders:cleanupRecorders, browserData, hasVolatileWork});
   function onRecorderStatus(status, fromPeer = false, generation) {
     const revoked = revokesPractice(status);
@@ -455,6 +449,9 @@ async function initialize() {
   const catalog = await loadAssignedCatalog({material:true});
   if (leaving || accessBlocked) return;
   const supportsRecall = piece => piece.drill || piece.coordination;
+  function independentActivity() {
+    return materialOpen || earTraining?.isOpen() || document.querySelector('#warm-up')?.hidden === false;
+  }
   const recallRoot = document.querySelector('#recall');
   if (recallRoot) {
     recall = mountRecall(current.userId, generationRead.credentialGeneration, recallRoot, {
@@ -462,7 +459,7 @@ async function initialize() {
         if (active) sheetController?.signal.dispatchEvent(new Event('recall'));
         void practiceHost?.timingChanged();
       },
-      independentActivity: () => pageDeparted || materialOpen || earTraining?.isOpen() || document.querySelector('#warm-up')?.hidden === false,
+      independentActivity: () => pageDeparted || independentActivity(),
       async verifySession() {
         const session = await browserData.sessionIdentity();
         if (!canContinue()) return 'blocked';

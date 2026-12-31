@@ -39,7 +39,6 @@ export function recallJournal(student, generation, storage) {
       write('option',option);
     }
     const {enabled,seed,frozen} = option;
-    if (pool.length && action.earned) credit(action.receipt);
     const history = [];
     const completed = enabled ? total() : frozen;
     for (let turn=1;turn<=Math.floor(completed/cadence);turn++) {
