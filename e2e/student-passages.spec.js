@@ -3382,15 +3382,24 @@ test('green recall switch cannot change another student preference without an au
   expect(await page.evaluate(key=>JSON.parse(localStorage.getItem(key+'option')).enabled,recallKey)).toBe(true);
 });
 
-test('green recall resumes a masked continuation once when another tab rated',async({page})=>{
-  const result=await page.evaluate(async key=>{
+async function mountTestRecall(page,owner,generation,count,verification='verified') {
+  await page.evaluate(async({key,owner,generation,count,verification})=>{
     const {mountRecall}=await import('/login/practice/green-recall.js');
     const root=document.createElement('div');
     document.querySelector('#home').append(root);
-    const recall=mountRecall('fixture',1,root,{onPromptChange(){},independentActivity:()=>false,verifySession:async()=> 'verified'});
+    window.testVerification=verification;
+    const recall=mountRecall(owner,generation,root,{onPromptChange(){},independentActivity:()=>false,verifySession:async()=>window.testVerification});
     localStorage.setItem(key+'option',JSON.stringify({enabled:true,seed:0,frozen:0}));
     recall.configure(true);
-    for(let i=0;i<6;i++)recall.credit(i);
+    for(let i=0;i<count;i++)recall.credit(i);
+    window.testRecall=recall;
+  },{key:recallPrefix(owner,generation),owner,generation,count,verification});
+}
+
+test('green recall resumes a masked continuation once when another tab rated',async({page})=>{
+  await mountTestRecall(page,'fixture',1,6);
+  const result=await page.evaluate(async key=>{
+    const recall=window.testRecall;
     let resumed=0;
     recall.complete(()=>resumed++);
     await Promise.resolve();
@@ -3510,17 +3519,8 @@ for (const initial of [0,6]) test('green recall pauses on temporary login failur
 });
 
 test('green recall replay offers Retry when an accepted turn has no continuation',async({page})=>{
-  await page.evaluate(async key=>{
-    const {mountRecall}=await import('/login/practice/green-recall.js');
-    const root=document.createElement('div');
-    document.querySelector('#home').append(root);
-    window.testVerification='retry';
-    const recall=mountRecall('replay',1,root,{onPromptChange(){},independentActivity:()=>false,verifySession:async()=>window.testVerification});
-    localStorage.setItem(key+'option',JSON.stringify({enabled:true,seed:0,frozen:0}));
-    recall.configure(true);
-    for(let i=0;i<7;i++)recall.credit(i);
-    recall.afterAcceptance();
-  },recallPrefix('replay',1));
+  await mountTestRecall(page,'replay',1,7,'retry');
+  await page.evaluate(()=>window.testRecall.afterAcceptance());
   const dialog=page.locator('dialog.green-recall[open]');
   await expect(dialog).toContainText('Could not verify');
   await page.evaluate(()=>{window.testVerification='verified';});
@@ -3645,26 +3645,21 @@ test('green recall lets a student pause a held seventh set without losing it',as
   await expect(dialog).toContainText('from memory');
 });
 
-test('green recall guards a timed handoff and saves newer receipts on older denial',async({page})=>{
-  const result=await page.evaluate(async key=>{
-    const {mountRecall}=await import('/login/practice/green-recall.js');
-    const root=document.createElement('div');
-    document.querySelector('#home').append(root);
+for (const cutoff of [0,1]) test('green recall guards a peer turn during timed handoff and preserves credits beyond cutoff '+cutoff,async({page})=>{
+  await mountTestRecall(page,'handoff',2,6);
+  const result=await page.evaluate(async({key,cutoff})=>{
+    const recall=window.testRecall;
     let resolve;
-    const held=new Promise(r=>{resolve=r;});
-    const recall=mountRecall('handoff',2,root,{onPromptChange(){},independentActivity:()=>false,verifySession:()=>held});
-    localStorage.setItem(key+'option',JSON.stringify({enabled:true,seed:0,frozen:0}));
-    recall.configure(true);
-    for(let i=0;i<7;i++)recall.credit(i);
-    recall.reconcile();
+    window.testVerification=new Promise(r=>{resolve=r;});
     document.dispatchEvent(new Event('visibilitychange'));
+    recall.credit(6);
     recall.reconcile();
     const cue=document.querySelector('dialog[open] h2').textContent;
     recall.complete();
-    recall.invalidate(1);
+    recall.invalidate(cutoff);
     resolve('verified');
     await Promise.resolve();
     return [cue,recall.active(),Object.keys(localStorage).filter(k=>k.startsWith(key+'set:')).length];
-  },recallPrefix('handoff',2));
+  },{key:recallPrefix('handoff',2),cutoff});
   expect(result).toEqual(['Checking login…',false,8]);
 });

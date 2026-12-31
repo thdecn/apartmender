@@ -134,13 +134,17 @@ export async function clearRevokedPractice(student, generation, recorders, brows
 const denied = access => ['account_denied','unauthenticated'].includes(access.outcome);
 
 async function signOutDeniedStudent(student, browserData, hasVolatileWork, cleaned) {
-  const sameStudent = async () => (await browserData.sessionIdentity()).userId === student;
-  if (!await sameStudent()) return;
+  const session = await browserData.sessionIdentity();
+  if (session.outcome === 'auth_unavailable') return 'retry';
+  if (session.userId !== student) return;
   // Keep the blocked tab alive if recovery cannot be checked. Navigating
   // would destroy any newer rating that only fits in memory.
   let access = await browserData.readPracticeGeneration(student);
   if (access.outcome === 'practice_unavailable') access = await browserData.readPracticeGeneration(student);
-  if (!denied(access) || !await sameStudent()) return;
+  if (!denied(access)) return access.outcome === 'generation_loaded' ? undefined : 'retry';
+  const current = await browserData.sessionIdentity();
+  if (current.outcome === 'auth_unavailable') return 'retry';
+  if (current.userId !== student) return;
   if (hasVolatileWork()) return;
   await browserData.signOut();
   if (cleaned) window.location.replace(new URL('../', import.meta.url).href);
@@ -151,23 +155,38 @@ export function peerDenial(notice) {
 }
 
 export function studentRevocation({student, recorders, browserData, hasVolatileWork = () => hasMemoryAttempts(student) || cachedPending(student)}) {
+  const pendingSignOut = new Map();
+  async function finishSignOut(through, cleaned) {
+    const result = await signOutDeniedStudent(student, browserData, hasVolatileWork, cleaned);
+    if (result === 'retry') {
+      pendingSignOut.set(through,cleaned);
+      globalThis.addEventListener?.('online', () => void verifyPeer(through), {once:true});
+    } else pendingSignOut.delete(through);
+    return result;
+  }
   async function clear(through) {
     const cleaned = !Number.isSafeInteger(through) || through < 1 ||
       await cleanThrough({student,through,scope:'upload',recorders});
-    return signOutDeniedStudent(student, browserData, hasVolatileWork, cleaned);
+    return finishSignOut(through,cleaned);
   }
   // A bare legacy notice only hides the UI. With a cutoff, recheck access
   // before removing local work, never extending the rejected generation.
   let verifiedThrough = 0;
   const checking = new Map();
   async function verifyPeer(through) {
-    if (!Number.isSafeInteger(through) || through <= verifiedThrough) return;
+    if (!pendingSignOut.has(through) && (!Number.isSafeInteger(through) || through <= verifiedThrough)) return;
     if (checking.has(through)) return checking.get(through);
     const verification = checkPeer(through).finally(() => checking.delete(through));
     checking.set(through,verification);
     return verification;
   }
   async function checkPeer(through) {
+    if (pendingSignOut.has(through)) {
+      if (await finishSignOut(through,pendingSignOut.get(through)) !== 'retry' && Number.isSafeInteger(through)) {
+        verifiedThrough = Math.max(verifiedThrough,through);
+      }
+      return;
+    }
     const session = await browserData.sessionIdentity();
     const retry = () => globalThis.addEventListener?.('online', () => void verifyPeer(through), {once:true});
     if (session.outcome === 'auth_unavailable') return retry();
@@ -179,7 +198,7 @@ export function studentRevocation({student, recorders, browserData, hasVolatileW
     } else if (denied(access)) {
       await clear(through);
     } else return retry();
-    verifiedThrough = Math.max(verifiedThrough,through);
+    if (!pendingSignOut.has(through)) verifiedThrough = Math.max(verifiedThrough,through);
   }
   async function clearExpiredRecall(through) {
     await cleanThrough({student,through,scope:'recall'});

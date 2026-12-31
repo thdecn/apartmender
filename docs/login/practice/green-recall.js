@@ -56,10 +56,10 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
     }
   }
   let visibilityEpoch = 0, checkingReturn = false;
-  async function withSession(handle) {
+  async function withSession(handle, requireForeground = true) {
     const current = journal, epoch = visibilityEpoch;
     const identity = await verifySession();
-    const isCurrent = () => current === journal && epoch === visibilityEpoch;
+    const isCurrent = () => current === journal && (!requireForeground || epoch === visibilityEpoch);
     if (identity !== 'blocked' && isCurrent()) return handle(identity === 'verified', isCurrent);
   }
   function rate(action) {
@@ -89,7 +89,7 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
       if (!verified) return view.preferenceRetry(!enabled);
       suspended = false;
       notifyIfOpened(() => applyAction({enabled}));
-    });
+    }, false);
   };
   function notifyIfOpened(render) {
     const wasOpen = view.active();
@@ -125,7 +125,14 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
     });
   }
   function reconcile() {
-    if (checkingReturn || pendingCredits.size) return void checkForPrompt();
+    if (checkingReturn || pendingCredits.size) {
+      if (!view.active() && !masked && !independentActivity() && recall.enabled()) {
+        try {
+          if (journal.promptDue(pendingCredits.size)) notifyIfOpened(() => view.checking());
+        } catch { /* The verified read below will offer recovery. */ }
+      }
+      return void checkForPrompt();
+    }
     if (pool.length) notifyIfOpened(() => applyAction());
   }
   const home = root.closest('#home');
@@ -136,11 +143,9 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
     if (event.key === null || (journal && event.key.startsWith(journal.key))) void checkForPrompt();
   });
   document.addEventListener('visibilitychange', () => {
-    if (view.active()) {
-      checkingReturn = true;
-      visibilityEpoch++;
-      view.checking();
-    }
+    checkingReturn = true;
+    visibilityEpoch++;
+    if (view.active()) view.checking();
     if (!document.hidden) void checkForPrompt();
   });
   function checkCompletionAndMaybePause(resume, receipt) {
@@ -201,7 +206,7 @@ export function mountRecall(student, generation, root, {onPromptChange, independ
       }
       pool = eligible ? ids : [];
       root.hidden = !eligible;
-      if (eligible && pendingCredits.size) void checkForPrompt();
+      if (eligible && (checkingReturn || pendingCredits.size)) void checkForPrompt();
       else notifyIfOpened(() => applyAction());
     },
     mask() { masked = true; view.hide(); },

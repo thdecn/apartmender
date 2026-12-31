@@ -288,7 +288,7 @@ async function initialize() {
     const revoked = revokesPractice(status);
     if (!fromPeer) notifyPracticeTabs(accessChannel, current.userId, status, generation);
     if (revoked) {
-      blockPracticeAccess(generation);
+      blockPracticeAccess(generation ?? 0);
       // Finish the active visit first. It may belong to a newer generation
       // than the rejected upload, or the peer may not know a cutoff at all.
       uploadMessage.textContent = "Practice access has changed. Sign in again.";
@@ -314,7 +314,7 @@ async function initialize() {
       return;
     }
     if (practiceAccessLost(status)) {
-      blockPracticeAccess(generation);
+      blockPracticeAccess(status === 'account_denied' ? generation ?? 0 : undefined);
       void finishActiveVisit();
       uploadMessage.textContent = status === "identity_changed" ? "Account has changed. Sign in again to sync Practice." : "Sign in again to sync Practice.";
       return;
