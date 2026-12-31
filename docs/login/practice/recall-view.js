@@ -55,6 +55,10 @@ export function recallView(root, rate, dismiss) {
       cue.textContent = alert.textContent = '';
       controls.replaceChildren();
     },
+    preferenceRetry(previous) {
+      toggle.checked = previous;
+      warning.textContent = 'Could not verify this login. Try changing the switch again.';
+    },
     suspend(message) {
       toggle.checked = false;
       warning.textContent = message;

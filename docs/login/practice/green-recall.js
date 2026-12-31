@@ -4,7 +4,7 @@ import {trial} from './recall-schedule.js';
 import {recallJournal} from './recall-journal.js';
 
 const ids = trial.map(item => item.id);
-export function mountRecall(student, generation, root, peerChanged, independentActivity, verifySession) {
+export function mountRecall(student, generation, root, onPromptChange, independentActivity, verifySession) {
   let pool = [], journal, continuation, retryAction;
   let suspended = false, masked = false;
   const view = recallView(root,rate,dismiss);
@@ -15,12 +15,12 @@ export function mountRecall(student, generation, root, peerChanged, independentA
     dismiss();
   };
   function dismiss() {
-    if (!view.active()) return;
+    if (!view.active() && !continuation) return;
     view.hide();
     const resume = continuation;
     continuation = undefined;
     resume?.();
-    if (!resume && pool.length) peerChanged(false);
+    if (!resume && pool.length) onPromptChange(false);
   }
   function applyAction(action) {
     root.hidden = !pool.length;
@@ -72,25 +72,40 @@ export function mountRecall(student, generation, root, peerChanged, independentA
       view.failure('Could not reserve this rating. Retry or pause recall.', () => rate(action));
     }
   }
-  view.toggle.onchange = () => {
+  view.toggle.onchange = async () => {
+    const current = journal;
+    const enabled = view.toggle.checked;
+    view.toggle.disabled = true;
+    const identity = await verifySession();
+    if (identity === 'blocked' || current !== journal || !pool.length) return;
+    view.toggle.disabled = false;
+    if (identity === 'retry') {
+      view.preferenceRetry(!enabled);
+      return;
+    }
     suspended = false;
-    applyAction({enabled:view.toggle.checked});
+    applyAction({enabled});
   };
+  async function checkForPrompt() {
+    if (!pool.length || suspended || masked || independentActivity()) return;
+    const current = journal;
+    if (await verifySession() === 'verified' && current === journal) reconcile();
+  }
   function reconcile() {
     if (!pool.length) return;
     const wasOpen = view.active();
     applyAction();
-    if (!wasOpen && view.active()) peerChanged(true);
+    if (!wasOpen && view.active()) onPromptChange(true);
   }
   const home = root.closest('#home');
   new MutationObserver(() => {
-    if (!home.hidden && !view.active()) reconcile();
+    if (!home.hidden && !view.active()) void checkForPrompt();
   }).observe(home, {attributes:true, attributeFilter:['hidden']});
   window.addEventListener('storage', event => {
-    if (event.key === null || (journal && event.key.startsWith(journal.key))) reconcile();
+    if (event.key === null || (journal && event.key.startsWith(journal.key))) void checkForPrompt();
   });
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) reconcile();
+    if (!document.hidden) void checkForPrompt();
   });
   function hold(resume, action) {
     if (!pool.length || suspended) return false;
@@ -114,7 +129,7 @@ export function mountRecall(student, generation, root, peerChanged, independentA
       if (!pool.length || !journal) throw Error('Recall unavailable');
       journal.credit(receipt);
     },
-    reconcile,
+    reconcile, checkForPrompt,
     configure(eligible, currentGeneration = generation) {
       if (currentGeneration !== generation) {
         continuation = retryAction = undefined;

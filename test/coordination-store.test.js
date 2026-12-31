@@ -292,6 +292,7 @@ test('cleanup survives navigation and never widens the rejected generation',asyn
       signOut:async()=>{signedOut=true;},
     });
     assert.equal(signedOut,true);
+    globalThis.window.sessionStorage=fakeStorage(); // A fresh tab only inherits durable storage.
     storage.removeItem=remove;
     const calls=[];
     await resumePracticeCleanup(student=>[{clear:async cutoff=>calls.push([student,cutoff])}]);

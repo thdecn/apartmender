@@ -620,6 +620,7 @@ async function initialize() {
         await activeSheet;
       } finally {
         materialOpen = false;
+        if (piece.sheet === 'material' && canContinue()) void recall?.checkForPrompt();
         activeSheet = undefined;
         sheetController = undefined;
         pendingProgress();

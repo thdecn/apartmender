@@ -47,10 +47,10 @@ export function notifyPracticeTabs(channel, student, status, generation) {
   sendNotice(channel,student,{status:revokesPractice(status) ? 'account_denied' : status});
 }
 
-async function erase(recorders, student, through) {
+async function erase({recorders, student, through, scope}) {
   const recallRemoved = clearRecall(student, through);
   // A generation advance by itself never authorizes deleting a queue.
-  if (!recorders) return recallRemoved;
+  if (scope === 'recall') return recallRemoved;
   const summaryRemoved = typeof window === 'undefined' || clearSummary(safeLocalStorage(),student);
   const removed = clearAttempts(student, through);
   const materialRemoved = clearMaterial(student, through);
@@ -61,35 +61,53 @@ async function erase(recorders, student, through) {
 // A separate key per cutoff prevents a stale tab from lowering a pending
 // cleanup. Keep metadata-only cleanup distinct from a rejected upload.
 const pendingPrefix = 'apartmender.practice-cleanup.';
-async function cleanThrough(student, generation, recorders) {
-  const key = pendingPrefix + student + ':' + generation + (recorders ? ':upload' : ':recall');
-  try { window.sessionStorage.setItem(key,'1'); } catch {}
+const retries = new Map();
+
+function cleanupStores() {
+  const stores = [safeLocalStorage()];
+  try { stores.push(window.sessionStorage); } catch {}
+  return stores.filter(Boolean);
+}
+
+async function cleanThrough(request) {
+  const {student, through, scope} = request;
+  const key = pendingPrefix + student + ':' + through + ':' + scope;
+  // The marker contains no practice data. Durable storage covers tab closure,
+  // session storage covers sign-out when local storage is unavailable.
+  for (const storage of cleanupStores()) {
+    try { storage.setItem(key,'1'); break; } catch {}
+  }
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (await erase(recorders, student, generation)) {
-      try { window.sessionStorage.removeItem(key); } catch {}
-      return true;
+    if (!await erase(request)) continue;
+    if (retries.has(key)) clearTimeout(retries.get(key));
+    retries.delete(key);
+    for (const storage of cleanupStores()) {
+      try { storage.removeItem(key); } catch {}
     }
+    return true;
+  }
+  if (!retries.has(key) && typeof window !== 'undefined' && window.setTimeout) {
+    retries.set(key, window.setTimeout(() => {
+      retries.delete(key);
+      void cleanThrough(request);
+    },5000));
   }
   return false;
 }
 
-function retryCleanup(student, generation, recorders) {
-  window.setTimeout?.(async () => {
-    if (!await cleanThrough(student, generation, recorders)) retryCleanup(student, generation, recorders);
-  }, 5000);
-}
-
 export async function resumePracticeCleanup(createRecorders) {
-  let keys;
-  try { keys = Object.keys(window.sessionStorage); } catch { return; }
+  const keys = new Set();
+  for (const storage of cleanupStores()) {
+    try { for (const key of Object.keys(storage)) keys.add(key); } catch {}
+  }
   for (const key of keys) {
     if (!key.startsWith(pendingPrefix)) continue;
-    const [student, value, kind] = key.slice(pendingPrefix.length).split(':');
-    const generation = Number(value);
-    if (!student || !Number.isSafeInteger(generation) || generation < 1) continue;
-    if (kind !== 'upload' && kind !== 'recall') continue;
-    const recorders = kind === 'upload' ? createRecorders(student) : null;
-    if (!await cleanThrough(student, generation, recorders)) retryCleanup(student, generation, recorders);
+    const [student, value, scope] = key.slice(pendingPrefix.length).split(':');
+    const through = Number(value);
+    if (!student || !Number.isSafeInteger(through) || through < 1) continue;
+    if (scope !== 'upload' && scope !== 'recall') continue;
+    const recorders = scope === 'upload' ? createRecorders(student) : [];
+    await cleanThrough({student, through, scope, recorders});
   }
 }
 
@@ -97,8 +115,7 @@ export async function resumePracticeCleanup(createRecorders) {
 // Keep the blocked page alive when deletion fails, even without storage.
 export async function clearRevokedPractice(student, generation, recorders, browserData, hasVolatileWork = () => hasMemoryAttempts(student)) {
   const cleaned = !Number.isSafeInteger(generation) || generation < 1 ||
-    await cleanThrough(student, generation, recorders);
-  if (!cleaned) retryCleanup(student, generation, recorders);
+    await cleanThrough({student,through:generation,scope:'upload',recorders});
   return signOutDeniedStudent(student, browserData, hasVolatileWork, cleaned);
 }
 
@@ -135,7 +152,7 @@ export function studentRevocation({student, recorders, browserData, hasVolatileW
     }
   }
   async function clearExpiredRecall(through) {
-    if (!await cleanThrough(student,through,null)) retryCleanup(student,through,null);
+    await cleanThrough({student,through,scope:'recall'});
   }
   return {clear, verifyPeer, clearExpiredRecall};
 }
