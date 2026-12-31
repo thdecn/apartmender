@@ -407,8 +407,8 @@ async function initialize() {
       if (active) coordination?.signal.dispatchEvent(new Event('recall'));
       void practiceHost?.timingChanged();
     });
-    browserData.watchPracticeIdentity(current.userId, () => onRecorderStatus('identity_changed'));
   }
+  browserData.watchPracticeIdentity(current.userId, () => onRecorderStatus('identity_changed'));
   let coordinationAvailable = false;
   function assignmentHome(assignments) {
     const home = buildAssignmentHome(assignments, catalog ?? []);

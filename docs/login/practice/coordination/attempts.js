@@ -50,6 +50,10 @@ export function clearAttempts(student, through = Infinity) {
 // With storage blocked, keep the same UUID across visits on this page.
 export function attemptJournal(student, generation) {
   const prefix = studentPrefix(student) + generation + ':';
+  // Older clients retire the ordinary attempt after replay. Keep a second
+  // copy outside their exercise filter until a recall-aware reader credits it.
+  const backup = key => prefix + 'credit:' + key.slice(prefix.length);
+  const primary = key => key.replace(prefix + 'credit:',prefix);
   clearAttempts(student,generation - 1);
   // A device without storage can practice in memory. Once storage has
   // worked, a failed read must not let Ready supersede an earlier rating.
@@ -70,19 +74,31 @@ export function attemptJournal(student, generation) {
     entries(exercise) {
       const pending = pendingKeys();
       if (!pending) throw Error('Cannot read pending attempts');
-      return pending.filter(key => key.startsWith(prefix + exercise + ':')).map(key => {
+      const attempts = new Set(pending.map(primary).filter(key => key.startsWith(prefix + exercise + ':')));
+      return [...attempts].map(key => {
+        if (!pending.includes(key)) key = backup(key);
         if (!memory.has(key)) durable.add(key);
         const saved = memory.get(key) ?? window.localStorage.getItem(key);
         return saved && {key, ...JSON.parse(saved)};
       }).filter(Boolean);
     },
-    forget,
-    quarantine(key, operation, reason) { write(key, JSON.stringify({operation, reason})); },
+    forget(key) {
+      const original = primary(key);
+      const saved = new Set(pendingKeys() ?? [original,backup(original)]);
+      return [original,backup(original)].every(item => !saved.has(item) || forget(item));
+    },
+    quarantine(key, operation, reason) {
+      const original = primary(key);
+      write(original, JSON.stringify({operation, reason}));
+      forget(backup(original));
+    },
     memoryOnly() { return hasMemoryAttempts(student, generation); },
     pending() { return pendingKeys()?.length !== 0; },
-    save(exercise, operation, recall) {
+    save(exercise, operation, creditOnAcceptance) {
       const key = prefix + exercise + ':' + operation.operation_id;
-      write(key, JSON.stringify({operation, recall}));
+      const saved = JSON.stringify({operation, creditOnAcceptance});
+      write(key, saved);
+      if (creditOnAcceptance) write(backup(key), saved);
       storageAvailable ||= !memory.has(key);
       return key;
     },

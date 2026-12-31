@@ -1,7 +1,14 @@
 import {choose, record, ratings} from './recall-schedule.js';
 
-// A golden-ratio step rotates the shared random offset between turns.
-const goldenRatioStep = 0.618033988749895;
+const cadence = 7;
+// Mulberry32, indexed by turn so concurrent readers agree without limiting
+// which sequences of eligible passages can appear.
+function drawOffset(seed, turn) {
+  let value = Math.floor(seed * 2**32) + Math.imul(turn,0x6D2B79F5);
+  value = Math.imul(value ^ value >>> 15, value | 1);
+  value ^= value + Math.imul(value ^ value >>> 7, value | 61);
+  return ((value ^ value >>> 14) >>> 0) / 2**32;
+}
 const prefix = student => 'apartmender:recall:k545-v1:' + student + ':';
 
 export function clearRecall(student, through) {
@@ -38,7 +45,7 @@ export function recallJournal(student, generation, storage) {
     if (enabled && pool.length && action.completed) credit(action.receipt ?? crypto.randomUUID());
     const history = [];
     const completed = enabled ? total() : frozen;
-    for (let turn=1;turn<=Math.floor(completed/7);turn++) {
+    for (let turn=1;turn<=Math.floor(completed/cadence);turn++) {
       const result = read('rating:'+turn);
       if (result) {
         if (result.turn !== turn || !ratings.includes(result.rating) || !Number.isSafeInteger(result.interval)) {
@@ -51,7 +58,7 @@ export function recallJournal(student, generation, storage) {
       let id = read(draw);
       if (enabled && pool.length && !pool.includes(id)) {
         // Simultaneous readers draw the same passage from the saved seed.
-        const random = () => ((seed + turn * goldenRatioStep) % 1);
+        const random = () => drawOffset(seed, turn);
         id = choose(pool,history,random);
         write(draw,id);
       }
@@ -62,9 +69,9 @@ export function recallJournal(student, generation, storage) {
         history.push(item);
         continue;
       }
-      return {enabled,count:completed - turn*7,history,pending:{id,token}};
+      return {enabled,count:completed - turn*cadence,history,pending:{id,token}};
     }
-    return {enabled,count:completed - history.length*7,history};
+    return {enabled,count:completed - history.length*cadence,history};
   }
   return {key,update,credit,enabled:()=>preference().enabled};
 }

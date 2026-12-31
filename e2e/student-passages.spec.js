@@ -2701,7 +2701,8 @@ test('green recall pauses for a peer turn, retries failed storage and masks on i
   await expect.poll(()=>uploads.map(row=>row.durationSeconds)).toEqual([1]);
 });
 
-test('green recall keeps a concurrent receipt and accepts one rating across two tabs',async({page})=>{
+for(const locks of [true,false]) test('green recall keeps a concurrent receipt and accepts one rating across two tabs, locks='+locks,async({page})=>{
+  if(!locks) await page.context().addInitScript(()=>Object.defineProperty(navigator,'locks',{value:undefined}));
   const peer=await page.context().newPage();
   await openStudent(peer);
   slots=[redSlot(),null,null];
@@ -2730,4 +2731,24 @@ test('green recall keeps a concurrent receipt and accepts one rating across two 
   },key);
   await expect(dialog(page)).toBeVisible();
   await peer.close();
+});
+
+test('green recall lets a student leave a failed rating pending and return to Home',async({page})=>{
+  slots=[redSlot(),null,null];
+  await page.reload();
+  await page.getByLabel('Interleave green practice').check();
+  await page.evaluate(()=>{
+    const key=Object.keys(localStorage).find(name=>name.startsWith('apartmender:recall:')).replace(/option$/,'');
+    for(let i=0;i<7;i++) localStorage.setItem(key+'set:'+i,'1');
+  });
+  await page.reload();
+  const dialog=page.locator('dialog.green-recall');
+  await expect(dialog).toBeVisible();
+  const cue=await dialog.locator('h2').innerText();
+  await page.evaluate(()=>{Storage.prototype.setItem=()=>{throw Error('quota');};});
+  await dialog.getByText('Easy').click();
+  await dialog.getByText('Pause recall for this tab').click();
+  await expect(redExerciseButton(page)).toBeVisible();
+  await page.reload();
+  await expect(dialog.locator('h2')).toHaveText(cue);
 });

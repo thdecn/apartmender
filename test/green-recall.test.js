@@ -127,3 +127,20 @@ test('retrying a failed seventh draw credits the original timed set only once',(
   const {pending}=journal.update(trial,event);
   assert.equal(journal.update(trial,{token:pending.token,rating:'Easy'}).count,0);
 });
+
+test('repeated Effort leaves every three-draw sequence possible',()=>{
+  const results=new Set();
+  for(let n=0;n<100;n++){
+    const storage={getItem(key){return this[key] ?? null;},setItem(key,value){this[key]=value;}};
+    const journal=recallJournal('a',1,storage);
+    storage[journal.key+'option']=JSON.stringify({seed:n/100,enabled:true});
+    const sequence=[];
+    for(let i=0;i<3;i++){
+      const {id,token}=seven(journal,trial);
+      sequence.push(id);
+      journal.update(trial,{token,rating:'Effort'});
+    }
+    results.add(sequence.join());
+  }
+  assert.equal(results.size,8);
+});

@@ -9,7 +9,6 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
   const home = document.querySelector('#home');
   let leave, opening, finishing, denied = false;
   const done = new Promise(resolve => { leave = resolve; });
-  const unwatch = browserData.watchPracticeIdentity(student, () => onAccessLost('identity_changed'));
   function start(changed) {
     opening = lifecycle.open(piece, signal, async owns => {
       await changed(owns);
@@ -102,7 +101,6 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
       if (denied) await checkDeniedSlot(piece);
     } finally {
       await finished;
-      unwatch();
       home.hidden = false;
     }
   }

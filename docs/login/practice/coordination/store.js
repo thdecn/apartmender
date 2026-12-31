@@ -91,7 +91,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
     return data;
   }
 
-  async function apply(scope, operation, {existingKey, recall} = {}) {
+  async function apply(scope, operation, {existingKey, creditOnAcceptance} = {}) {
     signal.throwIfAborted();
     // Ready runs under timing ownership. Another tab may have queued a
     // rating since setup loaded. Reopen to replay it before advancing.
@@ -99,7 +99,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
       .some(entry => !deferred.has(entry.key) && entry.operation.operation_id !== operation.operation_id)) {
       return {outcome:'reopen'};
     }
-    const key = existingKey ?? journal.save(scope.exerciseVersion, operation, recall);
+    const key = existingKey ?? journal.save(scope.exerciseVersion, operation, creditOnAcceptance);
     const result = await request(scope, operation);
     // Keep stale attempts through interrupted loads until the Student
     // acknowledges the conflict. Never rebase a rating onto another prompt.
@@ -107,12 +107,16 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
       journal.quarantine(key, operation, result.outcome);
       conflicts.set(key, operation);
     } else {
-      if (recall) {
+      if (creditOnAcceptance) {
         // A failed receipt write leaves the accepted operation retryable.
-        try { creditRecall(operation.operation_id); }
-        catch {
-          deferred.add(key);
-          return result;
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          try { creditRecall(operation.operation_id); break; }
+          catch {
+            if (attempt === 2) {
+              deferred.add(key);
+              return result;
+            }
+          }
         }
         deferred.delete(key);
         if (existingKey || result.appliedRevision !== result.revision) onRecovered?.(operation.operation_id);
@@ -123,9 +127,9 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
   }
 
   async function load(scope) {
-    for (const {key, operation, reason, recall} of journal.entries(scope.exerciseVersion)) {
+    for (const {key, operation, reason, creditOnAcceptance} of journal.entries(scope.exerciseVersion)) {
       if (reason) conflicts.set(key, operation);
-      else await apply(scope, operation, {existingKey:key, recall});
+      else await apply(scope, operation, {existingKey:key, creditOnAcceptance});
     }
     return request(scope);
   }
