@@ -42,14 +42,14 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
   signal.addEventListener('abort', dispose, {once: true});
   try {
     round = await openRound({...options, signal: life.signal,
-      completeSet(resume) {
+      completeSet(resume, receipt) {
         const held = options.completeSet?.(() => {
           if (!life.signal.aborted) {
             resume?.();
             render();
           }
-        });
-        if (held) silence();
+        }, receipt);
+        if (held && clickWanted) click.play(0);
         return held;
       }, onExpire() {
       dispose();
@@ -62,6 +62,7 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
     interruptions++;
     silence(); round.pause(reason); render();
   }
+  signal.addEventListener('recall', () => interrupt('ownership'), {signal:life.signal});
   click = clickFactory(() => interrupt("audio"));
   const title = document.createElement('h2'), prompt = document.createElement('p');
   const clock = document.createElement('p'), card = document.createElement('div');
@@ -162,7 +163,8 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
     storageWarning.hidden = !warning;
     const saving = starting || state.saving || state.retry;
     if (clickWanted) {
-      if ((!playing && state.phase !== 'opening') || state.retry) silence();
+      if (state.phase === 'recall') click.play(0);
+      else if ((!playing && state.phase !== 'opening') || state.retry) silence();
       else click.play(saving ? 0 : limitMs - state.elapsed);
     }
     card.hidden = !inGroup || inPortrait();
@@ -193,7 +195,8 @@ export async function openCoordinationSheet(root, {onHome, signal, start, resume
       }
       if (final) available.add('Finish group without rating');
       if (state.phase === 'paused') available.add('Resume');
-    } else if (state.phase === 'reopen') {
+    } else if (state.phase === 'recall') prompt.textContent = '';
+    else if (state.phase === 'reopen') {
       prompt.textContent = 'Pending progress from another tab. Return Home and reopen to sync.';
     } else if (state.phase === 'rejected') {
       prompt.textContent = 'Attempt rejected. Check your clock and reopen from Home.';

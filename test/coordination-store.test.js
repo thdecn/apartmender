@@ -1,7 +1,7 @@
 import { clearRevokedPractice } from '../docs/login/practice/revocation.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { attemptJournal, clearAttempts } from '../docs/login/practice/coordination/attempts.js';
+import { attemptJournal, clearAttempts } from '../docs/login/practice/coordination/attempts.js?recall=1';
 import { coordinationStore } from '../docs/login/practice/coordination/store.js';
 import { exerciseVersion } from '../docs/login/practice/coordination/progress.js';
 import { memoryStore } from '../e2e/coordination-store.js';
@@ -213,4 +213,29 @@ test('memory-only quarantine still removes an earlier durable copy',() => {
     assert.equal(journal.forget(key),true);
     assert.equal(storage[key],undefined);
   } finally { delete globalThis.window; }
+});
+
+test('replay of an accepted early completion recovers its receipt exactly once',async()=>{
+  const scope={student:'early',exerciseVersion}, journal=attemptJournal('early',1);
+  const backend=memoryStore(), receipts=[];
+  const data=await backend.load(scope);
+  data.groups[4].streak=4;
+  backend.seed(scope,data);
+  let drop=true;
+  const open=()=>coordinationStore({journal,signal:new AbortController().signal,
+    recallEnabled:()=>true,onRecovered:id=>receipts.push(id),browserData:{
+      async readPracticeGeneration(){return {outcome:'generation_loaded',credentialGeneration:1};},
+      async coordinationProgress(student,exercise,operation){
+        if(!operation) return {data:await backend.load(scope)};
+        const result=await backend.apply(scope,operation);
+        if(drop){drop=false;throw Error('offline');}
+        return {data:result};
+      }
+    }});
+  const operation={operation_id:'finish',group_first:4,expected_revision:0,action:'correct',performed_at:new Date().toISOString()};
+  await assert.rejects(open().apply(scope,operation,{completesGroup:true}),/offline/);
+  await open().load(scope);
+  await open().load(scope);
+  assert.deepEqual(receipts,['finish']);
+  assert.deepEqual(backend.writes,[operation]);
 });

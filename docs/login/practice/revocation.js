@@ -1,5 +1,5 @@
-import { clearRecall } from './green-recall.js';
-import { clearAttempts, hasMemoryAttempts } from './coordination/attempts.js';
+import { clearRecall } from './recall-journal.js';
+import { clearAttempts, hasMemoryAttempts } from './coordination/attempts.js?recall=1';
 
 export const revokesPractice = status => status === 'hard_revoked' || status === 'missing_identity';
 // A 401 is local to the tab and must not stop another authenticated tab.

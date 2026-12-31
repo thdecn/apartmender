@@ -45,13 +45,13 @@ export async function openRound({student, store, signal, checkpoint, onExpire, c
   }
   const canResume = () => phase === 'paused' && !pending;
   let counted = false, recalling = false;
-  function countGroup(resume) {
+  function countGroup(resume, receipt) {
     if (counted) return false;
     counted = true;
     recalling = Boolean(completeSet?.(() => {
       recalling = false;
       resume?.();
-    }));
+    }, receipt));
     return recalling;
   }
   function tick() {
@@ -85,7 +85,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, c
     try {
       while (pending && !signal.aborted) {
         const {operation, onApplied} = pending;
-        const result = await store.apply(scope, operation);
+        const result = await store.apply(scope, operation, {completesGroup:pending.completesGroup});
         if (signal.aborted || expireIfDue()) return;
         pending = null;
         if (['rejected','reopen'].includes(result.outcome)) {
@@ -98,7 +98,7 @@ export async function openRound({student, store, signal, checkpoint, onExpire, c
           phase = 'changed';
           return;
         }
-        onApplied();
+        onApplied(operation.operation_id);
       }
     } catch (error) {
       if (!signal.aborted) pause();
@@ -108,7 +108,11 @@ export async function openRound({student, store, signal, checkpoint, onExpire, c
   function enqueue(action, onApplied) {
     const setup = action === 'ready';
     const finalAttempt = phase === 'final' && action !== 'graduate';
-    pending = {onApplied, operation: {
+    // Keep local completion metadata outside the RPC for lost-response replay.
+    const group = progress.groups[order[index]?.first];
+    const completesGroup = phase === 'playing' && action !== 'mistake' &&
+      (group.stage === 'retrieve' || (group.start === order[index].first && group.streak === 4));
+    pending = {onApplied, completesGroup, operation: {
       expected_revision: progress.revision, operation_id: id(),
       performed_at: finalAttempt ? new Date(lastActiveAt).toISOString() : timestamp(),
       action, group_first: setup ? null : order[index].first, tempo: setup ? bpm : null,
@@ -121,14 +125,14 @@ export async function openRound({student, store, signal, checkpoint, onExpire, c
     phase = 'opening';
     enqueue('open', showPrompt);
   }
-  function advance() {
+  function advance(receipt) {
     // At timeout the group is already stopped for its final rating. An
     // earlier successful finish must hold the next open until recall ends.
     if (countGroup(() => {
       if (expireIfDue() || signal.aborted) return;
       nextGroup();
       void flush().catch(() => {}); // Retry save remains available.
-    })) {
+    }, receipt)) {
       phase = 'recall';
       return;
     }
@@ -201,9 +205,9 @@ export async function openRound({student, store, signal, checkpoint, onExpire, c
       acceptAfter = now() + doubleTapMs;
       const final = phase === 'final';
       stop();
-      enqueue(action, () => {
+      enqueue(action, receipt => {
         // Only a chaining or repair attempt can continue this visit.
-        if (final || progress.groups[order[index].first].stage === 'retrieve') advance();
+        if (final || progress.groups[order[index].first].stage === 'retrieve') advance(receipt);
         else showPrompt();
       });
       return flush();

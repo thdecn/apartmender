@@ -35,7 +35,7 @@ test.beforeEach(async ({page}) => {
     window.enter = async student => {
       window.owner = new AbortController();
       await openCoordinationSheet(document.querySelector('main'),{
-        student, store, signal:owner.signal, now:()=>window.time, random:()=>0.999,
+        student, store, completeSet:window.completeSet, signal:owner.signal, now:()=>window.time, random:()=>0.999,
         onHome:result=>{window.finished=result;},
         clickFactory:onInterrupt=>{
           window.interruptAudio=onInterrupt;
@@ -145,4 +145,22 @@ test('delayed group opens mute the click without changing the toggle',async({pag
   await page.evaluate(()=>window.acknowledge());
   await expect(button(page,'Metronome')).toHaveAttribute('aria-pressed','true');
   expect(await page.evaluate(()=>window.audioRemaining)).toBe(120000);
+});
+
+test('green recall mutes the live click and restores it on early advancement',async({page})=>{
+  await page.evaluate(async()=>{
+    window.audioAvailable=true;
+    window.completeSet=resume=>{window.finishRecall=resume;return true;};
+    const progress=await window.store.load(window.scope);
+    progress.groups[4].streak=4;
+    window.store.seed(window.scope,progress);
+    await window.enter('one');
+  });
+  await button(page,'Ready').click();
+  await button(page,'Metronome').click();
+  await button(page,'Correct').click();
+  expect(await page.evaluate(()=>window.audioRemaining)).toBe(0);
+  await page.evaluate(()=>window.finishRecall());
+  await expect(button(page,'Metronome')).toHaveAttribute('aria-pressed','true');
+  await expect.poll(()=>page.evaluate(()=>window.audioRemaining)).toBe(120000);
 });

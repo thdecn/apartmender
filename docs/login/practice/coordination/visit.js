@@ -1,6 +1,6 @@
 import { resumeCheckpoint, timingCheckpoint, writeCheckpoint } from "../../../practice-pause.js";
 import { openCoordinationSheet } from './sheet.js?handoff=1&recovery=1&recall=1';
-import { coordinationStore } from './store.js';
+import { coordinationStore } from './store.js?recall=1';
 
 // Keep the host busy until the sheet and its single instruction have closed.
 export async function coordinationVisit({piece, lifecycle, browserData, student, controller, openJournal, onAccessLost, checkDeniedSlot}) {
@@ -66,6 +66,7 @@ export async function coordinationVisit({piece, lifecycle, browserData, student,
     const journal = await Promise.race([openJournal(signal), done]);
     if (!journal || signal.aborted) return;
     const store = coordinationStore({browserData, journal, signal, onAccessLost,
+      recallEnabled:lifecycle.recallEnabled, onRecovered:receipt => lifecycle.completeSet?.(undefined, receipt),
       maskForAuth() {
         root.hidden = true;
         dismissAuth = lifecycle.accessScreen(leave);

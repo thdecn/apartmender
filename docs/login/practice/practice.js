@@ -3,7 +3,7 @@ import { loadAssignedCatalog } from "../assigned-catalog.js";
 import { verifiedGeneration } from './coordination/store.js';
 import { clearRevokedPractice, blocksPracticeTabs, revokesPractice } from './revocation.js?recall=1';
 import { mountRecall } from './green-recall.js';
-import { attemptJournal, hasMemoryAttempts } from './coordination/attempts.js';
+import { attemptJournal, hasMemoryAttempts } from './coordination/attempts.js?recall=1';
 import { manualRetryUnavailable } from "../../practice-pause.js";
 import { coordinationVisit } from './coordination/visit.js?handoff=1&recovery=1&recall=1';
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
@@ -401,7 +401,13 @@ async function initialize() {
   const catalog = await loadAssignedCatalog();
   if (leaving || accessBlocked) return;
   const recallRoot = document.querySelector('#recall');
-  if (recallRoot) recall = mountRecall(current.userId, generationRead.credentialGeneration, recallRoot);
+  if (recallRoot) {
+    recall = mountRecall(current.userId, generationRead.credentialGeneration, recallRoot, active => {
+      if (active) coordination?.signal.dispatchEvent(new Event('recall'));
+      void practiceHost?.timingChanged();
+    });
+    browserData.watchPracticeIdentity(current.userId, () => onRecorderStatus('identity_changed'));
+  }
   let coordinationAvailable = false;
   function assignmentHome(assignments) {
     const home = buildAssignmentHome(assignments, catalog ?? []);
@@ -490,7 +496,10 @@ async function initialize() {
       if (!accessBlocked) pieceStatus.textContent = 'Reconnect to load progress.';
       return null;
     }
-    if (fresh !== attempts.generation) attempts = attemptJournal(current.userId, fresh);
+    if (fresh !== attempts.generation) {
+      attempts = attemptJournal(current.userId, fresh);
+      recall?.configure(true, fresh);
+    }
     return attempts;
   }
   function accessScreen(onCancel) {
@@ -533,7 +542,8 @@ async function initialize() {
   }
   const lifecycle = {
     recalling: () => recall?.active(),
-    completeSet: resume => !accessBlocked && !leaving && recall?.complete(resume),
+    recallEnabled: () => recall?.enabled(),
+    completeSet: (resume, receipt) => !accessBlocked && !leaving && recall?.complete(resume, receipt),
     ownsTiming: timing.owns,
     onHome: refreshHome,
     timeNotice: () => [uploadMessage.textContent, singleTab.textContent].filter(Boolean).join(' '),
@@ -565,6 +575,7 @@ async function initialize() {
         // single editing grant must wait for the previous request to settle.
         const [acquired, authority, prepared] = await Promise.all([
           timing.enter(async owns => {
+            if (owns && (piece.drill || piece.coordination)) recall?.reconcile();
             await changed(owns);
             if (!owns) await previousVisitStart;
           }, signal),

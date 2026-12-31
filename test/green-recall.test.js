@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {choose,clearRecall,record,recallJournal,trial} from '../docs/login/practice/green-recall.js';
+import {choose,record,trial as passages} from '../docs/login/practice/recall-schedule.js';
+import {clearRecall,recallJournal} from '../docs/login/practice/recall-journal.js';
+const trial=passages.map(item=>item.id);
 
 function device() {
   const values = new Map();
@@ -13,7 +15,7 @@ function seven(journal, pool) {
 }
 
 test('overlapping passages retain independent intervals in turns',()=>{
-  assert.deepEqual(trial,['1–5','5–10']);
+  assert.deepEqual(passages.map(item=>item.cue),['bars 1–5','bars 5–10']);
   const history=[];
   function rate(id,rating) {
     const item = record(history,id,rating);
@@ -82,4 +84,14 @@ test('generation cutoff leaves other Students and newer recall intact',t=>{
   for (const journal of journals) journal.update(trial,{enabled:true});
   assert.equal(clearRecall('a',1),true);
   assert.deepEqual(journals.map(j=>j.read().enabled),[false,true,true]);
+});
+
+test('late confirmations during a pending turn carry over once',()=>{
+  const journal=device()();
+  journal.update(trial,{enabled:true});
+  const pending=seven(journal,trial);
+  const event={completed:true,receipt:'accepted'};
+  assert.deepEqual(journal.update(trial,event).pending,pending);
+  journal.update(trial,{token:pending.token,rating:'Easy'});
+  assert.equal(journal.update(trial,event).count,1);
 });

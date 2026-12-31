@@ -48,7 +48,7 @@ export async function verifiedGeneration(browserData, student, signal, onAccessL
   return result.outcome === 'generation_loaded' ? result.credentialGeneration : null;
 }
 
-export function coordinationStore({browserData, journal, signal, onAccessLost, onUnavailable, maskForAuth}) {
+export function coordinationStore({browserData, journal, signal, onAccessLost, onUnavailable, maskForAuth, recallEnabled, onRecovered}) {
   const conflicts = new Map();
   const cleanup = new Set();
   function removeAttempt(key) {
@@ -88,7 +88,7 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
     return data;
   }
 
-  async function apply(scope, operation, existingKey) {
+  async function apply(scope, operation, {existingKey, completesGroup, recall = completesGroup && recallEnabled?.()} = {}) {
     signal.throwIfAborted();
     // Ready runs under timing ownership. Another tab may have queued a
     // rating since setup loaded. Reopen to replay it before advancing.
@@ -96,21 +96,24 @@ export function coordinationStore({browserData, journal, signal, onAccessLost, o
       .some(entry => entry.operation.operation_id !== operation.operation_id)) {
       return {outcome:'reopen'};
     }
-    const key = existingKey ?? journal.save(scope.exerciseVersion, operation);
+    const key = existingKey ?? journal.save(scope.exerciseVersion, operation, recall);
     const result = await request(scope, operation);
     // Keep stale attempts through interrupted loads until the Student
     // acknowledges the conflict. Never rebase a rating onto another prompt.
     if (['stale','rejected'].includes(result.outcome)) {
       journal.quarantine(key, operation, result.outcome);
       conflicts.set(key, operation);
-    } else removeAttempt(key);
+    } else {
+      if (recall && (existingKey || result.appliedRevision !== result.revision)) onRecovered?.(operation.operation_id);
+      removeAttempt(key);
+    }
     return result;
   }
 
   async function load(scope) {
-    for (const {key, operation, reason} of journal.entries(scope.exerciseVersion)) {
+    for (const {key, operation, reason, recall} of journal.entries(scope.exerciseVersion)) {
       if (reason) conflicts.set(key, operation);
-      else await apply(scope, operation, key);
+      else await apply(scope, operation, {existingKey:key, recall});
     }
     return request(scope);
   }

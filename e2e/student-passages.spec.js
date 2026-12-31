@@ -41,7 +41,10 @@ async function openStudent(page) {
     import {createBrowserData} from '/login/browser-data.js?auth=operator-onboarding-v1&passages=1';
     const user = {id:'${student}'};
     const auth = {getUser:async()=>({data:{user}}), getSession:async()=>window.heldAuth ?? ({data:{session:{access_token:window.testToken ?? 'fixture-token',user:{id:sessionStorage.getItem('test-actor') ?? user.id}}}}),
-      onAuthStateChange(cb){queueMicrotask(()=>cb('INITIAL_SESSION',{user}));return {data:{subscription:{unsubscribe(){}}}};}};
+      onAuthStateChange(cb){const listeners=window.authListeners??=new Set();
+        listeners.add(cb);
+        queueMicrotask(()=>cb('INITIAL_SESSION',{user}));
+        return {data:{subscription:{unsubscribe(){listeners.delete(cb);}}}};}};
     const client = {auth, rpc(name,args){
       const headers = {};
       return {
@@ -1312,7 +1315,7 @@ test('coordination Ready waits for a rating queued in another tab after setup',a
   await open();
   await expect(sheet.getByText('Ready',{exact:true})).toBeVisible();
   await page.evaluate(async ({student,exerciseVersion}) => {
-    const {attemptJournal} = await import('/login/practice/coordination/attempts.js');
+    const {attemptJournal} = await import('/login/practice/coordination/attempts.js?recall=1');
     attemptJournal(student,1).save(exerciseVersion,{operation_id:crypto.randomUUID(),expected_revision:0,
       performed_at:new Date().toISOString(),action:'correct',group_first:18,tempo:null});
   },scope);
@@ -2659,4 +2662,43 @@ test('green recall holds the next timed card without adding practice time',async
   await page.clock.fastForward(5000);
   await page.locator('#home-btn').click();
   await expect.poll(()=>uploads.map(row=>row.durationSeconds)).toEqual([360,360,125]);
+});
+
+test('green recall pauses for a peer turn, retries failed storage and masks on identity loss',async({page})=>{
+  slots=[redSlot(),null,null];
+  await page.clock.install();
+  await page.reload();
+  await page.getByLabel('Interleave green practice').check();
+  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+60000)));
+  await startTimedRed(page,1000);
+  await page.evaluate(()=>{
+    const key=Object.keys(localStorage).find(key=>key.startsWith('apartmender:recall:'));
+    const draw=()=>{
+      const state=JSON.parse(localStorage.getItem(key));
+      state.pending={id:'1:5',token:crypto.randomUUID()};
+      localStorage.setItem(key,JSON.stringify(state));
+      dispatchEvent(new StorageEvent('storage',{key}));
+    };
+    window.peerDraw=draw;
+    draw();
+    const set=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(name,value){
+      if(name===key) { Storage.prototype.setItem=set;throw Error('quota'); }
+      return set.call(this,name,value);
+    };
+  });
+  const prompt=page.locator('dialog.green-recall');
+  await prompt.getByText('Easy').click();
+  await expect(prompt.getByRole('alert')).toContainText('retry');
+  await page.clock.fastForward(125000);
+  await prompt.getByText('Retry save').click();
+  await expect(prompt).toBeHidden();
+  await expect(page.locator('#practice')).not.toHaveAttribute('inert','');
+  await expect(page.locator('#practice-timer-value')).toHaveText('1:59');
+  await page.evaluate(()=>{window.peerDraw();for(const cb of window.authListeners)cb('SIGNED_OUT',null);});
+  await expect(prompt).toBeHidden();
+  await expect(page.locator('#recall')).toBeHidden();
+  expect(uploads).toHaveLength(0);
+  await page.reload();
+  await expect.poll(()=>uploads.map(row=>row.durationSeconds)).toEqual([1]);
 });

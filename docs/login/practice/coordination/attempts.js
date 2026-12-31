@@ -80,9 +80,9 @@ export function attemptJournal(student, generation) {
     quarantine(key, operation, reason) { write(key, JSON.stringify({operation, reason})); },
     memoryOnly() { return hasMemoryAttempts(student, generation); },
     pending() { return pendingKeys()?.length !== 0; },
-    save(exercise, operation) {
+    save(exercise, operation, recall) {
       const key = prefix + exercise + ':' + operation.operation_id;
-      write(key, JSON.stringify({operation}));
+      write(key, JSON.stringify({operation, recall}));
       storageAvailable ||= !memory.has(key);
       return key;
     },
