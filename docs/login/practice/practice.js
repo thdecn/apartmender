@@ -78,7 +78,7 @@ async function initialize() {
   const recheckAssignmentsButton = document.createElement("button");
   recheckAssignmentsButton.className = "text-btn";
   recheckAssignmentsButton.textContent = "Recheck assignments";
-  function setRecheck(needed, action = refreshHome) {
+  function setRetryActionAndButton(needed, action = refreshHome) {
     retryAction = needed ? action : refreshHome;
     if (needed) piecesSection.before(recheckAssignmentsButton);
     else recheckAssignmentsButton.remove();
@@ -98,13 +98,9 @@ async function initialize() {
   }
   const recoveringReceipt = () => (pageDeparted || recovery.active) && recall?.hasPending();
   const deferDepartureSave = persisted => recoveringReceipt() && !recovery.canSaveOnDeparture(persisted);
-  // An Auth notification can also mean same-Student password recovery.
-  // Only a different authenticated ID establishes that the Student changed.
-  function onActivityAccessLost(status, reason) {
+  function onActivityAccessLost(status) {
     if (recoveringReceipt()) recovery.begin();
-    if (status === 'identity_changed' && !reason?.actorChanged && recoveringReceipt()) {
-      onRecorderStatus('unauthenticated',{origin:'restore'});
-    } else onRecorderStatus(status);
+    onRecorderStatus(status);
   }
   function retryHome() {
     void retryAction();
@@ -183,7 +179,7 @@ async function initialize() {
     if (stale()) return;
     if (recall?.hasPending()) {
       if (!recovery.active) recovery.begin();
-      setRecheck(true, restoreCachedPractice);
+      setRetryActionAndButton(true, restoreCachedPractice);
     }
     // Close the interrupted timer even if checking the login stalls.
     if (!idleHome) {
@@ -194,7 +190,7 @@ async function initialize() {
       const result = await checkIdentity(stale,{masked:true});
       if (stale()) return;
       if (result !== 'verified') {
-        setRecheck(result === 'retry' || Boolean(recall?.hasPending()), restoreCachedPractice);
+        setRetryActionAndButton(result === 'retry' || Boolean(recall?.hasPending()), restoreCachedPractice);
         return;
       }
       if (accessBlocked) {
@@ -203,7 +199,7 @@ async function initialize() {
         const result = await readVerifiedGeneration(currentUserId, undefined, () => !stale());
         if (superseded()) return;
         if (practiceAccessLost(result.outcome)) recovery.begin();
-        setRecheck(Boolean(recall?.hasPending()), restoreCachedPractice);
+        setRetryActionAndButton(Boolean(recall?.hasPending()), restoreCachedPractice);
         return;
       }
       // A suspended recall may have kept a receipt in memory through pagehide.
@@ -226,7 +222,7 @@ async function initialize() {
     coordinationAvailable = false;
     pendingProgress();
     if (!recovery.active) recovery.begin();
-    setRecheck(true);
+    setRetryActionAndButton(true);
     void refreshHome({justVerified:true});
   }
   if (!notationPilot.student) {
@@ -252,7 +248,7 @@ async function initialize() {
     clearStudentView();
     if (retain) {
       pageDeparted = true;
-      setRecheck(true, restoreCachedPractice);
+      setRetryActionAndButton(true, restoreCachedPractice);
     }
   }
   function maskPractice(activityOpen = false) {
@@ -265,7 +261,7 @@ async function initialize() {
   }
   function clearStudentView() {
     recovery.clear();
-    setRecheck(false);
+    setRetryActionAndButton(false);
     display.hidden = false;
     pendingProgress();
     display.textContent = "";
@@ -368,7 +364,7 @@ async function initialize() {
       // Retire pending receipts too, even if a generic denial already hid Home.
       if (accessBlocked) {
         recall?.invalidate(through);
-        if (!recall?.hasPending()) setRecheck(false);
+        if (!recall?.hasPending()) setRetryActionAndButton(false);
       } else onRecorderStatus('account_denied',{origin:'cutoff',cutoff:through});
     }
   }
@@ -399,7 +395,7 @@ async function initialize() {
     if (actorChanged) {
       if (accessBlocked && !recall?.hasPending()) return;
       recall?.invalidate();
-      setRecheck(false);
+      setRetryActionAndButton(false);
     }
     const revoked = revokesPractice(status);
     if (origin === 'local') notifyPracticeTabs(accessChannel, current.userId, status, generation);
@@ -587,7 +583,7 @@ async function initialize() {
     });
   }
   browserData.watchPracticeIdentity(current.userId, reason => {
-    onActivityAccessLost('identity_changed',reason);
+    onActivityAccessLost(reason?.actorChanged ? 'identity_changed' : 'unauthenticated');
   });
   let coordinationAvailable = false;
   function assignmentHome(assignments) {
@@ -646,11 +642,11 @@ async function initialize() {
     // Home can be visible while a cached completion is still memory-only.
     // Keep recovery active until the verified Student's receipt is durable.
     if (recall?.hasPending()) {
-      setRecheck(true);
+      setRetryActionAndButton(true);
       return;
     }
     if (!hasMemoryAttempts(currentUserId)) {
-      setRecheck(false);
+      setRetryActionAndButton(false);
       recovery.clear();
     }
   }
@@ -708,7 +704,15 @@ async function initialize() {
     }
     return result;
   }
-  const sheetData = {...browserData, readPracticeGeneration:readVerifiedGeneration};
+  const sheetData = {
+    ...browserData,
+    readPracticeGeneration:readVerifiedGeneration,
+    async coordinationProgress(...args) {
+      const result = await browserData.coordinationProgress(...args);
+      guardActor(result.outcome);
+      return result;
+    },
+  };
   const authorization = () => createPracticeStart({
     readAssignments: readPlan,
     readGeneration: signal => readVerifiedGeneration(current.userId, signal),

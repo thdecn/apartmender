@@ -108,7 +108,6 @@ export function createBrowserData({
       if (result.error?.code === '42501') return {outcome:'assignment_unavailable'};
       const identity = await sessionIdentity(student);
       if (identity.outcome !== 'authenticated') return identity;
-      if (identity.userId !== student) return {outcome:'identity_changed'};
       if (operation && result.error?.code === '22023') return {outcome:'rejected'};
       if (result.error) return {outcome:'retry'};
       return {outcome:'progress', data:result.data};
@@ -510,6 +509,7 @@ export function createBrowserData({
   }
 
   async function forPracticeStudent(expectedUserId, read, {immediateDenial = false} = {}) {
+    if (!expectedUserId) return {outcome:'unauthenticated'};
     const recoveryPending = () => validatedUserId === expectedUserId && pendingRecoveryProgress(expectedUserId);
     if (recoveryPending()) return {outcome:"password_completion_required"};
     const result = await read();
@@ -524,7 +524,7 @@ export function createBrowserData({
       return ["assignments_loaded", "generation_loaded"].includes(result.outcome) ? identity : result;
     }
     if (identity.outcome !== "authenticated") return identity;
-    return identity.userId === expectedUserId ? result : {outcome:"identity_changed"};
+    return result;
   }
 
   async function readAssignments({practiceSlots = false, expectedUserId, signal} = {}) {

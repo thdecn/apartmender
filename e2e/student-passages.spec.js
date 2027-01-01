@@ -4163,15 +4163,24 @@ test('green recall cached receipt detects a different Student during password se
   expect(await cached.count()).toBe(6);
 });
 
-for(const outcome of ['switch','cutoff'])test('green recall cached receipt honors late Orange verification after Home '+outcome,async({page})=>{
+for(const outcome of ['switch','cutoff','progress'])test('green recall cached receipt honors late Orange verification after Home '+outcome,async({page})=>{
   const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true,withOrange:true});
   await cached.restoreAndWaitForAssignments();
-  await page.route('**/rpc/student_practice_generation_v1',async route=>{
-    await page.evaluate(()=>{window.heldAuth=new Promise(r=>{window.finishOrange=r;});});
+  const progress=outcome==='progress';
+  await page.route(progress?'**/rpc/student_orange_progress_v1':'**/rpc/student_practice_generation_v1',async route=>{
+    await page.evaluate(()=>{
+      const held=new Promise(r=>{window.finishOrange=r;});
+      Object.defineProperty(window,'heldAuth',{configurable:true,get(){
+        window.orangeChecking=true;
+        delete window.heldAuth;
+        return held;
+      }});
+    });
+    if(progress)return route.fallback();
     await route.fulfill({json:{contractVersion:1,outcome:'generation',credentialGeneration:outcome==='cutoff'?2:1}});
   },{times:1});
   await page.getByRole('button',{name:'Coordination & Continuity'}).click();
-  await page.waitForFunction(()=>Boolean(window.finishOrange));
+  await page.waitForFunction(()=>window.orangeChecking);
   await page.locator('#coordination').getByText('Home',{exact:true}).click();
   await expect(page.locator('#home')).toBeVisible();
   await page.evaluate(({outcome,student})=>{

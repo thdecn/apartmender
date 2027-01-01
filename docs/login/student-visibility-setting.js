@@ -60,6 +60,6 @@ export function invalidateActivity(isDisposed, dispose, onAccessLost) {
   return reason => {
     if (isDisposed()) return;
     dispose();
-    onAccessLost('identity_changed',reason);
+    onAccessLost(reason?.actorChanged ? 'identity_changed' : 'unauthenticated');
   };
 }
