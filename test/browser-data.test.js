@@ -1072,14 +1072,17 @@ function fakeClient({ user = null } = {}) {
 
 test('scoped Home falls back only when the slot RPC is absent and keeps reads bound to the signed-in Student', async () => {
   const client = fakeClient({user:{id:"student-a"}});
-  client.auth.getSession = async () => ({data:{session:{user:{id:"student-a"}}}});
+  client.auth.getSession = async () => ({data:{session:{user:{id:"student-a"},access_token:'fixture'}}});
   const calls = [];
   let reason = 'PGRST202';
-  client.rpc = async name => {
-    calls.push(name);
-    if (name === 'student_practice_slots_v1') return {error:{code:reason},status:404};
-    return {data:{contractVersion:1,outcome:'assignments',assignments:[]},status:200};
-  };
+  client.rpc = name => ({
+    setHeader(key,value) { assert.equal(key,'Authorization'); assert.equal(value,'Bearer fixture'); },
+    then(resolve) {
+      calls.push(name);
+      resolve(name === 'student_practice_slots_v1' ? {error:{code:reason},status:404}
+        : {data:{contractVersion:1,outcome:'assignments',assignments:[]},status:200});
+    },
+  });
   const data = createData(client), options = {practiceSlots:true,expectedUserId:'student-a'};
   assert.deepEqual(await data.readAssignments(options),{outcome:'assignments_loaded',assignments:[]});
   assert.deepEqual(calls,['student_practice_slots_v1','student_active_assignments_v1']);
@@ -1267,4 +1270,29 @@ for(const stage of [1,2]) test('practice observes an actor switch after activity
   client.auth.getSession=async()=>({data:{session:{user:{id:'student-b'}}}});
   await data.sessionIdentity('student-a');
   assert.equal(changes.length,1);
+});
+
+test('a scoped generation read stays with the requesting Student across a temporary switch',async()=>{
+  const client=fakeClient({user:{id:'student-a'}});
+  const data=createData(client);
+  await data.validateCurrentUser();
+  let active='student-a', finish, started;
+  const waiting=new Promise(resolve=>{started=resolve;});
+  client.auth.getSession=async()=>({data:{session:{user:{id:active},access_token:active}}});
+  client.rpc=()=>{
+    active='student-b';
+    let selected=active;
+    return {
+      setHeader(key,value){if(key==='Authorization')selected=value.slice(7);},
+      then(resolve){
+        finish=()=>resolve({data:{contractVersion:1,outcome:'generation',credentialGeneration:selected==='student-a'?2:9}});
+        started();
+      },
+    };
+  };
+  const read=data.readPracticeGeneration('student-a');
+  await waiting;
+  active='student-a';
+  finish();
+  assert.deepEqual(await read,{outcome:'generation_loaded',credentialGeneration:2});
 });

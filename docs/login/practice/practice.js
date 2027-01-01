@@ -62,16 +62,16 @@ async function initialize() {
     canSaveOnDeparture(persisted) {
       // A cached page can wait for assignments. On a real unload the last
       // verified local identity is our final chance to save to its own journal.
-      return this.phase === 'verified' || (!persisted && this.phase === 'local');
+      return this.phase === 'cached-departure' || (!persisted && this.phase === 'final-unload');
     },
     begin() { this.phase = 'checking'; },
     savePending() { return !recall?.hasPending() || recall.saveBeforeDeparture(); },
     confirmLocal() {
-      if (this.phase !== 'verified') this.phase = 'local';
+      if (this.phase !== 'cached-departure') this.phase = 'final-unload';
       this.savePending();
     },
     saveAndAllowCachedDeparture() {
-      this.phase = 'verified';
+      this.phase = 'cached-departure';
       this.savePending();
     },
     clear() { this.phase = 'idle'; },
