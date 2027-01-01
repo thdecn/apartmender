@@ -3786,9 +3786,9 @@ async function cacheUnsavedSet(page,{pauseAndReturnHome=false,storageBlocked=fal
     await expect(dialog).toContainText('from memory');
     expect(await count()).toBe(7);
   }
-  async function restoreAndWaitForAssignments(){
+  async function restoreAndWaitForAssignments(action=restore){
     const priorButton=await redExerciseButton(page).elementHandle();
-    await restore();
+    await action();
     await page.waitForFunction(button=>!button.isConnected,priorButton);
   }
   return {count,restore,restoreUntil,expectSavedOnce,recoverAndReload,restoreAndWaitForAssignments,material};
@@ -4133,5 +4133,18 @@ test('green recall cached receipt retires when a superseded check confirms anoth
   await page.evaluate(()=>window.finishRestore({data:{session:{user:{id:crypto.randomUUID()}}}}));
   await expect(page.getByText('Recheck assignments')).toHaveCount(0);
   await page.evaluate(()=>{delete window.heldAuth;dispatchEvent(new Event('online'));});
+  expect(await cached.count()).toBe(6);
+});
+
+test('green recall cached receipt masks private Home when a late assignment read confirms a switch',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
+  const release=await cached.restoreUntil('**/rpc/student_practice_slots_v1',{times:1});
+  await cached.restoreAndWaitForAssignments(()=>page.getByText('Recheck assignments').click());
+  await page.evaluate(()=>sessionStorage.setItem('test-actor',crypto.randomUUID()));
+  release();
+  await expect(page.locator('#name-display')).toHaveText('');
+  await expect(page.locator('#comments-section')).toBeHidden();
+  await expect(page.locator('#piece-list')).toBeEmpty();
+  await expect(page.getByText('Recheck assignments')).toHaveCount(0);
   expect(await cached.count()).toBe(6);
 });

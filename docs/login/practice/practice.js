@@ -89,7 +89,7 @@ async function initialize() {
     const status = session.outcome === 'authenticated' && session.userId !== currentUserId
       ? 'identity_changed' : session.outcome;
     if (stale()) {
-      retireChangedActor(status);
+      guardActor(status);
       return 'blocked';
     }
     if (status === 'authenticated') return 'verified';
@@ -204,8 +204,8 @@ async function initialize() {
         // reopen that page. Retry only the original receipt after verification.
         const result = await browserData.readPracticeGeneration(currentUserId);
         if (result.outcome === 'generation_loaded') verifyReceiptGeneration(result.credentialGeneration, !stale());
-        if (superseded()) return retireChangedActor(result.outcome);
-        if (result.outcome === 'identity_changed') return onRecorderStatus(result.outcome,{origin:'restore'});
+        guardActor(result.outcome);
+        if (superseded()) return;
         if (practiceAccessLost(result.outcome)) recovery.begin();
         setRecheck(Boolean(recall?.hasPending()), restoreCachedPractice);
         return;
@@ -249,10 +249,9 @@ async function initialize() {
     // Auth callbacks cannot distinguish password recovery from a new actor.
     // While the page is masked, only a verified cutoff can retire a receipt.
     const verifiedCutoff = Number.isSafeInteger(through) && through >= homeGeneration;
-    const retain = recoveringReceipt() && !verifiedCutoff;
-    if (actorChanged) recall?.invalidate();
-    else if (retain) recall.configure(false);
-    else recall?.invalidate(through);
+    const retain = !actorChanged && recoveringReceipt() && !verifiedCutoff;
+    if (retain) recall.configure(false);
+    else if (!actorChanged) recall?.invalidate(through);
     maskPractice();
     clearStudentView();
     if (retain) {
@@ -394,18 +393,18 @@ async function initialize() {
   // account for both durable partitions without replaying either.
   const cleanupRecorders = durableUnavailable ? durableCleanupRecorders(current.userId) : recorders;
   const revocation = studentRevocation({student:current.userId, recorders:cleanupRecorders, browserData, hasVolatileWork});
-  // A superseded response cannot reveal Home, but a confirmed actor
-  // change still retires any pending completion from the previous login.
-  function retireChangedActor(status) {
-    if (status !== 'identity_changed') return false;
-    if (recall?.hasPending()) {
-      recall.invalidate();
-      setRecheck(false);
-    }
-    return true;
+  // Supersession prevents rendering a response. It cannot cancel evidence
+  // that the private view belongs to a different Student.
+  function guardActor(status) {
+    if (status === 'identity_changed') onRecorderStatus(status,{origin:'restore'});
   }
   function onRecorderStatus(status, {origin = 'local', generation, cutoff = 0} = {}) {
-    const actorChanged = retireChangedActor(status);
+    const actorChanged = status === 'identity_changed';
+    if (actorChanged) {
+      if (accessBlocked && !recall?.hasPending()) return;
+      recall?.invalidate();
+      setRecheck(false);
+    }
     const revoked = revokesPractice(status);
     if (origin === 'local') notifyPracticeTabs(accessChannel, current.userId, status, generation);
     if (revoked) {
@@ -528,7 +527,7 @@ async function initialize() {
   }
   const readPlan = async signal => {
     const result = await browserData.readAssignments({practiceSlots:true, signal, expectedUserId:current.userId});
-    retireChangedActor(result.outcome);
+    if (recall) guardActor(result.outcome);
     return result;
   };
   const [assignmentRead, generationRead] = await Promise.all([
@@ -711,7 +710,7 @@ async function initialize() {
     readAssignments: readPlan,
     async readGeneration(signal) {
       const result = await browserData.readPracticeGeneration(current.userId, signal);
-      retireChangedActor(result.outcome);
+      guardActor(result.outcome);
       if (result.outcome === 'generation_loaded') {
         verifyReceiptGeneration(result.credentialGeneration, !signal?.aborted && canContinue());
       }
