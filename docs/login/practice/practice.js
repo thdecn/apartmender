@@ -80,7 +80,7 @@ async function initialize() {
       ? 'identity_changed' : session.outcome;
     if (status === 'authenticated') return 'verified';
     if (status === 'auth_unavailable' || (masked && status === 'password_completion_required')) return 'retry';
-    if (!accessBlocked || status === 'identity_changed') onRecorderStatus(status,masked);
+    if (!accessBlocked || status === 'identity_changed') onRecorderStatus(status, /* suppressBroadcast */ masked);
     return 'blocked';
   }
   const recoveringReceipt = () => (pageDeparted || recovery.active) && recall?.hasPending();
@@ -382,20 +382,20 @@ async function initialize() {
   // account for both durable partitions without replaying either.
   const cleanupRecorders = durableUnavailable ? durableCleanupRecorders(current.userId) : recorders;
   const revocation = studentRevocation({student:current.userId, recorders:cleanupRecorders, browserData, hasVolatileWork});
-  function onRecorderStatus(status, fromPeer = false, generation) {
+  function onRecorderStatus(status, suppressBroadcast = false, generation) {
     if (status === 'identity_changed' && recall?.hasPending()) {
       recall.invalidate();
       setRecheck(false);
     }
     const revoked = revokesPractice(status);
-    if (!fromPeer) notifyPracticeTabs(accessChannel, current.userId, status, generation);
+    if (!suppressBroadcast) notifyPracticeTabs(accessChannel, current.userId, status, generation);
     if (revoked) {
       blockPracticeAccess(generation);
       // Finish the active visit first. It may belong to a newer generation
       // than the rejected upload, or the peer may not know a cutoff at all.
       uploadMessage.textContent = "Practice access has changed. Sign in again.";
       void Promise.resolve(finishActiveVisit()).finally(() => {
-        if (!fromPeer) return revocation.clear(generation).finally(pendingProgress);
+        if (!suppressBroadcast) return revocation.clear(generation).finally(pendingProgress);
       });
       return;
     }
@@ -418,7 +418,7 @@ async function initialize() {
     if (practiceAccessLost(status)) {
       // A transport failure carries the event generation, not a revocation
       // cutoff. Retain the original student's receipt unless the actor changed.
-      const cutoff = fromPeer && status === 'account_denied' ? generation : 0;
+      const cutoff = suppressBroadcast && status === 'account_denied' ? generation : 0;
       blockPracticeAccess(status === 'identity_changed' ? Infinity : cutoff);
       void finishActiveVisit();
       uploadMessage.textContent = status === "identity_changed" ? "Account has changed. Sign in again to sync Practice." : "Sign in again to sync Practice.";
@@ -682,7 +682,13 @@ async function initialize() {
     readAssignments: readPlan,
     async readGeneration(signal) {
       const result = await browserData.readPracticeGeneration(current.userId, signal);
-      if (result.outcome === 'generation_loaded') observeGeneration(result.credentialGeneration);
+      if (result.outcome === 'generation_loaded') {
+        observeGeneration(result.credentialGeneration);
+        // Starting a slot supersedes the Home read. Only a fresh, scoped
+        // generation response can verify the receipt here, never offline fallback.
+        if (!signal?.aborted && canContinue() && recoveringReceipt()
+            && result.credentialGeneration === homeGeneration) recovery.confirmAndSave();
+      }
       return result;
     },
     initialGeneration: generationRead.credentialGeneration,

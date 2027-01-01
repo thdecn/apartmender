@@ -3778,7 +3778,13 @@ async function cacheUnsavedSet(page,{pauseAndReturnHome=false,storageBlocked=fal
     await request;
     return release;
   }
-  return {count,restore,restoreUntil,expectSavedOnce,material};
+  async function recoverAndReload(){
+    await page.evaluate(()=>window.recoverStorage());
+    await page.reload();
+    await expect(dialog).toContainText('from memory');
+    expect(await count()).toBe(7);
+  }
+  return {count,restore,restoreUntil,expectSavedOnce,recoverAndReload,material};
 }
 
 for(const pauseAndReturnHome of [false,true])test('green recall cached receipt after storage failure, pauseAndReturnHome='+pauseAndReturnHome,async({page})=>{
@@ -4006,10 +4012,7 @@ test('green recall cached receipt saves on real reload after assignments are ver
   await cached.restore();
   await page.waitForFunction(button=>!button.isConnected,priorButton);
   expect(await cached.count()).toBe(6);
-  await page.evaluate(()=>window.recoverStorage());
-  await page.reload();
-  await expect(page.locator('dialog.green-recall')).toContainText('from memory');
-  expect(await cached.count()).toBe(7);
+  await cached.recoverAndReload();
 });
 
 test('green recall cached receipt saves on reload after masked generation verification',async({page})=>{
@@ -4020,10 +4023,7 @@ test('green recall cached receipt saves on reload after masked generation verifi
   release();
   await page.waitForFunction(()=>window.failedSetWrite);
   await expect(page.locator('#pieces-section')).toBeHidden();
-  await page.evaluate(()=>window.recoverStorage());
-  await page.reload();
-  await expect(page.locator('dialog.green-recall')).toContainText('from memory');
-  expect(await cached.count()).toBe(7);
+  await cached.recoverAndReload();
 });
 
 for(const outage of ['503','55000','visibility'])test('green recall cached receipt saves on reload after assignment outage '+outage,async({page})=>{
@@ -4052,8 +4052,18 @@ for(const outage of ['503','55000','visibility'])test('green recall cached recei
     await response;
   }
   await page.waitForFunction(()=>window.failedSetWrite);
-  await page.evaluate(()=>window.recoverStorage());
-  await page.reload();
-  await expect(page.locator('dialog.green-recall')).toContainText('from memory');
-  expect(await cached.count()).toBe(7);
+  await cached.recoverAndReload();
+});
+
+test('green recall cached receipt saves when fresh slot authorization supersedes Home',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
+  const endpoint='**/rpc/student_practice_slots_v1';
+  const {held,release}=delayedResponse(page);
+  await page.route(endpoint,async route=>{await held;await route.fallback();},{times:1});
+  const request=page.waitForRequest(endpoint);
+  await cached.restore();
+  await request;
+  await startTimedRed(page);
+  release();
+  await cached.recoverAndReload();
 });
