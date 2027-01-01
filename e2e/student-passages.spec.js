@@ -3879,3 +3879,42 @@ test('green recall cached receipt retires if the assignment read confirms a diff
   });
   expect(await cached.count()).toBe(6);
 });
+
+test('green recall cached receipt waits on a second departure during assignment refresh',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true});
+  const release=await cached.restoreUntil('**/rpc/student_practice_slots_v1');
+  await page.evaluate(()=>{
+    sessionStorage.setItem('test-actor',crypto.randomUUID());
+    window.recoverStorage();
+    dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+  });
+  release();
+  expect(await cached.count()).toBe(6);
+  await cached.restore();
+  await expect(page.locator('#sync-status')).toContainText('Sign in again');
+  expect(await cached.count()).toBe(6);
+});
+
+test('green recall cached receipt retires when the toggle verifies a different Student',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
+  const release=await cached.restoreUntil('**/rpc/student_practice_slots_v1');
+  await page.evaluate(()=>sessionStorage.setItem('test-actor',crypto.randomUUID()));
+  await page.getByLabel('Interleave green practice').uncheck();
+  await expect(page.locator('#sync-status')).toContainText('Sign in again');
+  release();
+  await expect(page.getByText('Recheck assignments')).toHaveCount(0);
+  expect(await cached.count()).toBe(6);
+});
+
+test('green recall cached receipt keeps a signed-out page empty until same-student retry',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true});
+  await page.evaluate(()=>{window.heldAuth={error:{code:'session_not_found',status:401}};});
+  await cached.restore();
+  await expect(page.locator('#sync-status')).toContainText('Sign in again');
+  await expect(page.locator('#name-display')).toHaveText('');
+  await expect(page.locator('#piece-list')).toBeEmpty();
+  expect(await cached.count()).toBe(6);
+  await page.evaluate(()=>{delete window.heldAuth;});
+  await page.getByText('Recheck assignments').click();
+  await cached.expectSavedOnce();
+});

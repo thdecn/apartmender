@@ -54,23 +54,22 @@ async function initialize() {
   let visitOpening = false;
   let previousVisitStart = Promise.resolve();
   let requiresRestoreCheck = false, idleHome = false;
-  let recoveringHome = false, retryRestore = false;
+  let recoveringHome = false, retryAction = refreshHome;
   const recheckAssignmentsButton = document.createElement("button");
   recheckAssignmentsButton.className = "text-btn";
   recheckAssignmentsButton.textContent = "Recheck assignments";
-  function setRestoreRetry(needed) {
-    retryRestore = needed;
+  function setRecheck(needed, action = refreshHome) {
+    retryAction = needed ? action : refreshHome;
     if (needed) piecesSection.before(recheckAssignmentsButton);
     else recheckAssignmentsButton.remove();
   }
   function retireChangedLogin() {
     recall?.invalidate();
-    setRestoreRetry(false);
+    setRecheck(false);
     onRecorderStatus('identity_changed',true);
   }
   function retryHome() {
-    if (retryRestore) void restoreCachedPractice();
-    else void refreshHome();
+    void retryAction();
   }
   recheckAssignmentsButton.onclick = retryHome;
   const canContinue = () => !leaving && !accessBlocked && !pageDeparted;
@@ -82,7 +81,7 @@ async function initialize() {
   }
   window.addEventListener("pagehide", () => {
     departureEpoch++;
-    retryRestore = false;
+    retryAction = refreshHome;
     // A second departure while verification is pending must not flush the
     // retained receipt or let the first restore reveal this page later.
     if (pageDeparted) return;
@@ -93,7 +92,8 @@ async function initialize() {
     requiresRestoreCheck = idleHome || Boolean(visiting);
     // Abort freezes the Orange clock and can earn a final receipt.
     sheetController?.abort();
-    if (requiresRestoreCheck) recall?.depart();
+    if (recoveringHome && recall?.hasPending()) recall.configure(false);
+    else if (requiresRestoreCheck) recall?.depart();
     slotCheck?.abort();
     if (visitToken) fingeringCard.clear();
     closeVisit();
@@ -102,7 +102,7 @@ async function initialize() {
   const timeUnsaved = () => journal?.hasPending?.() ?? false;
   const hasVolatileWork = () => retryMaterialWrites(currentUserId) || timeUnsaved() || hasMemoryAttempts(currentUserId) || recall?.hasPending();
   function confirmDeparture() {
-    const recallSaved = pageDeparted || recall?.saveBeforeDeparture() !== false;
+    const recallSaved = pageDeparted || recoveringHome || recall?.saveBeforeDeparture() !== false;
     return (!hasVolatileWork() && recallSaved) || window.confirm('Leave this page and discard unsaved practice?');
   }
   summaryLink.addEventListener('click', event => {
@@ -134,15 +134,20 @@ async function initialize() {
     await restoreCachedPractice();
   });
   async function restoreCachedPractice() {
-    retryRestore = false;
+    retryAction = refreshHome;
     const restoreEpoch = departureEpoch;
     const stale = () => restoreEpoch !== departureEpoch || leaving;
     if (leaving || (accessBlocked && !recall?.hasPending())) return;
     if (idleHome || recall?.hasPending()) {
       const session = await browserData.sessionIdentity();
       if (stale()) return;
+      if (session.outcome === 'unauthenticated') {
+        if (!accessBlocked) onRecorderStatus('unauthenticated',true);
+        setRecheck(Boolean(recall?.hasPending()), restoreCachedPractice);
+        return;
+      }
       if (session.outcome !== 'authenticated' && (recall?.hasPending() || session.outcome === 'auth_unavailable')) {
-        setRestoreRetry(true);
+        setRecheck(true, restoreCachedPractice);
         return;
       }
       if (session.outcome !== 'authenticated' || session.userId !== currentUserId) {
@@ -158,7 +163,7 @@ async function initialize() {
           observeGeneration(result.credentialGeneration);
           if (result.credentialGeneration === homeGeneration) recall?.saveBeforeDeparture();
         }
-        setRestoreRetry(Boolean(recall?.hasPending()));
+        setRecheck(Boolean(recall?.hasPending()), restoreCachedPractice);
         return;
       }
       // A suspended recall may have kept a receipt in memory through pagehide.
@@ -183,7 +188,7 @@ async function initialize() {
     coordinationAvailable = false;
     pendingProgress();
     recoveringHome = true;
-    piecesSection.before(recheckAssignmentsButton);
+    setRecheck(true);
     void refreshHome();
   }
   if (!notationPilot.student) {
@@ -209,7 +214,7 @@ async function initialize() {
     clearStudentView();
     if (retain) {
       pageDeparted = true;
-      setRestoreRetry(true);
+      setRecheck(true, restoreCachedPractice);
     }
   }
   function maskPractice(activityOpen = false) {
@@ -222,7 +227,7 @@ async function initialize() {
   }
   function clearStudentView() {
     recoveringHome = false;
-    recheckAssignmentsButton.remove();
+    setRecheck(false);
     display.hidden = false;
     pendingProgress();
     display.textContent = "";
@@ -325,7 +330,7 @@ async function initialize() {
       // Retire pending receipts too, even if a generic denial already hid Home.
       if (accessBlocked) {
         recall?.invalidate(through);
-        if (!recall?.hasPending()) setRestoreRetry(false);
+        if (!recall?.hasPending()) setRecheck(false);
       } else onRecorderStatus('account_denied',true,through);
     }
   }
@@ -530,8 +535,10 @@ async function initialize() {
         const session = await browserData.sessionIdentity();
         if (!canContinue()) return 'blocked';
         if (session.outcome === 'auth_unavailable') return 'retry';
-        if (session.outcome === 'authenticated' && session.userId === current.userId) return 'verified';
-        onRecorderStatus('identity_changed');
+        if (session.outcome === 'authenticated') {
+          if (session.userId === current.userId) return 'verified';
+          retireChangedLogin();
+        } else onRecorderStatus('identity_changed');
         return 'blocked';
       },
     });
@@ -596,11 +603,11 @@ async function initialize() {
     // Home can be visible while a cached completion is still memory-only.
     // Keep recovery active until the verified Student's receipt is durable.
     if (recall?.hasPending() && !recall.saveBeforeDeparture()) {
-      piecesSection.before(recheckAssignmentsButton);
+      setRecheck(true);
       return;
     }
     if (!hasMemoryAttempts(currentUserId)) {
-      recheckAssignmentsButton.remove();
+      setRecheck(false);
       recoveringHome = false;
     }
   }
