@@ -3733,9 +3733,10 @@ test('green recall a verified peer cutoff retires pending receipts before they c
   expect(await page.evaluate(k=>Object.keys(localStorage).filter(key=>key.startsWith(k)),recallKey)).toEqual([]);
 });
 
-async function cacheUnsavedSet(page,{pauseAndReturnHome=false,storageBlocked=false}={}) {
-  await page.clock.install();
+async function cacheUnsavedSet(page,{pauseAndReturnHome=false,storageBlocked=false,withMaterial=false}={}) {
   await enableRecall(page);
+  const material=withMaterial ? await assignMaterial(page) : null;
+  if(!withMaterial)await page.clock.install();
   await startTimedRed(page,1000);
   await page.evaluate(seedRecallTurn,{key:recallKey,count:6,notify:false});
   await page.evaluate(key=>{
@@ -3775,7 +3776,7 @@ async function cacheUnsavedSet(page,{pauseAndReturnHome=false,storageBlocked=fal
     await request;
     return release;
   }
-  return {count,restore,restoreUntil,expectSavedOnce};
+  return {count,restore,restoreUntil,expectSavedOnce,material};
 }
 
 for(const pauseAndReturnHome of [false,true])test('green recall cached receipt after storage failure, pauseAndReturnHome='+pauseAndReturnHome,async({page})=>{
@@ -3916,6 +3917,19 @@ test('green recall cached receipt keeps a signed-out page empty until same-stude
   await expect(page.locator('#piece-list')).toBeEmpty();
   expect(await cached.count()).toBe(6);
   await page.evaluate(()=>{delete window.heldAuth;});
+  await page.getByText('Recheck assignments').click();
+  await cached.expectSavedOnce();
+});
+
+test('green recall cached receipt survives password recovery with New Material open',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true,storageBlocked:true,withMaterial:true});
+  await cached.restore();
+  await cached.material.open();
+  await expect(cached.material.root).toBeVisible();
+  await notifyPasswordRecovery(page);
+  await expect(cached.material.root).toBeHidden();
+  expect(await cached.count()).toBe(6);
+  await page.evaluate(()=>window.recoverStorage());
   await page.getByText('Recheck assignments').click();
   await cached.expectSavedOnce();
 });

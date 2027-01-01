@@ -4,7 +4,7 @@ import { verifiedGeneration } from './coordination/store.js';
 import { clearMaterial, retryMaterialWrites } from "./material-storage.js";
 import { durableCleanupRecorders, peerDenial, studentRevocation, notifyCutoff, watchPracticeTabs, notifyPracticeTabs, blocksPracticeTabs, revokesPractice } from './revocation.js?material=1&recall=1';
 import { attemptJournal, hasMemoryAttempts } from './coordination/attempts.js?recall=1';
-import { materialVisit } from './material.js';
+import { materialVisit } from './material.js?sharedIdentity=1';
 import { mountRecall } from './green-recall.js';
 import { manualRetryUnavailable } from "../../practice-pause.js";
 import { coordinationVisit } from './coordination/visit.js?handoff=1&recovery=1&recall=1';
@@ -68,10 +68,11 @@ async function initialize() {
     if (session.outcome !== 'authenticated') return session.outcome;
     return session.userId === currentUserId ? 'authenticated' : 'identity_changed';
   }
+  const recoveringReceipt = () => (pageDeparted || recoveringHome) && recall?.hasPending();
   // An Auth notification can also mean same-Student password recovery.
   // Only an expected-ID read establishes that a different Student returned.
   function onActivityAccessLost(status) {
-    if (status === 'identity_changed' && (pageDeparted || recoveringHome) && recall?.hasPending()) {
+    if (status === 'identity_changed' && recoveringReceipt()) {
       onRecorderStatus('unauthenticated',true);
     } else onRecorderStatus(status);
   }
@@ -92,6 +93,7 @@ async function initialize() {
     // A second departure while verification is pending must not flush the
     // retained receipt or let the first restore reveal this page later.
     if (pageDeparted) return;
+    const deferReceipt = recoveringReceipt();
     pageDeparted = true;
     if (!accessBlocked) retryMaterialWrites(currentUserId);
     const visiting = visitToken || visitOpening || sheetController || (practiceHost && !practiceHost.isHome());
@@ -99,7 +101,7 @@ async function initialize() {
     requiresRestoreCheck = idleHome || Boolean(visiting);
     // Abort freezes the Orange clock and can earn a final receipt.
     sheetController?.abort();
-    if (recoveringHome && recall?.hasPending()) recall.configure(false);
+    if (deferReceipt) recall.configure(false);
     else if (requiresRestoreCheck) recall?.depart();
     slotCheck?.abort();
     if (visitToken) fingeringCard.clear();
@@ -109,7 +111,7 @@ async function initialize() {
   const timeUnsaved = () => journal?.hasPending?.() ?? false;
   const hasVolatileWork = () => retryMaterialWrites(currentUserId) || timeUnsaved() || hasMemoryAttempts(currentUserId) || recall?.hasPending();
   function confirmDeparture() {
-    const recallSaved = pageDeparted || recoveringHome || recall?.saveBeforeDeparture() !== false;
+    const recallSaved = recoveringReceipt() || recall?.saveBeforeDeparture() !== false;
     return (!hasVolatileWork() && recallSaved) || window.confirm('Leave this page and discard unsaved practice?');
   }
   summaryLink.addEventListener('click', event => {
@@ -212,7 +214,7 @@ async function initialize() {
     // Auth callbacks cannot distinguish password recovery from a new actor.
     // While the page is masked, only a verified cutoff can retire a receipt.
     const verifiedCutoff = Number.isSafeInteger(through) && through >= homeGeneration;
-    const retain = (pageDeparted || recoveringHome) && recall?.hasPending() && !verifiedCutoff;
+    const retain = recoveringReceipt() && !verifiedCutoff;
     if (retain) recall.configure(false);
     else recall?.invalidate(through);
     maskPractice();
