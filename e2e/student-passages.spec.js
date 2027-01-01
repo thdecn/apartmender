@@ -3744,7 +3744,7 @@ async function cacheUnsavedSet(page,{pauseAndReturnHome=false,storageBlocked=fal
   await page.evaluate(key=>{
     const write=Storage.prototype.setItem;
     Storage.prototype.setItem=function(name,value){
-      if(name.startsWith(key+'set:'))throw Error('quota');
+      if(name.startsWith(key+'set:')){window.failedSetWrite=true;throw Error('quota');}
       return write.call(this,name,value);
     };
     window.recoverStorage=()=>{Storage.prototype.setItem=write;};
@@ -4006,6 +4006,20 @@ test('green recall cached receipt saves on real reload after assignments are ver
   await cached.restore();
   await page.waitForFunction(button=>!button.isConnected,priorButton);
   expect(await cached.count()).toBe(6);
+  await page.evaluate(()=>window.recoverStorage());
+  await page.reload();
+  await expect(page.locator('dialog.green-recall')).toContainText('from memory');
+  expect(await cached.count()).toBe(7);
+});
+
+test('green recall cached receipt saves on reload after masked generation verification',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
+  await notifyPasswordRecovery(page);
+  const release=await cached.restoreUntil('**/rpc/student_practice_generation_v1');
+  await page.evaluate(()=>{window.failedSetWrite=false;});
+  release();
+  await page.waitForFunction(()=>window.failedSetWrite);
+  await expect(page.locator('#pieces-section')).toBeHidden();
   await page.evaluate(()=>window.recoverStorage());
   await page.reload();
   await expect(page.locator('dialog.green-recall')).toContainText('from memory');

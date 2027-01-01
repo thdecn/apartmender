@@ -63,15 +63,12 @@ async function initialize() {
     if (needed) piecesSection.before(recheckAssignmentsButton);
     else recheckAssignmentsButton.remove();
   }
-  async function studentIdentity() {
+  // A masked page waits for password setup. A live page hands off to Login.
+  async function checkIdentity(stale, {masked = false} = {}) {
     const session = await browserData.sessionIdentity();
+    if (stale()) return 'blocked';
     const status = session.outcome === 'authenticated' && session.userId !== currentUserId
       ? 'identity_changed' : session.outcome;
-    return status;
-  }
-  // The masked page must wait through password setup. A live page instead
-  // hands off to Login. Both stop immediately for a confirmed actor change.
-  function checkIdentity(status, {masked = false} = {}) {
     if (status === 'authenticated') return 'verified';
     if (status === 'auth_unavailable' || (masked && status === 'password_completion_required')) return 'retry';
     if (!accessBlocked || status === 'identity_changed') onRecorderStatus(status,masked);
@@ -82,6 +79,7 @@ async function initialize() {
   // An Auth notification can also mean same-Student password recovery.
   // Only a different authenticated ID establishes that the Student changed.
   function onActivityAccessLost(status, reason) {
+    if (recoveringReceipt()) homeRecovery = 'checking';
     if (status === 'identity_changed' && !reason?.actorChanged && recoveringReceipt()) {
       onRecorderStatus('unauthenticated',true);
     } else onRecorderStatus(status);
@@ -102,8 +100,12 @@ async function initialize() {
     retryAction = refreshHome;
     // A second departure while verification is pending must not flush the
     // retained receipt or let the first restore reveal this page later.
-    if (pageDeparted) return;
     const deferReceipt = deferDepartureSave();
+    if (homeRecovery) homeRecovery = 'checking';
+    if (pageDeparted) {
+      if (!deferReceipt && recall?.hasPending()) recall.saveBeforeDeparture();
+      return;
+    }
     pageDeparted = true;
     if (!accessBlocked) retryMaterialWrites(currentUserId);
     const visiting = visitToken || visitOpening || sheetController || (practiceHost && !practiceHost.isHome());
@@ -156,16 +158,18 @@ async function initialize() {
     const attempt = ++restoreAttempt;
     const stale = () => attempt !== restoreAttempt || leaving || (accessBlocked && !recall?.hasPending());
     if (stale()) return;
-    if (recall?.hasPending()) setRecheck(true, restoreCachedPractice);
+    if (recall?.hasPending()) {
+      homeRecovery = 'checking';
+      setRecheck(true, restoreCachedPractice);
+    }
     // Close the interrupted timer even if checking the login stalls.
     if (!idleHome) {
       await finishActiveVisit();
       if (stale()) return;
     }
     if (idleHome || recall?.hasPending()) {
-      const identity = await studentIdentity();
+      const result = await checkIdentity(stale,{masked:true});
       if (stale()) return;
-      const result = checkIdentity(identity,{masked:true});
       if (result !== 'verified') {
         setRecheck(result === 'retry' || Boolean(recall?.hasPending()), restoreCachedPractice);
         return;
@@ -178,7 +182,10 @@ async function initialize() {
         if (result.outcome === 'identity_changed') return onRecorderStatus(result.outcome,true);
         if (result.outcome === 'generation_loaded') {
           observeGeneration(result.credentialGeneration);
-          if (result.credentialGeneration === homeGeneration) recall?.saveBeforeDeparture();
+          if (result.credentialGeneration === homeGeneration) {
+            homeRecovery = 'verified';
+            recall?.saveBeforeDeparture();
+          }
         }
         setRecheck(Boolean(recall?.hasPending()), restoreCachedPractice);
         return;
@@ -551,11 +558,7 @@ async function initialize() {
         void practiceHost?.timingChanged();
       },
       independentActivity: () => pageDeparted || independentActivity(),
-      async verifySession() {
-        const identity = await studentIdentity();
-        if (!canContinue()) return 'blocked';
-        return checkIdentity(identity);
-      },
+      verifySession: () => checkIdentity(() => !canContinue()),
     });
   }
   browserData.watchPracticeIdentity(current.userId, reason => {
@@ -635,17 +638,16 @@ async function initialize() {
   async function refreshHome() {
     if (!canRefreshHome()) return;
     const request = ++homeRead;
+    const stale = () => request !== homeRead || !canRefreshHome();
     if (recoveringReceipt()) {
       homeRecovery = 'checking';
       // A local receipt can be saved offline before assignments are available.
-      const identity = await studentIdentity();
-      if (request !== homeRead || !canRefreshHome()) return;
-      const result = checkIdentity(identity);
-      if (result === 'blocked') return;
+      const result = await checkIdentity(stale);
+      if (stale() || result === 'blocked') return;
       if (result === 'verified') recall.saveBeforeDeparture();
     }
     const latest = await readPlan();
-    if (request !== homeRead || !canRefreshHome()) return;
+    if (stale()) return;
     if (applyAssignmentRead(latest) && homeRecovery) {
       // A real reload destroys memory. After verification, try storage again
       // on departure even if the last write still failed.
