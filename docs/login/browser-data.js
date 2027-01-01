@@ -3,7 +3,7 @@ import { decodeSlotPlan } from "./teacher/slot-plan.js";
 import { decodeTeacherNotes, decodeNotePublication } from "./teacher/teacher-notes.js";
 import { createRecoveryProgress } from "./recovery-progress.js?auth=operator-onboarding-v1";
 import { createFingeringAdapter } from "./fingerings.js?visits=1";
-import { createWarmUpSetting as warmUpSetting, createEarTrainingSetting as earTrainingSetting } from "./student-visibility-setting.js";
+import { createWarmUpSetting as warmUpSetting, createEarTrainingSetting as earTrainingSetting } from "./student-visibility-setting.js?actorChange=1";
 
 import { authorizeFingeringVisit } from "./practice/fingering-visit.js";
 import { decodeStudentSlots } from "./practice/slot-read.js";

@@ -352,16 +352,18 @@ test('both Practice and Weekly Summary retain the legacy retry after a scoped up
 test('new private entrypoints bypass a cached pre-passages adapter and presenter',async({page})=>{
   await page.unroute('**/login/supabase.js?*');
   const requested = [];
-  await page.route(/\/(?:supabase|browser-data|fingering-card)\.js(?:\?|$)/, async route=>{
+  const adapters = ['practice','supabase','browser-data','student-visibility-setting','warm-up-entry','ear-training-entry'];
+  await page.route(/\/(?:practice|supabase|browser-data|student-visibility-setting|warm-up-entry|ear-training-entry|fingering-card)\.js(?:\?|$)/, async route=>{
     const url = new URL(route.request().url());
+    const current = url.pathname.endsWith('/fingering-card.js') ? 'visits' : 'actorChange';
+    if (!url.searchParams.has(current)) return route.fulfill({contentType:'text/javascript',body:'throw Error("old module");'});
     requested.push(url.pathname);
-    if (!url.searchParams.has('visits')) return route.fulfill({contentType:'text/javascript',body:'throw Error("old module");'});
     return route.continue();
   });
   await page.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@*/+esm',route=>route.fulfill({
     contentType:'text/javascript',body:'export const createClient=()=>({auth:{getSession:async()=>({data:{session:null}})}});'}));
   await page.reload();
-  await expect.poll(()=>requested.includes('/login/browser-data.js')).toBe(true);
+  await expect.poll(()=>adapters.filter(name=>!requested.some(path=>path.endsWith('/'+name+'.js')))).toEqual([]);
   expect(requested).toContain('/login/practice/fingering-card.js');
   const versioned = await page.evaluate(()=>performance.getEntriesByType('resource').map(e=>new URL(e.name))
     .filter(url=>url.searchParams.get('visits')==='1').map(url=>url.pathname));
@@ -3996,4 +3998,16 @@ test('green recall cached receipt retires on a different signed-in actor before 
   },student);
   await expect(page.getByText('Recheck assignments')).toHaveCount(0);
   expect(await cached.count()).toBe(6);
+});
+
+test('green recall cached receipt saves on real reload after assignments are verified',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
+  const priorButton=await redExerciseButton(page).elementHandle();
+  await cached.restore();
+  await page.waitForFunction(button=>!button.isConnected,priorButton);
+  expect(await cached.count()).toBe(6);
+  await page.evaluate(()=>window.recoverStorage());
+  await page.reload();
+  await expect(page.locator('dialog.green-recall')).toContainText('from memory');
+  expect(await cached.count()).toBe(7);
 });

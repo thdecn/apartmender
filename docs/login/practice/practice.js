@@ -8,7 +8,7 @@ import { materialVisit } from './material.js?sharedIdentity=1';
 import { mountRecall } from './green-recall.js';
 import { manualRetryUnavailable } from "../../practice-pause.js";
 import { coordinationVisit } from './coordination/visit.js?handoff=1&recovery=1&recall=1';
-import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1";
+import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1&actorChange=1";
 import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=2&material=1&handoff=1&recovery=1&recall=1";
 import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1&focus=1&coordination=2&material=1";
 import { createSessionJournal, createMemorySessionJournal } from "./session-journal.js?coordination=1&handoff=1&recovery=1";
@@ -20,8 +20,8 @@ import { createPracticeStart, practiceAccessLost, readUntilCancelled, stillAssig
 import { safeLocalStorage, summarySnapshot } from "./weekly-summary-cache.js";
 import { createFingeringCard } from './fingering-card.js?passages=1&visits=1&handoff=1&recovery=1';
 import { notationPilot, legacyFingeringNotice } from '../notation-pilot.js';
-import { mountStudentEarTraining } from "./ear-training-entry.js";
-import { mountStudentWarmUp } from "./warm-up-entry.js";
+import { mountStudentEarTraining } from "./ear-training-entry.js?actorChange=1";
+import { mountStudentWarmUp } from "./warm-up-entry.js?actorChange=1";
 
 const display = document.querySelector("#name-display");
 const commentsSection = document.querySelector("#comments-section");
@@ -54,7 +54,7 @@ async function initialize() {
   let visitOpening = false;
   let previousVisitStart = Promise.resolve();
   let requiresRestoreCheck = false, idleHome = false;
-  let recoveringHome = false, retryAction = refreshHome;
+  let homeRecovery = false, retryAction = refreshHome;
   const recheckAssignmentsButton = document.createElement("button");
   recheckAssignmentsButton.className = "text-btn";
   recheckAssignmentsButton.textContent = "Recheck assignments";
@@ -67,9 +67,18 @@ async function initialize() {
     const session = await browserData.sessionIdentity();
     const status = session.outcome === 'authenticated' && session.userId !== currentUserId
       ? 'identity_changed' : session.outcome;
-    return {status, verified:status === 'authenticated', unavailable:status === 'auth_unavailable'};
+    return status;
   }
-  const recoveringReceipt = () => (pageDeparted || recoveringHome) && recall?.hasPending();
+  // The masked page must wait through password setup. A live page instead
+  // hands off to Login. Both stop immediately for a confirmed actor change.
+  function checkIdentity(status, {masked = false} = {}) {
+    if (status === 'authenticated') return 'verified';
+    if (status === 'auth_unavailable' || (masked && status === 'password_completion_required')) return 'retry';
+    if (!accessBlocked || status === 'identity_changed') onRecorderStatus(status,masked);
+    return 'blocked';
+  }
+  const recoveringReceipt = () => (pageDeparted || homeRecovery) && recall?.hasPending();
+  const deferDepartureSave = () => recoveringReceipt() && homeRecovery !== 'verified';
   // An Auth notification can also mean same-Student password recovery.
   // Only a different authenticated ID establishes that the Student changed.
   function onActivityAccessLost(status, reason) {
@@ -94,7 +103,7 @@ async function initialize() {
     // A second departure while verification is pending must not flush the
     // retained receipt or let the first restore reveal this page later.
     if (pageDeparted) return;
-    const deferReceipt = recoveringReceipt();
+    const deferReceipt = deferDepartureSave();
     pageDeparted = true;
     if (!accessBlocked) retryMaterialWrites(currentUserId);
     const visiting = visitToken || visitOpening || sheetController || (practiceHost && !practiceHost.isHome());
@@ -112,7 +121,7 @@ async function initialize() {
   const timeUnsaved = () => journal?.hasPending?.() ?? false;
   const hasVolatileWork = () => retryMaterialWrites(currentUserId) || timeUnsaved() || hasMemoryAttempts(currentUserId) || recall?.hasPending();
   function confirmDeparture() {
-    const recallSaved = recoveringReceipt() || recall?.saveBeforeDeparture() !== false;
+    const recallSaved = deferDepartureSave() || recall?.saveBeforeDeparture() !== false;
     return (!hasVolatileWork() && recallSaved) || window.confirm('Leave this page and discard unsaved practice?');
   }
   summaryLink.addEventListener('click', event => {
@@ -156,14 +165,9 @@ async function initialize() {
     if (idleHome || recall?.hasPending()) {
       const identity = await studentIdentity();
       if (stale()) return;
-      if (identity.status === 'identity_changed') return onRecorderStatus(identity.status,true);
-      if (identity.status === 'unauthenticated') {
-        if (!accessBlocked) onRecorderStatus(identity.status,true);
-        setRecheck(Boolean(recall?.hasPending()), restoreCachedPractice);
-        return;
-      }
-      if (!identity.verified) {
-        setRecheck(true, restoreCachedPractice);
+      const result = checkIdentity(identity,{masked:true});
+      if (result !== 'verified') {
+        setRecheck(result === 'retry' || Boolean(recall?.hasPending()), restoreCachedPractice);
         return;
       }
       if (accessBlocked) {
@@ -185,7 +189,7 @@ async function initialize() {
     }
     if (idleHome) {
       pageDeparted = false;
-      recoveringHome = true;
+      homeRecovery = 'checking';
       restoreVerifiedHome();
       recall.configure(recallEligible);
       void refreshHome();
@@ -199,7 +203,7 @@ async function initialize() {
     pageDeparted = false;
     coordinationAvailable = false;
     pendingProgress();
-    recoveringHome = true;
+    homeRecovery = 'checking';
     setRecheck(true);
     void refreshHome();
   }
@@ -238,7 +242,7 @@ async function initialize() {
     piecesSection.before(syncStatus);
   }
   function clearStudentView() {
-    recoveringHome = false;
+    homeRecovery = false;
     setRecheck(false);
     display.hidden = false;
     pendingProgress();
@@ -550,10 +554,7 @@ async function initialize() {
       async verifySession() {
         const identity = await studentIdentity();
         if (!canContinue()) return 'blocked';
-        if (identity.unavailable) return 'retry';
-        if (identity.verified) return 'verified';
-        onRecorderStatus(identity.status);
-        return 'blocked';
+        return checkIdentity(identity);
       },
     });
   }
@@ -611,7 +612,7 @@ async function initialize() {
   let homeRead = 0;
   const canRefreshHome = () => canContinue() && practiceHost?.isHome();
   function restoreVerifiedHome() {
-    if (!recoveringHome) return;
+    if (!homeRecovery) return;
     display.hidden = piecesSection.hidden = modePicker.hidden = summaryLink.hidden = false;
     commentsSection.hidden = comments.length === 0;
     // Home can be visible while a cached completion is still memory-only.
@@ -622,7 +623,7 @@ async function initialize() {
     }
     if (!hasMemoryAttempts(currentUserId)) {
       setRecheck(false);
-      recoveringHome = false;
+      homeRecovery = false;
     }
   }
   function applyAssignmentRead({outcome,assignments}) {
@@ -635,15 +636,22 @@ async function initialize() {
     if (!canRefreshHome()) return;
     const request = ++homeRead;
     if (recoveringReceipt()) {
+      homeRecovery = 'checking';
       // A local receipt can be saved offline before assignments are available.
       const identity = await studentIdentity();
       if (request !== homeRead || !canRefreshHome()) return;
-      if (identity.verified) recall.saveBeforeDeparture();
-      else if (!identity.unavailable) return onRecorderStatus(identity.status);
+      const result = checkIdentity(identity);
+      if (result === 'blocked') return;
+      if (result === 'verified') recall.saveBeforeDeparture();
     }
     const latest = await readPlan();
     if (request !== homeRead || !canRefreshHome()) return;
-    if (applyAssignmentRead(latest)) restoreVerifiedHome();
+    if (applyAssignmentRead(latest) && homeRecovery) {
+      // A real reload destroys memory. After verification, try storage again
+      // on departure even if the last write still failed.
+      homeRecovery = 'verified';
+      restoreVerifiedHome();
+    }
   }
 
   const syncAll = async () => {
@@ -734,7 +742,7 @@ async function initialize() {
     loadingNotice: () => hasVolatileWork() ? 'Unsaved practice. Keep this tab open.' : uploadMessage.textContent,
     accessScreen,
     onSheetHome() {
-      if (recoveringHome || !pieceStatus.textContent) void refreshHome();
+      if (homeRecovery || !pieceStatus.textContent) void refreshHome();
     },
     async openSheet(piece) {
       pieceStatus.textContent = '';
