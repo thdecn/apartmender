@@ -50,15 +50,15 @@ async function initialize() {
   let warmUp, earTraining, sheetController, slotCheck, attempts;
   let recall, materialOpen = false, recallEligible = false;
   let visitToken;
-  let pageDeparted = false;
+  let pageDeparted = false, departure = 0;
   let visitOpening = false;
   let previousVisitStart = Promise.resolve();
   let requiresRestoreCheck = false, idleHome = false;
-  let recoveringHome = false;
+  let recoveringHome = false, retryRestore = false;
   const recheckAssignmentsButton = document.createElement("button");
   recheckAssignmentsButton.className = "text-btn";
   recheckAssignmentsButton.textContent = "Recheck assignments";
-  recheckAssignmentsButton.onclick = () => void refreshHome();
+  recheckAssignmentsButton.onclick = () => void (retryRestore ? restoreCachedPractice() : refreshHome());
   const canContinue = () => !leaving && !accessBlocked && !pageDeparted;
   const fingeringCard = createFingeringCard({ browserData, visitContext: () => ({visitToken, expectedActorId:currentUserId}) });
   function closeVisit() {
@@ -67,6 +67,11 @@ async function initialize() {
     if (token) void browserData.closeFingeringVisit(token, currentUserId);
   }
   window.addEventListener("pagehide", () => {
+    departure++;
+    retryRestore = false;
+    // A second departure while verification is pending must not flush the
+    // retained receipt or let the first restore reveal this page later.
+    if (pageDeparted) return;
     pageDeparted = true;
     if (!accessBlocked) retryMaterialWrites(currentUserId);
     const visiting = visitToken || visitOpening || sheetController || (practiceHost && !practiceHost.isHome());
@@ -83,7 +88,7 @@ async function initialize() {
   const timeUnsaved = () => journal?.hasPending?.() ?? false;
   const hasVolatileWork = () => retryMaterialWrites(currentUserId) || timeUnsaved() || hasMemoryAttempts(currentUserId) || recall?.hasPending();
   function confirmDeparture() {
-    const recallSaved = recall?.saveBeforeDeparture() !== false;
+    const recallSaved = pageDeparted || recall?.saveBeforeDeparture() !== false;
     return (!hasVolatileWork() && recallSaved) || window.confirm('Leave this page and discard unsaved practice?');
   }
   summaryLink.addEventListener('click', event => {
@@ -112,13 +117,29 @@ async function initialize() {
     display.hidden = commentsSection.hidden = piecesSection.hidden = true;
     modePicker.hidden = summaryLink.hidden = true;
     piecesSection.before(retrySync);
-    if (idleHome && !accessBlocked && !leaving) {
+    await restoreCachedPractice();
+  });
+  async function restoreCachedPractice() {
+    retryRestore = false;
+    const restoring = departure;
+    if (leaving || accessBlocked) return;
+    if (idleHome || recall?.hasPending()) {
       const session = await browserData.sessionIdentity();
+      if (restoring !== departure || accessBlocked || leaving) return;
+      if (session.outcome === 'auth_unavailable') {
+        retryRestore = true;
+        piecesSection.before(recheckAssignmentsButton);
+        return;
+      }
       if (session.outcome !== 'authenticated' || session.userId !== currentUserId) {
         onRecorderStatus('identity_changed',true);
         return;
       }
-      if (accessBlocked || leaving) return;
+      // A suspended recall may have kept a receipt in memory through pagehide.
+      // Only retry it for the same Student, even when no prompt will open.
+      recall?.saveBeforeDeparture();
+    }
+    if (idleHome) {
       pageDeparted = false;
       recoveringHome = true;
       restoreVerifiedHome();
@@ -127,7 +148,7 @@ async function initialize() {
       return;
     }
     await finishActiveVisit();
-    if (accessBlocked || leaving) return;
+    if (restoring !== departure || accessBlocked || leaving) return;
     if (!hasVolatileWork() && !journal.hasRejected?.()) return window.location.reload();
 
     // Preserve this page while uploads or ratings need it. Only a fresh
@@ -138,7 +159,7 @@ async function initialize() {
     recoveringHome = true;
     piecesSection.before(recheckAssignmentsButton);
     void refreshHome();
-  });
+  }
   if (!notationPilot.student) {
     const notice = document.createElement('p');
     notice.className = 'notation-pilot-notice'; notice.setAttribute('role', 'status');
@@ -152,11 +173,11 @@ async function initialize() {
   function blockPracticeAccess(through = 0) {
     accessBlocked = true;
     retrySync.hidden = true;
-    maskPractice(false, through);
+    recall?.invalidate(through);
+    maskPractice();
     clearStudentView();
   }
-  function maskPractice(activityOpen = false, through) {
-    recall?.invalidate(through);
+  function maskPractice(activityOpen = false) {
     // A failed timing write must never keep the score on screen.
     document.querySelector('#practice').hidden = true;
     document.querySelector('#rotate-hint').hidden = true;
@@ -559,7 +580,8 @@ async function initialize() {
   };
   window.addEventListener("online", () => {
     void syncAll().catch(() => {});
-    void refreshHome();
+    if (retryRestore) void restoreCachedPractice();
+    else void refreshHome();
   });
   retrySync.addEventListener("click", () => { void syncAll().catch(() => {}); });
   const authorization = () => createPracticeStart({
