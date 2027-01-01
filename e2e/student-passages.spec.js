@@ -4185,7 +4185,8 @@ for(const outcome of ['switch','cutoff','progress','visit','timeout'])test('gree
   },{times:1});
   await page.getByRole('button',{name:visit?/Slot 3 .*Left hand/:'Coordination & Continuity'}).click();
   await page.waitForFunction(()=>window.checkingLogin);
-  if(outcome==='timeout')await page.clock.fastForward(16000);
+  if(outcome==='cutoff')await expect.poll(cached.count).toBe(0);
+  else if(outcome==='timeout')await page.clock.fastForward(16000);
   else if(visit)await restoreFromHistory(page);
   else await page.locator('#coordination').getByText('Home',{exact:true}).click();
   await expect(page.locator('#home')).toBeVisible();

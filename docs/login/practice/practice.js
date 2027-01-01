@@ -517,7 +517,7 @@ async function initialize() {
   }
   const readPlan = signal => browserData.readAssignments({practiceSlots:true, signal, expectedUserId:current.userId});
   const [assignmentRead, generationRead] = await Promise.all([
-    readPlan(), browserData.readPracticeGeneration(current.userId),
+    readPlan(), readAndObserveGeneration(current.userId),
   ]);
   if (leaving || accessBlocked) return;
   const deniedRead = [assignmentRead, generationRead].find((read) =>
@@ -688,10 +688,8 @@ async function initialize() {
   retrySync.addEventListener("click", () => { void syncAll().catch(() => {}); });
   // Check revocation and account switches even for a cancelled sheet.
   // Only a current read can authorize a write to the original journal.
-  async function readAndObserveGeneration(student, signal) {
-    const result = await browserData.readPracticeGeneration(student, signal);
-    if (result.outcome === 'generation_loaded') observeGeneration(result.credentialGeneration);
-    return result;
+  function readAndObserveGeneration(student, signal) {
+    return browserData.readPracticeGeneration(student, signal, observeGeneration);
   }
   async function readVerifiedGeneration(student, signal, currentRead = canContinue) {
     const result = await readAndObserveGeneration(student, signal);

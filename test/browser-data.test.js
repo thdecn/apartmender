@@ -1296,3 +1296,19 @@ test('a scoped generation read stays with the requesting Student across a tempor
   finish();
   assert.deepEqual(await read,{outcome:'generation_loaded',credentialGeneration:2});
 });
+
+test('a bound generation advance reaches the page even when the closing identity check fails',async()=>{
+  const user={id:'student-a'}, client=fakeClient({user});
+  const data=createData(client);
+  await data.validateCurrentUser();
+  let reads=0;
+  client.auth.getSession=async()=>++reads===1?{data:{session:{user,access_token:'fixture'}}}:{error:{status:503}};
+  client.rpc=()=>({
+    setHeader(){},
+    then(resolve){resolve({data:{contractVersion:1,outcome:'generation',credentialGeneration:3}});},
+  });
+  const observed=[];
+  const result=await data.readPracticeGeneration(user.id,undefined,value=>observed.push(value));
+  assert.deepEqual(observed,[3]);
+  assert.equal(result.outcome,'auth_unavailable');
+});

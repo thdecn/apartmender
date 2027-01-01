@@ -74,6 +74,10 @@ export function createBrowserData({
 
   // The page can outlive a sheet, a setting, or a timed-out visit. Confirmed
   // account changes belong to that page even after a caller stops waiting.
+  function authActor(event,session,expected) {
+    const id = session?.user?.id ?? null;
+    return event === 'PASSWORD_RECOVERY' && id === expected ? null : id;
+  }
   const practiceObservers = new Set();
   function observePracticeActor(actor) {
     if (!actor) return;
@@ -99,11 +103,11 @@ export function createBrowserData({
     sessionIdentity,
     ingestPractice,
     watchPracticeIdentity(expected, changed) {
-      function observe(actor, recovery = false) {
-        if (recovery || actor !== expected) changed(activityActorChange(actor,expected));
+      function observe(actor) {
+        if (actor !== expected) changed(activityActorChange(actor,expected));
       }
       const {data} = client.auth.onAuthStateChange((event, session) =>
-        observe(session?.user?.id, event === 'PASSWORD_RECOVERY'));
+        observe(authActor(event,session,expected)));
       practiceObservers.add(observe);
       return () => {
         practiceObservers.delete(observe);
@@ -146,7 +150,7 @@ export function createBrowserData({
         if (actor.outcome === 'authenticated' && actor.userId !== options.expectedActorId) return actor;
         return requirePasswordSetup(actor);
       } });
-    const subscription = client.auth.onAuthStateChange((event, session) => view.authChanged(event === "PASSWORD_RECOVERY" && session?.user?.id === options.expectedActorId ? null : session?.user?.id ?? null));
+    const subscription = client.auth.onAuthStateChange((event, session) => view.authChanged(authActor(event,session,options.expectedActorId)));
     return { ...view, destroy() { view.destroy(); subscription?.data?.subscription?.unsubscribe(); } };
   }
 
@@ -573,15 +577,15 @@ export function createBrowserData({
     return result.outcome === "slot_api_missing" ? readLegacyAssignments(signal,token) : result;
   }
 
-  async function readPracticeGeneration(expectedUserId, signal) {
-    // This protected read is an additive Sludge prerequisite. The current
-    // Assignment response does not expose the server-owned generation.
-    const read = token => callProtectedRpc("student_practice_generation_v1", (data) =>
-      data?.contractVersion === 1 && data.outcome === "generation"
-        && Number.isSafeInteger(data.credentialGeneration)
-        && data.credentialGeneration > 0
-        ? { outcome: "generation_loaded", credentialGeneration: data.credentialGeneration }
-        : null, undefined, signal,token);
+  async function readPracticeGeneration(expectedUserId, signal, observeGeneration) {
+    const read = token => callProtectedRpc("student_practice_generation_v1", data => {
+      if (data?.contractVersion !== 1 || data.outcome !== 'generation'
+          || !Number.isSafeInteger(data.credentialGeneration) || data.credentialGeneration < 1) return null;
+      // Only a bound response establishes a cutoff before the closing
+      // identity check. It cannot authorize rendering or a receipt write.
+      if (token) observeGeneration?.(data.credentialGeneration);
+      return {outcome:'generation_loaded',credentialGeneration:data.credentialGeneration};
+    }, undefined, signal,token);
     return expectedUserId === undefined ? read() : forPracticeStudent(expectedUserId, read, {immediateDenial:true});
   }
 
@@ -662,6 +666,7 @@ export function createBrowserData({
       if (token) request.setHeader("Authorization", `Bearer ${token}`);
       if (signal) request.abortSignal(signal);
       const { data, error, status } = await request;
+      const decoded = !error && status !== 401 ? decode(data) : null;
       signal?.throwIfAborted();
       if (status === 401) { validatedUserId = null; return { outcome: "unauthenticated" }; }
       if (error) {
@@ -670,7 +675,7 @@ export function createBrowserData({
         if (error.code === "55000") return { outcome: "practice_not_ready" };
         return { outcome: "practice_unavailable" };
       }
-      return decode(data) ?? { outcome: "practice_unavailable" };
+      return decoded ?? { outcome: "practice_unavailable" };
     } catch {
       return { outcome: "practice_unavailable" };
     }
