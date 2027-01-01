@@ -92,7 +92,10 @@ export function createBrowserData({
     ingestPractice,
     watchPracticeIdentity(expected, changed) {
       const {data} = client.auth.onAuthStateChange((event, session) => {
-        if (event === 'PASSWORD_RECOVERY' || session?.user?.id !== expected) changed();
+        const actor = session?.user?.id;
+        if (event === 'PASSWORD_RECOVERY' || actor !== expected) {
+          changed({actorChanged:Boolean(actor && actor !== expected)});
+        }
       });
       return () => data.subscription.unsubscribe();
     },

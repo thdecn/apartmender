@@ -3971,3 +3971,29 @@ test('green recall cached receipt does not hold a day-old memory timer open duri
   expect(uploads[0].durationSeconds).toBe(120);
   await expect.poll(cached.count).toBe(7);
 });
+
+test('green recall cached receipt retries while an older login check is stalled',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true});
+  await page.evaluate(()=>{window.heldAuth=new Promise(()=>{});});
+  await cached.restore();
+  const retry=page.getByText('Recheck assignments');
+  await retry.click();
+  await page.evaluate(()=>{delete window.heldAuth;dispatchEvent(new Event('online'));});
+  await cached.expectSavedOnce();
+});
+
+test('green recall cached receipt retires on a different signed-in actor before recheck',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true});
+  await page.evaluate(()=>{window.heldAuth={error:{status:503}};});
+  await cached.restore();
+  await expect(page.getByText('Recheck assignments')).toBeVisible();
+  await page.evaluate(student=>{
+    for(const id of [crypto.randomUUID(),student]){
+      for(const cb of window.authListeners)cb('SIGNED_IN',{user:{id}});
+    }
+    delete window.heldAuth;
+    dispatchEvent(new Event('online'));
+  },student);
+  await expect(page.getByText('Recheck assignments')).toHaveCount(0);
+  expect(await cached.count()).toBe(6);
+});
