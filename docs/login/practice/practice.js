@@ -50,7 +50,7 @@ async function initialize() {
   let warmUp, earTraining, sheetController, slotCheck, attempts;
   let recall, materialOpen = false, recallEligible = false;
   let visitToken;
-  let pageDeparted = false, departure = 0;
+  let pageDeparted = false, departureEpoch = 0;
   let visitOpening = false;
   let previousVisitStart = Promise.resolve();
   let requiresRestoreCheck = false, idleHome = false;
@@ -71,7 +71,7 @@ async function initialize() {
     if (token) void browserData.closeFingeringVisit(token, currentUserId);
   }
   window.addEventListener("pagehide", () => {
-    departure++;
+    departureEpoch++;
     retryRestore = false;
     // A second departure while verification is pending must not flush the
     // retained receipt or let the first restore reveal this page later.
@@ -125,18 +125,34 @@ async function initialize() {
   });
   async function restoreCachedPractice() {
     retryRestore = false;
-    const restoring = departure;
-    if (leaving || accessBlocked) return;
+    const restoreEpoch = departureEpoch;
+    const stale = () => restoreEpoch !== departureEpoch || leaving;
+    if (leaving || (accessBlocked && !recall?.hasPending())) return;
     if (idleHome || recall?.hasPending()) {
       const session = await browserData.sessionIdentity();
-      if (restoring !== departure || accessBlocked || leaving) return;
+      if (stale()) return;
       if (session.outcome !== 'authenticated' && (recall?.hasPending() || session.outcome === 'auth_unavailable')) {
         retryRestore = true;
         piecesSection.before(recheckAssignmentsButton);
         return;
       }
       if (session.outcome !== 'authenticated' || session.userId !== currentUserId) {
+        recall?.invalidate();
+        recheckAssignmentsButton.remove();
         onRecorderStatus('identity_changed',true);
+        return;
+      }
+      if (accessBlocked) {
+        // Recovery can also invalidate the activity subscriptions. Never
+        // reopen that page. Retry only the original receipt after verification.
+        const result = await browserData.readPracticeGeneration(currentUserId);
+        if (stale()) return;
+        if (result.outcome === 'generation_loaded') {
+          observeGeneration(result.credentialGeneration);
+          if (result.credentialGeneration === homeGeneration) recall?.saveBeforeDeparture();
+        }
+        retryRestore = Boolean(recall?.hasPending());
+        if (!retryRestore) recheckAssignmentsButton.remove();
         return;
       }
       // A suspended recall may have kept a receipt in memory through pagehide.
@@ -152,7 +168,7 @@ async function initialize() {
       return;
     }
     await finishActiveVisit();
-    if (restoring !== departure || accessBlocked || leaving) return;
+    if (stale() || accessBlocked) return;
     if (!hasVolatileWork() && !journal.hasRejected?.()) return window.location.reload();
 
     // Preserve this page while uploads or ratings need it. Only a fresh
@@ -177,9 +193,16 @@ async function initialize() {
   function blockPracticeAccess(through = 0) {
     accessBlocked = true;
     retrySync.hidden = true;
-    recall?.invalidate(through);
+    // Auth callbacks cannot distinguish password recovery from a new actor.
+    // While the page is masked, only a verified cutoff can retire a receipt.
+    const retain = pageDeparted && recall?.hasPending() && !(Number.isSafeInteger(through) && through >= homeGeneration);
+    if (!retain) recall?.invalidate(through);
     maskPractice();
     clearStudentView();
+    if (retain) {
+      retryRestore = true;
+      piecesSection.before(recheckAssignmentsButton);
+    }
   }
   function maskPractice(activityOpen = false) {
     // A failed timing write must never keep the score on screen.

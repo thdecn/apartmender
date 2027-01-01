@@ -3761,9 +3761,9 @@ async function cacheUnsavedSet(page,{pause=false}={}) {
   const count=()=>page.evaluate(k=>Object.keys(localStorage).filter(key=>key.startsWith(k+'set:')).length,recallKey);
   const restore=()=>page.evaluate(()=>dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
   async function expectSavedOnce(){
+    if(!pause)await expect(dialog).toContainText('from memory');
     await expect.poll(count).toBe(7);
     if(pause)await expect(dialog).toBeHidden();
-    else await expect(dialog).toContainText('from memory');
     await page.reload();
     await expect(dialog).toContainText('from memory');
     expect(await count()).toBe(7);
@@ -3810,7 +3810,7 @@ test('green recall cached receipt retries a temporary login error on reconnect',
   await cached.expectSavedOnce();
 });
 
-test('green recall cached receipt waits for same-student password recovery',async({page})=>{
+for(const callback of [false,true])test('green recall cached receipt waits for password recovery, callback='+callback,async({page})=>{
   const cached=await cacheUnsavedSet(page,{pause:true});
   const recovery='apartmender-auth-session-recovery-'+student;
   await page.evaluate(k=>localStorage.setItem(k,JSON.stringify({version:1,operationId:'test',phase:'setup'})),recovery);
@@ -3818,6 +3818,12 @@ test('green recall cached receipt waits for same-student password recovery',asyn
   const retry=page.getByText('Recheck assignments');
   await expect(retry).toBeVisible();
   await expect(page.locator('#pieces-section')).toBeHidden();
+  expect(await cached.count()).toBe(6);
+  await page.evaluate(({callback,student})=>{
+    if(callback)for(const cb of window.authListeners)cb('PASSWORD_RECOVERY',{user:{id:student}});
+    document.dispatchEvent(new Event('visibilitychange'));
+  },{callback,student});
+  await expect(page.locator('#sync-status')).toContainText('Sign in again');
   expect(await cached.count()).toBe(6);
   await page.evaluate(k=>localStorage.removeItem(k),recovery);
   await retry.click();
