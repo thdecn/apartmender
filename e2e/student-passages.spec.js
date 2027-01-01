@@ -4025,3 +4025,19 @@ test('green recall cached receipt saves on reload after masked generation verifi
   await expect(page.locator('dialog.green-recall')).toContainText('from memory');
   expect(await cached.count()).toBe(7);
 });
+
+test('green recall cached receipt saves on reload after assignments are unavailable',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
+  await page.route('**/rpc/student_practice_slots_v1',async route=>{
+    await page.evaluate(()=>{window.failedSetWrite=false;});
+    await route.fulfill({status:503,json:{code:'503'}});
+  },{times:1});
+  const response=page.waitForResponse('**/rpc/student_practice_slots_v1');
+  await cached.restore();
+  await response;
+  await page.waitForFunction(()=>window.failedSetWrite);
+  await page.evaluate(()=>window.recoverStorage());
+  await page.reload();
+  await expect(page.locator('dialog.green-recall')).toContainText('from memory');
+  expect(await cached.count()).toBe(7);
+});

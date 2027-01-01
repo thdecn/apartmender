@@ -664,9 +664,11 @@ export function createBrowserData({
         const unavailable = replacementRetries === 0 ? "auth_unavailable" : "retry";
         const { data, error } = await practiceSession();
         if (error) return { outcome: transientSessionError(error) ? unavailable : "unauthenticated" };
-        if (!data?.session) return { outcome: "unauthenticated" };
-        if (data.session.user?.id !== expectedUserId || validatedUserId !== expectedUserId)
+        if (!data?.session?.user?.id) return { outcome: "unauthenticated" };
+        if (data.session.user.id !== expectedUserId || (validatedUserId && validatedUserId !== expectedUserId))
           return { outcome: "identity_changed" };
+        // A concurrent validation outage is not evidence of another Student.
+        if (!validatedUserId) return { outcome: unavailable };
         if (pendingRecoveryProgress(expectedUserId)) return { outcome: "password_completion_required" };
         accessToken = data.session.access_token;
         if (!accessToken) return { outcome: unavailable };
@@ -686,7 +688,7 @@ export function createBrowserData({
         return {outcome:'unauthenticated'};
       }
       const session = latest.data?.session;
-      if (session && session.user?.id !== expectedUserId) return {outcome:'identity_changed'};
+      if (session?.user?.id && session.user.id !== expectedUserId) return {outcome:'identity_changed'};
       if (session && session.access_token !== accessToken) {
         return !signal?.aborted && !latest.error && replacementRetries
           ? practiceRpc(expectedUserId, name, args, signal, 0) : {outcome:'unauthenticated'};

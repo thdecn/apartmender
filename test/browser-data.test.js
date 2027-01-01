@@ -1222,3 +1222,22 @@ test('coordination cannot restore a replacement session that disappeared before 
   client.rpc = () => ({setHeader() {}, then(resolve) { resolve({status:401,error:{}}); }});
   assert.deepEqual(await adapter.coordinationProgress(user.id,'exercise'),{outcome:'unauthenticated'});
 });
+
+test('a concurrent visibility outage cannot turn a stalled upload into an actor change',async()=>{
+  const user={id:'student-a'}, client=fakeClient({user});
+  const data=createData(client);
+  await data.validateCurrentUser();
+  let resolveSession;
+  client.auth.getSession=()=>new Promise(resolve=>{resolveSession=resolve;});
+  client.auth.onAuthStateChange=()=>({});
+  let submissions=0;
+  client.rpc=()=>{submissions++;};
+  const upload=data.ingestPractice({eventVersion:2},user.id);
+  client.auth.getUser=async()=>({error:{status:503}});
+  const setting=data.createEarTrainingSetting({expectedActorId:user.id});
+  await setting.read();
+  resolveSession({data:{session:{user,access_token:'fixture'}}});
+  assert.deepEqual(await upload,{outcome:'retry'});
+  assert.equal(submissions,0);
+  setting.destroy();
+});

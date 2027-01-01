@@ -55,3 +55,11 @@ function createStudentVisibilitySetting(setting, { identity, request, expectedAc
 
 export const createWarmUpSetting = options => createStudentVisibilitySetting("warm_up", options);
 export const createEarTrainingSetting = options => createStudentVisibilitySetting("ear_training", options);
+
+export function invalidateActivity(isDisposed, dispose, onAccessLost) {
+  return reason => {
+    if (isDisposed()) return;
+    dispose();
+    onAccessLost('identity_changed',reason);
+  };
+}

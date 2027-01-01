@@ -54,7 +54,15 @@ async function initialize() {
   let visitOpening = false;
   let previousVisitStart = Promise.resolve();
   let requiresRestoreCheck = false, idleHome = false;
-  let homeRecovery = false, retryAction = refreshHome;
+  let retryAction = refreshHome;
+  const recovery = {
+    phase:'idle',
+    get active() { return this.phase !== 'idle'; },
+    get verified() { return this.phase === 'verified'; },
+    begin() { this.phase = 'checking'; },
+    confirm() { this.phase = 'verified'; },
+    clear() { this.phase = 'idle'; },
+  };
   const recheckAssignmentsButton = document.createElement("button");
   recheckAssignmentsButton.className = "text-btn";
   recheckAssignmentsButton.textContent = "Recheck assignments";
@@ -74,12 +82,12 @@ async function initialize() {
     if (!accessBlocked || status === 'identity_changed') onRecorderStatus(status,masked);
     return 'blocked';
   }
-  const recoveringReceipt = () => (pageDeparted || homeRecovery) && recall?.hasPending();
-  const deferDepartureSave = () => recoveringReceipt() && homeRecovery !== 'verified';
+  const recoveringReceipt = () => (pageDeparted || recovery.active) && recall?.hasPending();
+  const deferDepartureSave = () => recoveringReceipt() && !recovery.verified;
   // An Auth notification can also mean same-Student password recovery.
   // Only a different authenticated ID establishes that the Student changed.
   function onActivityAccessLost(status, reason) {
-    if (recoveringReceipt()) homeRecovery = 'checking';
+    if (recoveringReceipt()) recovery.begin();
     if (status === 'identity_changed' && !reason?.actorChanged && recoveringReceipt()) {
       onRecorderStatus('unauthenticated',true);
     } else onRecorderStatus(status);
@@ -101,7 +109,7 @@ async function initialize() {
     // A second departure while verification is pending must not flush the
     // retained receipt or let the first restore reveal this page later.
     const deferReceipt = deferDepartureSave();
-    if (homeRecovery) homeRecovery = 'checking';
+    if (recovery.active) recovery.begin();
     if (pageDeparted) {
       if (!deferReceipt && recall?.hasPending()) recall.saveBeforeDeparture();
       return;
@@ -159,7 +167,7 @@ async function initialize() {
     const stale = () => attempt !== restoreAttempt || leaving || (accessBlocked && !recall?.hasPending());
     if (stale()) return;
     if (recall?.hasPending()) {
-      homeRecovery = 'checking';
+      recovery.begin();
       setRecheck(true, restoreCachedPractice);
     }
     // Close the interrupted timer even if checking the login stalls.
@@ -183,7 +191,7 @@ async function initialize() {
         if (result.outcome === 'generation_loaded') {
           observeGeneration(result.credentialGeneration);
           if (result.credentialGeneration === homeGeneration) {
-            homeRecovery = 'verified';
+            recovery.confirm();
             recall?.saveBeforeDeparture();
           }
         }
@@ -196,7 +204,7 @@ async function initialize() {
     }
     if (idleHome) {
       pageDeparted = false;
-      homeRecovery = 'checking';
+      recovery.begin();
       restoreVerifiedHome();
       recall.configure(recallEligible);
       void refreshHome();
@@ -210,7 +218,7 @@ async function initialize() {
     pageDeparted = false;
     coordinationAvailable = false;
     pendingProgress();
-    homeRecovery = 'checking';
+    recovery.begin();
     setRecheck(true);
     void refreshHome();
   }
@@ -249,7 +257,7 @@ async function initialize() {
     piecesSection.before(syncStatus);
   }
   function clearStudentView() {
-    homeRecovery = false;
+    recovery.clear();
     setRecheck(false);
     display.hidden = false;
     pendingProgress();
@@ -615,7 +623,7 @@ async function initialize() {
   let homeRead = 0;
   const canRefreshHome = () => canContinue() && practiceHost?.isHome();
   function restoreVerifiedHome() {
-    if (!homeRecovery) return;
+    if (!recovery.active) return;
     display.hidden = piecesSection.hidden = modePicker.hidden = summaryLink.hidden = false;
     commentsSection.hidden = comments.length === 0;
     // Home can be visible while a cached completion is still memory-only.
@@ -626,7 +634,7 @@ async function initialize() {
     }
     if (!hasMemoryAttempts(currentUserId)) {
       setRecheck(false);
-      homeRecovery = false;
+      recovery.clear();
     }
   }
   function applyAssignmentRead({outcome,assignments}) {
@@ -640,7 +648,7 @@ async function initialize() {
     const request = ++homeRead;
     const stale = () => request !== homeRead || !canRefreshHome();
     if (recoveringReceipt()) {
-      homeRecovery = 'checking';
+      recovery.begin();
       // A local receipt can be saved offline before assignments are available.
       const result = await checkIdentity(stale);
       if (stale() || result === 'blocked') return;
@@ -648,11 +656,18 @@ async function initialize() {
     }
     const latest = await readPlan();
     if (stale()) return;
-    if (applyAssignmentRead(latest) && homeRecovery) {
+    if (applyAssignmentRead(latest) && recovery.active) {
       // A real reload destroys memory. After verification, try storage again
       // on departure even if the last write still failed.
-      homeRecovery = 'verified';
+      recovery.confirm();
       restoreVerifiedHome();
+    } else if (latest.outcome === 'practice_unavailable' && recoveringReceipt()) {
+      // A completed offline read cannot reveal assignments. A fresh identity
+      // check can still authorize a local write for the original Student.
+      const result = await checkIdentity(stale);
+      if (stale() || result !== 'verified') return;
+      recovery.confirm();
+      recall.saveBeforeDeparture();
     }
   }
 
@@ -744,7 +759,7 @@ async function initialize() {
     loadingNotice: () => hasVolatileWork() ? 'Unsaved practice. Keep this tab open.' : uploadMessage.textContent,
     accessScreen,
     onSheetHome() {
-      if (homeRecovery || !pieceStatus.textContent) void refreshHome();
+      if (recovery.active || !pieceStatus.textContent) void refreshHome();
     },
     async openSheet(piece) {
       pieceStatus.textContent = '';
