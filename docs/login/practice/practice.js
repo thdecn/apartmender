@@ -65,7 +65,7 @@ async function initialize() {
       return this.phase === 'verified' || (!persisted && this.phase === 'local');
     },
     begin() { this.phase = 'checking'; },
-    savePending() { if (recall?.hasPending()) recall.saveBeforeDeparture(); },
+    savePending() { return !recall?.hasPending() || recall.saveBeforeDeparture(); },
     confirmLocal() {
       if (this.phase !== 'verified') this.phase = 'local';
       this.savePending();
@@ -119,7 +119,7 @@ async function initialize() {
     const deferReceipt = deferDepartureSave(event.persisted);
     if (recovery.active) recovery.begin();
     if (pageDeparted) {
-      if (!deferReceipt && recall?.hasPending()) recall.saveBeforeDeparture();
+      if (!deferReceipt) recovery.savePending();
       return;
     }
     pageDeparted = true;
@@ -139,7 +139,7 @@ async function initialize() {
   const timeUnsaved = () => journal?.hasPending?.() ?? false;
   const hasVolatileWork = () => retryMaterialWrites(currentUserId) || timeUnsaved() || hasMemoryAttempts(currentUserId) || recall?.hasPending();
   function confirmDeparture() {
-    const recallSaved = deferDepartureSave() || recall?.saveBeforeDeparture() !== false;
+    const recallSaved = deferDepartureSave() || recovery.savePending();
     return (!hasVolatileWork() && recallSaved) || window.confirm('Leave this page and discard unsaved practice?');
   }
   summaryLink.addEventListener('click', event => {
@@ -386,7 +386,7 @@ async function initialize() {
   // a receipt or widening the rejected upload's queue cleanup.
   const revocation = studentRevocation({
     student:current.userId, recorders:cleanupRecorders, hasVolatileWork,
-    browserData:{...browserData, readPracticeGeneration:student => readVerifiedGeneration(student, undefined, () => false)},
+    browserData:{...browserData, readPracticeGeneration:readAndObserveGeneration},
   });
   function onRecorderStatus(status, {origin = 'local', generation, cutoff = 0} = {}) {
     const actorChanged = status === 'identity_changed';
@@ -688,13 +688,15 @@ async function initialize() {
   retrySync.addEventListener("click", () => { void syncAll().catch(() => {}); });
   // Check revocation and account switches even for a cancelled sheet.
   // Only a current read can authorize a write to the original journal.
-  async function readVerifiedGeneration(student, signal, currentRead = canContinue) {
+  async function readAndObserveGeneration(student, signal) {
     const result = await browserData.readPracticeGeneration(student, signal);
-    if (result.outcome === 'generation_loaded') {
-      observeGeneration(result.credentialGeneration);
-      if (!signal?.aborted && currentRead() && recoveringReceipt()
-          && result.credentialGeneration === homeGeneration) recovery.saveAndAllowCachedDeparture();
-    }
+    if (result.outcome === 'generation_loaded') observeGeneration(result.credentialGeneration);
+    return result;
+  }
+  async function readVerifiedGeneration(student, signal, currentRead = canContinue) {
+    const result = await readAndObserveGeneration(student, signal);
+    if (result.outcome === 'generation_loaded' && result.credentialGeneration === homeGeneration
+        && !signal?.aborted && currentRead() && recoveringReceipt()) recovery.saveAndAllowCachedDeparture();
     return result;
   }
   const sheetData = {...browserData, readPracticeGeneration:readVerifiedGeneration};
