@@ -40,7 +40,7 @@ async function openStudent(page) {
   await page.route('**/login/supabase.js?*', route => route.fulfill({contentType:'text/javascript',body:`
     import {createBrowserData} from '/login/browser-data.js?auth=operator-onboarding-v1&passages=1';
     const user = {id:'${student}'};
-    const auth = {getUser:async()=>({data:{user:window.testUser ?? user}}), getSession:async()=>window.heldAuth ?? ({data:{session:{access_token:window.testToken ?? 'fixture-token',user:{id:sessionStorage.getItem('test-actor') ?? user.id}}}}),
+    const auth = {getUser:async()=>window.getUserFailure?.() ?? ({data:{user:window.testUser ?? user}}), getSession:async()=>window.heldAuth ?? ({data:{session:{access_token:window.testToken ?? 'fixture-token',user:{id:sessionStorage.getItem('test-actor') ?? user.id}}}}),
       onAuthStateChange(cb){const listeners=window.authListeners??=new Set();
         listeners.add(cb);
         queueMicrotask(()=>cb('INITIAL_SESSION',{user}));
@@ -4026,15 +4026,31 @@ test('green recall cached receipt saves on reload after masked generation verifi
   expect(await cached.count()).toBe(7);
 });
 
-test('green recall cached receipt saves on reload after assignments are unavailable',async({page})=>{
+for(const outage of ['503','55000','visibility'])test('green recall cached receipt saves on reload after assignment outage '+outage,async({page})=>{
   const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
-  await page.route('**/rpc/student_practice_slots_v1',async route=>{
-    await page.evaluate(()=>{window.failedSetWrite=false;});
-    await route.fulfill({status:503,json:{code:'503'}});
-  },{times:1});
-  const response=page.waitForResponse('**/rpc/student_practice_slots_v1');
-  await cached.restore();
-  await response;
+  if(outage==='visibility'){
+    await page.evaluate(()=>{
+      window.unavailableReads=0;
+      window.getUserFailure=()=>{
+        window.unavailableReads++;
+        window.failedSetWrite=false;
+        return {error:{status:503}};
+      };
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForFunction(()=>window.unavailableReads>0);
+    const before=await page.evaluate(()=>window.unavailableReads);
+    await cached.restore();
+    await page.waitForFunction(n=>window.unavailableReads>n,before);
+  }else{
+    await page.route('**/rpc/student_practice_slots_v1',async route=>{
+      await page.evaluate(()=>{window.failedSetWrite=false;});
+      await route.fulfill({status:503,json:{code:outage}});
+    },{times:1});
+    const response=page.waitForResponse('**/rpc/student_practice_slots_v1');
+    await cached.restore();
+    await response;
+  }
   await page.waitForFunction(()=>window.failedSetWrite);
   await page.evaluate(()=>window.recoverStorage());
   await page.reload();

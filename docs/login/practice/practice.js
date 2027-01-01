@@ -61,6 +61,7 @@ async function initialize() {
     get verified() { return this.phase === 'verified'; },
     begin() { this.phase = 'checking'; },
     confirm() { this.phase = 'verified'; },
+    confirmAndSave() { this.confirm(); recall?.saveBeforeDeparture(); },
     clear() { this.phase = 'idle'; },
   };
   const recheckAssignmentsButton = document.createElement("button");
@@ -191,8 +192,7 @@ async function initialize() {
         if (result.outcome === 'generation_loaded') {
           observeGeneration(result.credentialGeneration);
           if (result.credentialGeneration === homeGeneration) {
-            recovery.confirm();
-            recall?.saveBeforeDeparture();
+            recovery.confirmAndSave();
           }
         }
         setRecheck(Boolean(recall?.hasPending()), restoreCachedPractice);
@@ -661,13 +661,12 @@ async function initialize() {
       // on departure even if the last write still failed.
       recovery.confirm();
       restoreVerifiedHome();
-    } else if (latest.outcome === 'practice_unavailable' && recoveringReceipt()) {
+    } else if (!practiceAccessLost(latest.outcome) && recoveringReceipt()) {
       // A completed offline read cannot reveal assignments. A fresh identity
       // check can still authorize a local write for the original Student.
       const result = await checkIdentity(stale);
       if (stale() || result !== 'verified') return;
-      recovery.confirm();
-      recall.saveBeforeDeparture();
+      recovery.confirmAndSave();
     }
   }
 
