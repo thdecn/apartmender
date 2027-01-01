@@ -207,7 +207,7 @@ async function initialize() {
       pageDeparted = false;
       restoreVerifiedHome();
       recall.configure(recallEligible);
-      void refreshHome();
+      void refreshHome({justVerified:true});
       return;
     }
     if (accessBlocked) return;
@@ -220,7 +220,7 @@ async function initialize() {
     pendingProgress();
     if (!recovery.active) recovery.begin();
     setRecheck(true);
-    void refreshHome();
+    void refreshHome({justVerified:true});
   }
   if (!notationPilot.student) {
     const notice = document.createElement('p');
@@ -643,12 +643,13 @@ async function initialize() {
     practiceHost.updatePieces(assignmentHome(assignments));
     return true;
   }
-  async function refreshHome() {
+  async function refreshHome({justVerified = false} = {}) {
     if (!canRefreshHome()) return;
     const request = ++homeRead;
     const stale = () => request !== homeRead || !canRefreshHome();
-    if (recoveringReceipt()) {
-      recovery.begin();
+    if (!justVerified && recoveringReceipt()) {
+      // Keep the last confirmed identity for a final unload while a retry
+      // is pending. An access signal invalidates it independently.
       // A local receipt can be saved offline before assignments are available.
       const result = await checkIdentity(stale);
       if (stale() || result === 'blocked') return;
