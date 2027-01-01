@@ -3786,7 +3786,12 @@ async function cacheUnsavedSet(page,{pauseAndReturnHome=false,storageBlocked=fal
     await expect(dialog).toContainText('from memory');
     expect(await count()).toBe(7);
   }
-  return {count,restore,restoreUntil,expectSavedOnce,recoverAndReload,material};
+  async function restoreAndWaitForAssignments(){
+    const priorButton=await redExerciseButton(page).elementHandle();
+    await restore();
+    await page.waitForFunction(button=>!button.isConnected,priorButton);
+  }
+  return {count,restore,restoreUntil,expectSavedOnce,recoverAndReload,restoreAndWaitForAssignments,material};
 }
 
 for(const pauseAndReturnHome of [false,true])test('green recall cached receipt after storage failure, pauseAndReturnHome='+pauseAndReturnHome,async({page})=>{
@@ -3909,9 +3914,7 @@ test('green recall cached receipt waits on a second departure during assignment 
 for(const action of ['toggle','slot'])test('green recall cached receipt retires when a different Student uses '+action,async({page})=>{
   const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
   // Let the initial restore finish replacing the assignment buttons first.
-  const priorButton=await redExerciseButton(page).elementHandle();
-  await cached.restore();
-  await page.waitForFunction(button=>!button.isConnected,priorButton);
+  await cached.restoreAndWaitForAssignments();
   await page.evaluate(()=>sessionStorage.setItem('test-actor',crypto.randomUUID()));
   if(action==='toggle')await page.getByLabel('Interleave green practice').uncheck();
   else await redExerciseButton(page).click();
@@ -4011,9 +4014,7 @@ test('green recall cached receipt retires on a different signed-in actor before 
 
 test('green recall cached receipt saves on real reload after assignments are verified',async({page})=>{
   const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
-  const priorButton=await redExerciseButton(page).elementHandle();
-  await cached.restore();
-  await page.waitForFunction(button=>!button.isConnected,priorButton);
+  await cached.restoreAndWaitForAssignments();
   expect(await cached.count()).toBe(6);
   await cached.recoverAndReload();
 });
@@ -4121,4 +4122,16 @@ test('green recall cached receipt keeps local verification while the next login 
   await cached.restore();
   await page.waitForFunction(()=>window.loginStalled);
   await cached.recoverAndReload();
+});
+
+test('green recall cached receipt retires when a superseded check confirms another actor',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true});
+  await page.evaluate(()=>{window.heldAuth=new Promise(r=>{window.finishRestore=r;});});
+  await cached.restore();
+  await page.evaluate(()=>{window.heldAuth={error:{status:503}};});
+  await page.getByText('Recheck assignments').click();
+  await page.evaluate(()=>window.finishRestore({data:{session:{user:{id:crypto.randomUUID()}}}}));
+  await expect(page.getByText('Recheck assignments')).toHaveCount(0);
+  await page.evaluate(()=>{delete window.heldAuth;dispatchEvent(new Event('online'));});
+  expect(await cached.count()).toBe(6);
 });
