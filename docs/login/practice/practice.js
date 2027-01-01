@@ -1,3 +1,4 @@
+import { activityAccessStatus } from '../student-visibility-setting.js?actorChange=1';
 import { availableLocks } from './clock-lock.js';
 import { loadAssignedCatalog } from "../assigned-catalog.js?material=1";
 import { verifiedGeneration } from './coordination/store.js';
@@ -69,7 +70,7 @@ async function initialize() {
       if (this.phase !== 'verified') this.phase = 'local';
       this.savePending();
     },
-    confirmAccess() {
+    allowDepartureSave() {
       this.phase = 'verified';
       this.savePending();
     },
@@ -100,7 +101,7 @@ async function initialize() {
   const deferDepartureSave = persisted => recoveringReceipt() && !recovery.canSaveOnDeparture(persisted);
   function onActivityAccessLost(status) {
     if (recoveringReceipt()) recovery.begin();
-    onRecorderStatus(status);
+    onRecorderStatus(status,{origin:status === 'unauthenticated' ? 'auth' : 'local'});
   }
   function retryHome() {
     void retryAction();
@@ -430,7 +431,7 @@ async function initialize() {
       // cutoff. Retain the original student's receipt unless the actor changed.
       blockPracticeAccess(cutoff, actorChanged);
       void finishActiveVisit();
-      uploadMessage.textContent = actorChanged ? "Account has changed. Sign in again to sync Practice." : "Sign in again to sync Practice.";
+      uploadMessage.textContent = actorChanged || origin === 'auth' ? "Account has changed. Sign in again to sync Practice." : "Sign in again to sync Practice.";
       return;
     }
     const canRetry = status === "retry" || status === "practice_not_ready";
@@ -583,7 +584,7 @@ async function initialize() {
     });
   }
   browserData.watchPracticeIdentity(current.userId, reason => {
-    onActivityAccessLost(reason?.actorChanged ? 'identity_changed' : 'unauthenticated');
+    onActivityAccessLost(activityAccessStatus(reason));
   });
   let coordinationAvailable = false;
   function assignmentHome(assignments) {
@@ -673,14 +674,14 @@ async function initialize() {
     if (applyAssignmentRead(latest) && recovery.active) {
       // A real reload destroys memory. After verification, try storage again
       // on departure even if the last write still failed.
-      recovery.confirmAccess();
+      recovery.allowDepartureSave();
       restoreVerifiedHome();
     } else if (!practiceAccessLost(latest.outcome) && recoveringReceipt()) {
       // A completed offline read cannot reveal assignments. A fresh identity
       // check can still authorize a local write for the original Student.
       const result = await checkIdentity(stale);
       if (stale() || result !== 'verified') return;
-      recovery.confirmAccess();
+      recovery.allowDepartureSave();
     }
   }
 
@@ -700,7 +701,7 @@ async function initialize() {
     if (result.outcome === 'generation_loaded') {
       observeGeneration(result.credentialGeneration);
       if (!signal?.aborted && currentRead() && recoveringReceipt()
-          && result.credentialGeneration === homeGeneration) recovery.confirmAccess();
+          && result.credentialGeneration === homeGeneration) recovery.allowDepartureSave();
     }
     return result;
   }
@@ -863,7 +864,7 @@ async function initialize() {
     openVisit: async (piece, signal, authority) => {
       if (authority.outcome === "archived") {
         // Archived is returned only after a fresh actor-scoped assignment read.
-        if (recoveringReceipt()) recovery.confirmAccess();
+        if (recoveringReceipt()) recovery.allowDepartureSave();
         practiceHost.updatePieces(assignmentHome(authority.assignments));
         pieceStatus.textContent = piece.instructionId ? "The assignments changed. Choose a current slot." : "This Piece is no longer assigned.";
         return false;
@@ -897,6 +898,7 @@ async function initialize() {
         const start = previousVisitStart.then(async () => {
           if (signal?.aborted || !canContinue() || !timing.owns()) return {outcome:'cancelled'};
           const result = await browserData.openFingeringVisit(piece, eventId, authority.credentialGeneration, currentUserId);
+          guardActor(result.outcome);
           // A late response owns only its own token, never a later visit.
           if (signal?.aborted && result.outcome === "opened") void browserData.closeFingeringVisit(result.visitToken, currentUserId);
           return result;

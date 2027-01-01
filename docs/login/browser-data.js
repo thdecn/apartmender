@@ -141,7 +141,7 @@ export function createBrowserData({
 
   function openFingeringVisit(piece, eventId, generation, actor) {
     return authorizeFingeringVisit({piece,eventId,generation,actor}, {
-      identity:sessionIdentity,
+      identity:() => sessionIdentity(actor),
       request:(args,signal) => practiceRpc(actor,'student_open_fingering_visit_v1',args,signal),
       close:token => closeFingeringVisit(token,actor),
     });

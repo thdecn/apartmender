@@ -4163,29 +4163,33 @@ test('green recall cached receipt detects a different Student during password se
   expect(await cached.count()).toBe(6);
 });
 
-for(const outcome of ['switch','cutoff','progress'])test('green recall cached receipt honors late Orange verification after Home '+outcome,async({page})=>{
-  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true,withOrange:true});
+for(const outcome of ['switch','cutoff','progress','visit'])test('green recall cached receipt honors late sheet verification after Home '+outcome,async({page})=>{
+  const visit=outcome==='visit';
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true,withOrange:!visit});
+  if(visit)slots[2]=makeSlot(2,'left',4,6);
   await cached.restoreAndWaitForAssignments();
   const progress=outcome==='progress';
-  await page.route(progress?'**/rpc/student_orange_progress_v1':'**/rpc/student_practice_generation_v1',async route=>{
+  const endpoint=visit?'**/rpc/student_open_fingering_visit_v1':progress?'**/rpc/student_orange_progress_v1':'**/rpc/student_practice_generation_v1';
+  await page.route(endpoint,async route=>{
     await page.evaluate(()=>{
-      const held=new Promise(r=>{window.finishOrange=r;});
+      const held=new Promise(r=>{window.finishLookup=r;});
       Object.defineProperty(window,'heldAuth',{configurable:true,get(){
-        window.orangeChecking=true;
+        window.checkingLogin=true;
         delete window.heldAuth;
         return held;
       }});
     });
-    if(progress)return route.fallback();
+    if(progress||visit)return route.fallback();
     await route.fulfill({json:{contractVersion:1,outcome:'generation',credentialGeneration:outcome==='cutoff'?2:1}});
   },{times:1});
-  await page.getByRole('button',{name:'Coordination & Continuity'}).click();
-  await page.waitForFunction(()=>window.orangeChecking);
-  await page.locator('#coordination').getByText('Home',{exact:true}).click();
+  await page.getByRole('button',{name:visit?/Slot 3 .*Left hand/:'Coordination & Continuity'}).click();
+  await page.waitForFunction(()=>window.checkingLogin);
+  if(visit)await restoreFromHistory(page);
+  else await page.locator('#coordination').getByText('Home',{exact:true}).click();
   await expect(page.locator('#home')).toBeVisible();
   await page.evaluate(({outcome,student})=>{
     delete window.heldAuth;
-    window.finishOrange({data:{session:{user:{id:outcome==='cutoff'?student:crypto.randomUUID()}}}});
+    window.finishLookup({data:{session:{user:{id:outcome==='cutoff'?student:crypto.randomUUID()}}}});
   },{outcome,student});
   await expect(page.locator('#piece-list')).toBeEmpty();
   await expect(page.getByText('Recheck assignments')).toHaveCount(0);
