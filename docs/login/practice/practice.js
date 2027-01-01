@@ -203,7 +203,8 @@ async function initialize() {
     // While the page is masked, only a verified cutoff can retire a receipt.
     const verifiedCutoff = Number.isSafeInteger(through) && through >= homeGeneration;
     const retain = (pageDeparted || recoveringHome) && recall?.hasPending() && !verifiedCutoff;
-    if (!retain) recall?.invalidate(through);
+    if (retain) recall.configure(false);
+    else recall?.invalidate(through);
     maskPractice();
     clearStudentView();
     if (retain) {
@@ -592,12 +593,23 @@ async function initialize() {
     if (!recoveringHome) return;
     display.hidden = piecesSection.hidden = modePicker.hidden = summaryLink.hidden = false;
     commentsSection.hidden = comments.length === 0;
+    // Home can be visible while a cached completion is still memory-only.
+    // Keep recovery active until the verified Student's receipt is durable.
+    if (recall?.hasPending() && !recall.saveBeforeDeparture()) {
+      piecesSection.before(recheckAssignmentsButton);
+      return;
+    }
     if (!hasMemoryAttempts(currentUserId)) {
       recheckAssignmentsButton.remove();
       recoveringHome = false;
     }
   }
   function applyAssignmentRead({outcome,assignments}) {
+    // Unlike the auth callback, this read checked the expected Student ID.
+    if (outcome === 'identity_changed') {
+      retireChangedLogin();
+      return false;
+    }
     if (practiceAccessLost(outcome)) onRecorderStatus(outcome);
     if (outcome !== "assignments_loaded") return false;
     practiceHost.updatePieces(assignmentHome(assignments));

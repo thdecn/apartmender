@@ -3768,7 +3768,14 @@ async function cacheUnsavedSet(page,{pauseAndReturnHome=false,storageBlocked=fal
     await expect(dialog).toContainText('from memory');
     expect(await count()).toBe(7);
   }
-  return {count,restore,expectSavedOnce};
+  async function restoreUntil(endpoint){
+    const release=await holdRequest(page,endpoint);
+    const request=page.waitForRequest(endpoint);
+    await restore();
+    await request;
+    return release;
+  }
+  return {count,restore,restoreUntil,expectSavedOnce};
 }
 
 for(const pauseAndReturnHome of [false,true])test('green recall cached receipt after storage failure, pauseAndReturnHome='+pauseAndReturnHome,async({page})=>{
@@ -3830,12 +3837,9 @@ for(const callback of [false,true])test('green recall cached receipt waits for p
   await cached.expectSavedOnce();
 });
 
-test('green recall cached receipt survives recovery during a held assignment refresh',async({page})=>{
-  const cached=await cacheUnsavedSet(page,{storageBlocked:true});
-  const release=await holdRequest(page,'**/rpc/student_practice_slots_v1');
-  const request=page.waitForRequest('**/rpc/student_practice_slots_v1');
-  await cached.restore();
-  await request;
+for(const pauseAndReturnHome of [false,true])test('green recall cached receipt survives recovery during assignment refresh, Home='+pauseAndReturnHome,async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome});
+  const release=await cached.restoreUntil('**/rpc/student_practice_slots_v1');
   await page.evaluate(student=>{
     for(const cb of window.authListeners)cb('PASSWORD_RECOVERY',{user:{id:student}});
     window.recoverStorage();
@@ -3853,13 +3857,25 @@ test('green recall cached receipt retires on an actor change during the credenti
   await page.evaluate(student=>{
     for(const cb of window.authListeners)cb('PASSWORD_RECOVERY',{user:{id:student}});
   },student);
-  const release=await holdRequest(page,'**/rpc/student_practice_generation_v1');
-  const request=page.waitForRequest('**/rpc/student_practice_generation_v1');
-  await cached.restore();
-  await request;
+  const release=await cached.restoreUntil('**/rpc/student_practice_generation_v1');
   await page.evaluate(()=>sessionStorage.setItem('test-actor',crypto.randomUUID()));
   release();
   await expect(page.getByText('Recheck assignments')).toHaveCount(0);
   expect(await cached.count()).toBe(6);
   await expect(page.locator('#pieces-section')).toBeHidden();
+});
+
+test('green recall cached receipt retires if the assignment read confirms a different student',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true});
+  const release=await cached.restoreUntil('**/rpc/student_practice_slots_v1');
+  await page.evaluate(()=>sessionStorage.setItem('test-actor',crypto.randomUUID()));
+  release();
+  await expect(page.locator('#sync-status')).toContainText('Sign in again');
+  await expect(page.getByText('Recheck assignments')).toHaveCount(0);
+  await page.evaluate(()=>{
+    sessionStorage.removeItem('test-actor');
+    window.recoverStorage();
+    dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+  });
+  expect(await cached.count()).toBe(6);
 });
