@@ -58,6 +58,16 @@ async function initialize() {
   const recheckAssignmentsButton = document.createElement("button");
   recheckAssignmentsButton.className = "text-btn";
   recheckAssignmentsButton.textContent = "Recheck assignments";
+  function setRestoreRetry(needed) {
+    retryRestore = needed;
+    if (needed) piecesSection.before(recheckAssignmentsButton);
+    else recheckAssignmentsButton.remove();
+  }
+  function retireChangedLogin() {
+    recall?.invalidate();
+    setRestoreRetry(false);
+    onRecorderStatus('identity_changed',true);
+  }
   function retryHome() {
     if (retryRestore) void restoreCachedPractice();
     else void refreshHome();
@@ -132,27 +142,23 @@ async function initialize() {
       const session = await browserData.sessionIdentity();
       if (stale()) return;
       if (session.outcome !== 'authenticated' && (recall?.hasPending() || session.outcome === 'auth_unavailable')) {
-        retryRestore = true;
-        piecesSection.before(recheckAssignmentsButton);
+        setRestoreRetry(true);
         return;
       }
       if (session.outcome !== 'authenticated' || session.userId !== currentUserId) {
-        recall?.invalidate();
-        recheckAssignmentsButton.remove();
-        onRecorderStatus('identity_changed',true);
-        return;
+        return retireChangedLogin();
       }
       if (accessBlocked) {
         // Recovery can also invalidate the activity subscriptions. Never
         // reopen that page. Retry only the original receipt after verification.
         const result = await browserData.readPracticeGeneration(currentUserId);
         if (stale()) return;
+        if (result.outcome === 'identity_changed') return retireChangedLogin();
         if (result.outcome === 'generation_loaded') {
           observeGeneration(result.credentialGeneration);
           if (result.credentialGeneration === homeGeneration) recall?.saveBeforeDeparture();
         }
-        retryRestore = Boolean(recall?.hasPending());
-        if (!retryRestore) recheckAssignmentsButton.remove();
+        setRestoreRetry(Boolean(recall?.hasPending()));
         return;
       }
       // A suspended recall may have kept a receipt in memory through pagehide.
@@ -195,13 +201,14 @@ async function initialize() {
     retrySync.hidden = true;
     // Auth callbacks cannot distinguish password recovery from a new actor.
     // While the page is masked, only a verified cutoff can retire a receipt.
-    const retain = pageDeparted && recall?.hasPending() && !(Number.isSafeInteger(through) && through >= homeGeneration);
+    const verifiedCutoff = Number.isSafeInteger(through) && through >= homeGeneration;
+    const retain = (pageDeparted || recoveringHome) && recall?.hasPending() && !verifiedCutoff;
     if (!retain) recall?.invalidate(through);
     maskPractice();
     clearStudentView();
     if (retain) {
-      retryRestore = true;
-      piecesSection.before(recheckAssignmentsButton);
+      pageDeparted = true;
+      setRestoreRetry(true);
     }
   }
   function maskPractice(activityOpen = false) {
@@ -315,8 +322,10 @@ async function initialize() {
     revocation.clearExpiredRecall(through);
     if (homeGeneration <= through) {
       // Retire pending receipts too, even if a generic denial already hid Home.
-      if (accessBlocked) recall?.invalidate(through);
-      else onRecorderStatus('account_denied',true,through);
+      if (accessBlocked) {
+        recall?.invalidate(through);
+        if (!recall?.hasPending()) setRestoreRetry(false);
+      } else onRecorderStatus('account_denied',true,through);
     }
   }
   function observeGeneration(generation) {
