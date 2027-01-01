@@ -3817,6 +3817,12 @@ test('green recall cached receipt retries a temporary login error on reconnect',
   await cached.expectSavedOnce();
 });
 
+async function notifyPasswordRecovery(page){
+  await page.evaluate(student=>{
+    for(const cb of window.authListeners)cb('PASSWORD_RECOVERY',{user:{id:student}});
+  },student);
+}
+
 for(const callback of [false,true])test('green recall cached receipt waits for password recovery, callback='+callback,async({page})=>{
   const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true});
   const recovery='apartmender-auth-session-recovery-'+student;
@@ -3826,10 +3832,8 @@ for(const callback of [false,true])test('green recall cached receipt waits for p
   await expect(retry).toBeVisible();
   await expect(page.locator('#pieces-section')).toBeHidden();
   expect(await cached.count()).toBe(6);
-  await page.evaluate(({callback,student})=>{
-    if(callback)for(const cb of window.authListeners)cb('PASSWORD_RECOVERY',{user:{id:student}});
-    document.dispatchEvent(new Event('visibilitychange'));
-  },{callback,student});
+  if(callback)await notifyPasswordRecovery(page);
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.locator('#sync-status')).toContainText('Sign in again');
   expect(await cached.count()).toBe(6);
   await page.evaluate(k=>localStorage.removeItem(k),recovery);
@@ -3840,10 +3844,8 @@ for(const callback of [false,true])test('green recall cached receipt waits for p
 for(const pauseAndReturnHome of [false,true])test('green recall cached receipt survives recovery during assignment refresh, Home='+pauseAndReturnHome,async({page})=>{
   const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome});
   const release=await cached.restoreUntil('**/rpc/student_practice_slots_v1');
-  await page.evaluate(student=>{
-    for(const cb of window.authListeners)cb('PASSWORD_RECOVERY',{user:{id:student}});
-    window.recoverStorage();
-  },student);
+  await notifyPasswordRecovery(page);
+  await page.evaluate(()=>window.recoverStorage());
   release();
   await expect(page.locator('#pieces-section')).toBeHidden();
   expect(await cached.count()).toBe(6);
@@ -3854,9 +3856,7 @@ for(const pauseAndReturnHome of [false,true])test('green recall cached receipt s
 
 test('green recall cached receipt retires on an actor change during the credential read',async({page})=>{
   const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true});
-  await page.evaluate(student=>{
-    for(const cb of window.authListeners)cb('PASSWORD_RECOVERY',{user:{id:student}});
-  },student);
+  await notifyPasswordRecovery(page);
   const release=await cached.restoreUntil('**/rpc/student_practice_generation_v1');
   await page.evaluate(()=>sessionStorage.setItem('test-actor',crypto.randomUUID()));
   release();
@@ -3895,13 +3895,14 @@ test('green recall cached receipt waits on a second departure during assignment 
   expect(await cached.count()).toBe(6);
 });
 
-test('green recall cached receipt retires when the toggle verifies a different Student',async({page})=>{
+for(const action of ['toggle','slot'])test('green recall cached receipt retires when a different Student uses '+action,async({page})=>{
   const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
-  const release=await cached.restoreUntil('**/rpc/student_practice_slots_v1');
+  await cached.restore();
+  await expect(redExerciseButton(page)).toBeVisible();
   await page.evaluate(()=>sessionStorage.setItem('test-actor',crypto.randomUUID()));
-  await page.getByLabel('Interleave green practice').uncheck();
+  if(action==='toggle')await page.getByLabel('Interleave green practice').uncheck();
+  else await redExerciseButton(page).click();
   await expect(page.locator('#sync-status')).toContainText('Sign in again');
-  release();
   await expect(page.getByText('Recheck assignments')).toHaveCount(0);
   expect(await cached.count()).toBe(6);
 });

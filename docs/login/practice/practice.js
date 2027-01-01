@@ -63,10 +63,17 @@ async function initialize() {
     if (needed) piecesSection.before(recheckAssignmentsButton);
     else recheckAssignmentsButton.remove();
   }
-  function retireChangedLogin() {
-    recall?.invalidate();
-    setRecheck(false);
-    onRecorderStatus('identity_changed',true);
+  async function studentIdentity() {
+    const session = await browserData.sessionIdentity();
+    if (session.outcome !== 'authenticated') return session.outcome;
+    return session.userId === currentUserId ? 'authenticated' : 'identity_changed';
+  }
+  // An Auth notification can also mean same-Student password recovery.
+  // Only an expected-ID read establishes that a different Student returned.
+  function onActivityAccessLost(status) {
+    if (status === 'identity_changed' && (pageDeparted || recoveringHome) && recall?.hasPending()) {
+      onRecorderStatus('unauthenticated',true);
+    } else onRecorderStatus(status);
   }
   function retryHome() {
     void retryAction();
@@ -139,26 +146,24 @@ async function initialize() {
     const stale = () => restoreEpoch !== departureEpoch || leaving;
     if (leaving || (accessBlocked && !recall?.hasPending())) return;
     if (idleHome || recall?.hasPending()) {
-      const session = await browserData.sessionIdentity();
+      const identity = await studentIdentity();
       if (stale()) return;
-      if (session.outcome === 'unauthenticated') {
-        if (!accessBlocked) onRecorderStatus('unauthenticated',true);
+      if (identity === 'identity_changed') return onRecorderStatus(identity,true);
+      if (identity === 'unauthenticated') {
+        if (!accessBlocked) onRecorderStatus(identity,true);
         setRecheck(Boolean(recall?.hasPending()), restoreCachedPractice);
         return;
       }
-      if (session.outcome !== 'authenticated' && (recall?.hasPending() || session.outcome === 'auth_unavailable')) {
+      if (identity !== 'authenticated') {
         setRecheck(true, restoreCachedPractice);
         return;
-      }
-      if (session.outcome !== 'authenticated' || session.userId !== currentUserId) {
-        return retireChangedLogin();
       }
       if (accessBlocked) {
         // Recovery can also invalidate the activity subscriptions. Never
         // reopen that page. Retry only the original receipt after verification.
         const result = await browserData.readPracticeGeneration(currentUserId);
         if (stale()) return;
-        if (result.outcome === 'identity_changed') return retireChangedLogin();
+        if (result.outcome === 'identity_changed') return onRecorderStatus(result.outcome,true);
         if (result.outcome === 'generation_loaded') {
           observeGeneration(result.credentialGeneration);
           if (result.credentialGeneration === homeGeneration) recall?.saveBeforeDeparture();
@@ -352,6 +357,10 @@ async function initialize() {
   const cleanupRecorders = durableUnavailable ? durableCleanupRecorders(current.userId) : recorders;
   const revocation = studentRevocation({student:current.userId, recorders:cleanupRecorders, browserData, hasVolatileWork});
   function onRecorderStatus(status, fromPeer = false, generation) {
+    if (status === 'identity_changed' && recall?.hasPending()) {
+      recall.invalidate();
+      setRecheck(false);
+    }
     const revoked = revokesPractice(status);
     if (!fromPeer) notifyPracticeTabs(accessChannel, current.userId, status, generation);
     if (revoked) {
@@ -532,19 +541,17 @@ async function initialize() {
       },
       independentActivity: () => pageDeparted || independentActivity(),
       async verifySession() {
-        const session = await browserData.sessionIdentity();
+        const identity = await studentIdentity();
         if (!canContinue()) return 'blocked';
-        if (session.outcome === 'auth_unavailable') return 'retry';
-        if (session.outcome === 'authenticated') {
-          if (session.userId === current.userId) return 'verified';
-          retireChangedLogin();
-        } else onRecorderStatus('identity_changed');
+        if (identity === 'auth_unavailable') return 'retry';
+        if (identity === 'authenticated') return 'verified';
+        onRecorderStatus(identity);
         return 'blocked';
       },
     });
   }
   browserData.watchPracticeIdentity(current.userId, () => {
-    onRecorderStatus('identity_changed');
+    onActivityAccessLost('identity_changed');
   });
   let coordinationAvailable = false;
   function assignmentHome(assignments) {
@@ -612,11 +619,6 @@ async function initialize() {
     }
   }
   function applyAssignmentRead({outcome,assignments}) {
-    // Unlike the auth callback, this read checked the expected Student ID.
-    if (outcome === 'identity_changed') {
-      retireChangedLogin();
-      return false;
-    }
     if (practiceAccessLost(outcome)) onRecorderStatus(outcome);
     if (outcome !== "assignments_loaded") return false;
     practiceHost.updatePieces(assignmentHome(assignments));
@@ -909,10 +911,10 @@ async function initialize() {
   earTraining = mountStudentEarTraining({ browserData, actorId: current.userId,
     home: document.querySelector("#home"), pieceList,
     canOpen: () => mayOpenActivity() && document.querySelector("#warm-up")?.hidden !== false,
-    onAccessLost: outcome => onRecorderStatus(outcome) });
+    onAccessLost:onActivityAccessLost });
   warmUp = mountStudentWarmUp({ browserData, actorId: current.userId,
     home: document.querySelector("#home"), pieceList, canOpen: () => mayOpenActivity() && !earTraining?.isOpen(),
-    onAccessLost: outcome => onRecorderStatus(outcome) });
+    onAccessLost:onActivityAccessLost });
 }
 
 function commentNode(comment) {
