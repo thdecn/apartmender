@@ -4163,8 +4163,8 @@ test('green recall cached receipt detects a different Student during password se
   expect(await cached.count()).toBe(6);
 });
 
-for(const outcome of ['switch','cutoff','progress','visit'])test('green recall cached receipt honors late sheet verification after Home '+outcome,async({page})=>{
-  const visit=outcome==='visit';
+for(const outcome of ['switch','cutoff','progress','visit','timeout'])test('green recall cached receipt honors late sheet verification after Home '+outcome,async({page})=>{
+  const visit=outcome==='visit'||outcome==='timeout';
   const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true,withOrange:!visit});
   if(visit)slots[2]=makeSlot(2,'left',4,6);
   await cached.restoreAndWaitForAssignments();
@@ -4184,7 +4184,8 @@ for(const outcome of ['switch','cutoff','progress','visit'])test('green recall c
   },{times:1});
   await page.getByRole('button',{name:visit?/Slot 3 .*Left hand/:'Coordination & Continuity'}).click();
   await page.waitForFunction(()=>window.checkingLogin);
-  if(visit)await restoreFromHistory(page);
+  if(outcome==='timeout')await page.clock.fastForward(16000);
+  else if(visit)await restoreFromHistory(page);
   else await page.locator('#coordination').getByText('Home',{exact:true}).click();
   await expect(page.locator('#home')).toBeVisible();
   await page.evaluate(({outcome,student})=>{

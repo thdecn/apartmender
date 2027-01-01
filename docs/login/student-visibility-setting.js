@@ -12,7 +12,7 @@ function createStudentVisibilitySetting(setting, { identity, request, expectedAc
       closed = true; generation++;
       // A recovery notification supplies no actor. Only a different
       // authenticated ID confirms the previous Student has changed.
-      onInvalidated({actorChanged:Boolean(actorId)});
+      onInvalidated(activityActorChange(actorId,expectedActorId));
     }
   }
   async function read() {
@@ -61,6 +61,7 @@ function createStudentVisibilitySetting(setting, { identity, request, expectedAc
 export const createWarmUpSetting = options => createStudentVisibilitySetting("warm_up", options);
 export const createEarTrainingSetting = options => createStudentVisibilitySetting("ear_training", options);
 
+export const activityActorChange = (actor, expected) => ({actorChanged:Boolean(actor && actor !== expected)});
 export const activityAccessStatus = reason => reason?.actorChanged ? 'identity_changed' : 'unauthenticated';
 
 export function invalidateActivity(isDisposed, dispose, onAccessLost) {

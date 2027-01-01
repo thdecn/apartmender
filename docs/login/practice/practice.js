@@ -70,7 +70,7 @@ async function initialize() {
       if (this.phase !== 'verified') this.phase = 'local';
       this.savePending();
     },
-    allowDepartureSave() {
+    verifyAndRetrySave() {
       this.phase = 'verified';
       this.savePending();
     },
@@ -87,10 +87,7 @@ async function initialize() {
   // A masked page waits for password setup. A live page hands off to Login.
   async function checkIdentity(stale, {masked = false} = {}) {
     const {outcome:status} = await browserData.sessionIdentity(currentUserId);
-    if (stale()) {
-      guardActor(status);
-      return 'blocked';
-    }
+    if (stale()) return 'blocked';
     if (status === 'authenticated') return 'verified';
     if (status !== 'auth_unavailable' && recoveringReceipt()) recovery.begin();
     if (status === 'auth_unavailable' || (masked && status === 'password_completion_required')) return 'retry';
@@ -386,11 +383,6 @@ async function initialize() {
   // account for both durable partitions without replaying either.
   const cleanupRecorders = durableUnavailable ? durableCleanupRecorders(current.userId) : recorders;
   const revocation = studentRevocation({student:current.userId, recorders:cleanupRecorders, browserData, hasVolatileWork});
-  // Supersession prevents rendering a response. It cannot cancel evidence
-  // that the private view belongs to a different Student.
-  function guardActor(status) {
-    if (status === 'identity_changed') onRecorderStatus(status,{origin:'restore'});
-  }
   function onRecorderStatus(status, {origin = 'local', generation, cutoff = 0} = {}) {
     const actorChanged = status === 'identity_changed';
     if (actorChanged) {
@@ -518,11 +510,7 @@ async function initialize() {
     if (!accessBlocked && !leaving) display.textContent = "Practice storage is unavailable. Reload to retry recovery.";
     return;
   }
-  const readPlan = async signal => {
-    const result = await browserData.readAssignments({practiceSlots:true, signal, expectedUserId:current.userId});
-    if (recall) guardActor(result.outcome);
-    return result;
-  };
+  const readPlan = signal => browserData.readAssignments({practiceSlots:true, signal, expectedUserId:current.userId});
   const [assignmentRead, generationRead] = await Promise.all([
     readPlan(), browserData.readPracticeGeneration(current.userId),
   ]);
@@ -674,14 +662,14 @@ async function initialize() {
     if (applyAssignmentRead(latest) && recovery.active) {
       // A real reload destroys memory. After verification, try storage again
       // on departure even if the last write still failed.
-      recovery.allowDepartureSave();
+      recovery.verifyAndRetrySave();
       restoreVerifiedHome();
     } else if (!practiceAccessLost(latest.outcome) && recoveringReceipt()) {
       // A completed offline read cannot reveal assignments. A fresh identity
       // check can still authorize a local write for the original Student.
       const result = await checkIdentity(stale);
       if (stale() || result !== 'verified') return;
-      recovery.allowDepartureSave();
+      recovery.verifyAndRetrySave();
     }
   }
 
@@ -697,23 +685,14 @@ async function initialize() {
   // Only a current read can authorize a write to the original journal.
   async function readVerifiedGeneration(student, signal, currentRead = canContinue) {
     const result = await browserData.readPracticeGeneration(student, signal);
-    guardActor(result.outcome);
     if (result.outcome === 'generation_loaded') {
       observeGeneration(result.credentialGeneration);
       if (!signal?.aborted && currentRead() && recoveringReceipt()
-          && result.credentialGeneration === homeGeneration) recovery.allowDepartureSave();
+          && result.credentialGeneration === homeGeneration) recovery.verifyAndRetrySave();
     }
     return result;
   }
-  const sheetData = {
-    ...browserData,
-    readPracticeGeneration:readVerifiedGeneration,
-    async coordinationProgress(...args) {
-      const result = await browserData.coordinationProgress(...args);
-      guardActor(result.outcome);
-      return result;
-    },
-  };
+  const sheetData = {...browserData, readPracticeGeneration:readVerifiedGeneration};
   const authorization = () => createPracticeStart({
     readAssignments: readPlan,
     readGeneration: signal => readVerifiedGeneration(current.userId, signal),
@@ -864,7 +843,7 @@ async function initialize() {
     openVisit: async (piece, signal, authority) => {
       if (authority.outcome === "archived") {
         // Archived is returned only after a fresh actor-scoped assignment read.
-        if (recoveringReceipt()) recovery.allowDepartureSave();
+        if (recoveringReceipt()) recovery.verifyAndRetrySave();
         practiceHost.updatePieces(assignmentHome(authority.assignments));
         pieceStatus.textContent = piece.instructionId ? "The assignments changed. Choose a current slot." : "This Piece is no longer assigned.";
         return false;
@@ -898,7 +877,6 @@ async function initialize() {
         const start = previousVisitStart.then(async () => {
           if (signal?.aborted || !canContinue() || !timing.owns()) return {outcome:'cancelled'};
           const result = await browserData.openFingeringVisit(piece, eventId, authority.credentialGeneration, currentUserId);
-          guardActor(result.outcome);
           // A late response owns only its own token, never a later visit.
           if (signal?.aborted && result.outcome === "opened") void browserData.closeFingeringVisit(result.visitToken, currentUserId);
           return result;

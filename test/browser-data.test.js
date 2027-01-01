@@ -1241,3 +1241,30 @@ test('a concurrent visibility outage cannot turn a stalled upload into an actor 
   assert.equal(submissions,0);
   setting.destroy();
 });
+
+for(const stage of [1,2]) test('practice observes an actor switch after activity disposal at read '+stage,async()=>{
+  const client=fakeClient({user:{id:'student-a'}});
+  const data=createData(client);
+  client.auth.onAuthStateChange=()=>({data:{subscription:{unsubscribe(){}}}});
+  const changes=[];
+  const unsubscribe=data.watchPracticeIdentity('student-a',event=>changes.push(event));
+  let finish, started, count=0;
+  const waiting=new Promise(resolve=>{started=resolve;});
+  client.auth.getUser=async()=>{
+    if(++count!==stage)return {data:{user:{id:'student-a'}}};
+    started();
+    return new Promise(resolve=>{finish=resolve;});
+  };
+  client.rpc=async()=>({data:{enabled:true}});
+  const setting=data.createWarmUpSetting({expectedActorId:'student-a'});
+  const read=setting.read();
+  await waiting;
+  setting.destroy();
+  finish({data:{user:{id:'student-b'}}});
+  await read;
+  assert.deepEqual(changes,[{actorChanged:true}]);
+  unsubscribe();
+  client.auth.getSession=async()=>({data:{session:{user:{id:'student-b'}}}});
+  await data.sessionIdentity('student-a');
+  assert.equal(changes.length,1);
+});

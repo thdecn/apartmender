@@ -3,7 +3,7 @@ import { decodeSlotPlan } from "./teacher/slot-plan.js";
 import { decodeTeacherNotes, decodeNotePublication } from "./teacher/teacher-notes.js";
 import { createRecoveryProgress } from "./recovery-progress.js?auth=operator-onboarding-v1";
 import { createFingeringAdapter } from "./fingerings.js?visits=1";
-import { createWarmUpSetting as warmUpSetting, createEarTrainingSetting as earTrainingSetting } from "./student-visibility-setting.js?actorChange=1";
+import { activityActorChange, createWarmUpSetting as warmUpSetting, createEarTrainingSetting as earTrainingSetting } from "./student-visibility-setting.js?actorChange=1";
 
 import { authorizeFingeringVisit } from "./practice/fingering-visit.js";
 import { decodeStudentSlots } from "./practice/slot-read.js";
@@ -72,6 +72,14 @@ export function createBrowserData({
     }
   });
 
+  // The page can outlive a sheet, a setting, or a timed-out visit. Confirmed
+  // account changes belong to that page even after a caller stops waiting.
+  const practiceObservers = new Set();
+  function observePracticeActor(actor) {
+    if (!actor) return;
+    for (const observe of practiceObservers) observe(actor);
+  }
+
   return Object.freeze({
     acceptInvitation,
     establishPassword,
@@ -91,13 +99,16 @@ export function createBrowserData({
     sessionIdentity,
     ingestPractice,
     watchPracticeIdentity(expected, changed) {
-      const {data} = client.auth.onAuthStateChange((event, session) => {
-        const actor = session?.user?.id;
-        if (event === 'PASSWORD_RECOVERY' || actor !== expected) {
-          changed({actorChanged:Boolean(actor && actor !== expected)});
-        }
-      });
-      return () => data.subscription.unsubscribe();
+      function observe(actor, recovery = false) {
+        if (recovery || actor !== expected) changed(activityActorChange(actor,expected));
+      }
+      const {data} = client.auth.onAuthStateChange((event, session) =>
+        observe(session?.user?.id, event === 'PASSWORD_RECOVERY'));
+      practiceObservers.add(observe);
+      return () => {
+        practiceObservers.delete(observe);
+        data.subscription.unsubscribe();
+      };
     },
     async coordinationProgress(student, exercise, operation, signal, onRevalidate) {
       const name = operation ? 'apply_orange_progress_v1' : 'student_orange_progress_v1';
@@ -580,6 +591,7 @@ export function createBrowserData({
       const { data, error } = await client.auth.getSession();
       if (error) return { outcome: transientSessionError(error) ? "auth_unavailable" : "unauthenticated" };
       const userId = data?.session?.user?.id;
+      observePracticeActor(userId);
       if (expectedUserId && userId && userId !== expectedUserId) return {outcome:'identity_changed'};
       if (userId && pendingRecoveryProgress(userId)) return { outcome: "password_completion_required" };
       return typeof userId === "string" && userId
@@ -658,7 +670,11 @@ export function createBrowserData({
   }
 
   async function practiceSession() {
-    try { return await client.auth.getSession(); }
+    try {
+      const session = await client.auth.getSession();
+      if (!session.error) observePracticeActor(session.data?.session?.user?.id);
+      return session;
+    }
     catch (error) { return {error}; }
   }
 
@@ -774,6 +790,7 @@ export function createBrowserData({
         validatedUserId = null;
         return { outcome: "unauthenticated" };
       }
+      observePracticeActor(userId);
       validatedUserId = userId;
       return { outcome: "authenticated", userId };
     } catch {
