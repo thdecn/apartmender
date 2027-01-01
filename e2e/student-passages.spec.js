@@ -4148,3 +4148,37 @@ test('green recall cached receipt masks private Home when a late assignment read
   await expect(page.getByText('Recheck assignments')).toHaveCount(0);
   expect(await cached.count()).toBe(6);
 });
+
+test('green recall cached receipt detects a different Student during password setup',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true});
+  await page.evaluate(()=>{
+    const other=crypto.randomUUID();
+    sessionStorage.setItem('test-actor',other);
+    localStorage.setItem('apartmender-auth-session-recovery-'+other,JSON.stringify({version:1,operationId:'test',phase:'setup'}));
+  });
+  await cached.restore();
+  await expect(page.locator('#sync-status')).toContainText('Account has changed');
+  await expect(page.getByText('Recheck assignments')).toHaveCount(0);
+  await page.evaluate(()=>{sessionStorage.removeItem('test-actor');dispatchEvent(new Event('online'));});
+  expect(await cached.count()).toBe(6);
+});
+
+for(const outcome of ['switch','cutoff'])test('green recall cached receipt honors late Orange verification after Home '+outcome,async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true,withOrange:true});
+  await cached.restoreAndWaitForAssignments();
+  await page.route('**/rpc/student_practice_generation_v1',async route=>{
+    await page.evaluate(()=>{window.heldAuth=new Promise(r=>{window.finishOrange=r;});});
+    await route.fulfill({json:{contractVersion:1,outcome:'generation',credentialGeneration:outcome==='cutoff'?2:1}});
+  },{times:1});
+  await page.getByRole('button',{name:'Coordination & Continuity'}).click();
+  await page.waitForFunction(()=>Boolean(window.finishOrange));
+  await page.locator('#coordination').getByText('Home',{exact:true}).click();
+  await expect(page.locator('#home')).toBeVisible();
+  await page.evaluate(({outcome,student})=>{
+    delete window.heldAuth;
+    window.finishOrange({data:{session:{user:{id:outcome==='cutoff'?student:crypto.randomUUID()}}}});
+  },{outcome,student});
+  await expect(page.locator('#piece-list')).toBeEmpty();
+  await expect(page.getByText('Recheck assignments')).toHaveCount(0);
+  expect(await cached.count()).toBe(outcome==='cutoff'?0:6);
+});

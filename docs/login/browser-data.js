@@ -106,7 +106,7 @@ export function createBrowserData({
       // Hide the sheet before the account-bound slot read distinguishes a
       // reassignment from loss of access. Never downgrade a denial to retry.
       if (result.error?.code === '42501') return {outcome:'assignment_unavailable'};
-      const identity = await sessionIdentity();
+      const identity = await sessionIdentity(student);
       if (identity.outcome !== 'authenticated') return identity;
       if (identity.userId !== student) return {outcome:'identity_changed'};
       if (operation && result.error?.code === '22023') return {outcome:'rejected'};
@@ -129,8 +129,14 @@ export function createBrowserData({
 
   function visibilitySetting(factory, options) {
     const view = factory({ ...options, request: (name, args) => client.rpc(name, args),
-      identity: validateCurrentUser });
-    const subscription = client.auth.onAuthStateChange((event, session) => view.authChanged(event === "PASSWORD_RECOVERY" ? null : session?.user?.id ?? null));
+      identity: async () => {
+        const actor = await getAuthenticatedUser();
+        // Let the setting invalidate a confirmed different actor even when
+        // that actor still needs password setup. Never read their settings.
+        if (actor.outcome === 'authenticated' && actor.userId !== options.expectedActorId) return actor;
+        return requirePasswordSetup(actor);
+      } });
+    const subscription = client.auth.onAuthStateChange((event, session) => view.authChanged(event === "PASSWORD_RECOVERY" && session?.user?.id === options.expectedActorId ? null : session?.user?.id ?? null));
     return { ...view, destroy() { view.destroy(); subscription?.data?.subscription?.unsubscribe(); } };
   }
 
@@ -437,7 +443,10 @@ export function createBrowserData({
   }
 
   async function validateCurrentUser() {
-    const current = await getAuthenticatedUser();
+    return requirePasswordSetup(await getAuthenticatedUser());
+  }
+
+  function requirePasswordSetup(current) {
     return current.outcome === "authenticated" && pendingRecoveryProgress(current.userId)
       ? { outcome: "password_completion_required" } : current;
   }
@@ -507,7 +516,7 @@ export function createBrowserData({
     // An explicit practice denial must block the visible exercise without waiting
     // for a second local session lookup. Successful reads still verify identity.
     if (immediateDenial && ['unauthenticated','account_denied'].includes(result.outcome)) return result;
-    const identity = await sessionIdentity();
+    const identity = await sessionIdentity(expectedUserId);
     if (identity.outcome === "auth_unavailable") {
       if (recoveryPending()) return {outcome:"password_completion_required"};
       // Preserve explicit denials and offline failures. Successful private reads
@@ -566,11 +575,12 @@ export function createBrowserData({
         : null);
   }
 
-  async function sessionIdentity() {
+  async function sessionIdentity(expectedUserId) {
     try {
       const { data, error } = await client.auth.getSession();
       if (error) return { outcome: transientSessionError(error) ? "auth_unavailable" : "unauthenticated" };
       const userId = data?.session?.user?.id;
+      if (expectedUserId && userId && userId !== expectedUserId) return {outcome:'identity_changed'};
       if (userId && pendingRecoveryProgress(userId)) return { outcome: "password_completion_required" };
       return typeof userId === "string" && userId
         ? { outcome: "authenticated", userId }

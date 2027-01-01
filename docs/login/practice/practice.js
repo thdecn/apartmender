@@ -85,9 +85,7 @@ async function initialize() {
   }
   // A masked page waits for password setup. A live page hands off to Login.
   async function checkIdentity(stale, {masked = false} = {}) {
-    const session = await browserData.sessionIdentity();
-    const status = session.outcome === 'authenticated' && session.userId !== currentUserId
-      ? 'identity_changed' : session.outcome;
+    const {outcome:status} = await browserData.sessionIdentity(currentUserId);
     if (stale()) {
       guardActor(status);
       return 'blocked';
@@ -202,9 +200,7 @@ async function initialize() {
       if (accessBlocked) {
         // Recovery can also invalidate the activity subscriptions. Never
         // reopen that page. Retry only the original receipt after verification.
-        const result = await browserData.readPracticeGeneration(currentUserId);
-        if (result.outcome === 'generation_loaded') verifyReceiptGeneration(result.credentialGeneration, !stale());
-        guardActor(result.outcome);
+        const result = await readVerifiedGeneration(currentUserId, undefined, () => !stale());
         if (superseded()) return;
         if (practiceAccessLost(result.outcome)) recovery.begin();
         setRecheck(Boolean(recall?.hasPending()), restoreCachedPractice);
@@ -700,33 +696,32 @@ async function initialize() {
     retryHome();
   });
   retrySync.addEventListener("click", () => { void syncAll().catch(() => {}); });
-  function verifyReceiptGeneration(generation, currentRead) {
-    // A verified cutoff applies even after a retry supersedes this read.
-    // Only the current request can authorize a write to the original journal.
-    observeGeneration(generation);
-    if (currentRead && recoveringReceipt() && generation === homeGeneration) recovery.confirmAccess();
+  // Check revocation and account switches even for a cancelled sheet.
+  // Only a current read can authorize a write to the original journal.
+  async function readVerifiedGeneration(student, signal, currentRead = canContinue) {
+    const result = await browserData.readPracticeGeneration(student, signal);
+    guardActor(result.outcome);
+    if (result.outcome === 'generation_loaded') {
+      observeGeneration(result.credentialGeneration);
+      if (!signal?.aborted && currentRead() && recoveringReceipt()
+          && result.credentialGeneration === homeGeneration) recovery.confirmAccess();
+    }
+    return result;
   }
+  const sheetData = {...browserData, readPracticeGeneration:readVerifiedGeneration};
   const authorization = () => createPracticeStart({
     readAssignments: readPlan,
-    async readGeneration(signal) {
-      const result = await browserData.readPracticeGeneration(current.userId, signal);
-      guardActor(result.outcome);
-      if (result.outcome === 'generation_loaded') {
-        verifyReceiptGeneration(result.credentialGeneration, !signal?.aborted && canContinue());
-      }
-      return result;
-    },
+    readGeneration: signal => readVerifiedGeneration(current.userId, signal),
     initialGeneration: generationRead.credentialGeneration,
     durable: !memoryOnly,
   });
   let authorizeStart = authorization();
   async function openJournal(signal) {
-    const fresh = await verifiedGeneration(browserData, current.userId, signal, onRecorderStatus);
+    const fresh = await verifiedGeneration(sheetData, current.userId, signal, onRecorderStatus);
     if (fresh === null) {
       if (!accessBlocked) pieceStatus.textContent = 'Reconnect to load progress.';
       return null;
     }
-    verifyReceiptGeneration(fresh, canContinue());
     if (accessBlocked) return null;
     if (fresh !== attempts.generation) {
       attempts = attemptJournal(current.userId, fresh);
@@ -798,7 +793,7 @@ async function initialize() {
       try {
         materialOpen = piece.sheet === 'material';
         const visit = piece.sheet === "material" ? materialVisit : coordinationVisit;
-        activeSheet = visit({piece, lifecycle:this, browserData, student:current.userId,
+        activeSheet = visit({piece, lifecycle:this, browserData:sheetData, student:current.userId,
           controller:sheetController, generation:generationRead.credentialGeneration, openJournal, onAccessLost:onRecorderStatus, checkDeniedSlot});
         await activeSheet;
       } finally {
