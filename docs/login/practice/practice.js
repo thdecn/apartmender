@@ -187,14 +187,9 @@ async function initialize() {
         // Recovery can also invalidate the activity subscriptions. Never
         // reopen that page. Retry only the original receipt after verification.
         const result = await browserData.readPracticeGeneration(currentUserId);
+        if (result.outcome === 'generation_loaded') verifyReceiptGeneration(result.credentialGeneration, !stale());
         if (stale()) return;
         if (result.outcome === 'identity_changed') return onRecorderStatus(result.outcome,true);
-        if (result.outcome === 'generation_loaded') {
-          observeGeneration(result.credentialGeneration);
-          if (result.credentialGeneration === homeGeneration) {
-            recovery.confirmAndSave();
-          }
-        }
         setRecheck(Boolean(recall?.hasPending()), restoreCachedPractice);
         return;
       }
@@ -678,16 +673,18 @@ async function initialize() {
     retryHome();
   });
   retrySync.addEventListener("click", () => { void syncAll().catch(() => {}); });
+  function verifyReceiptGeneration(generation, currentRead) {
+    // A verified cutoff applies even after a retry supersedes this read.
+    // Only the current request can authorize a write to the original journal.
+    observeGeneration(generation);
+    if (currentRead && recoveringReceipt() && generation === homeGeneration) recovery.confirmAndSave();
+  }
   const authorization = () => createPracticeStart({
     readAssignments: readPlan,
     async readGeneration(signal) {
       const result = await browserData.readPracticeGeneration(current.userId, signal);
       if (result.outcome === 'generation_loaded') {
-        observeGeneration(result.credentialGeneration);
-        // Starting a slot supersedes the Home read. Only a fresh, scoped
-        // generation response can verify the receipt here, never offline fallback.
-        if (!signal?.aborted && canContinue() && recoveringReceipt()
-            && result.credentialGeneration === homeGeneration) recovery.confirmAndSave();
+        verifyReceiptGeneration(result.credentialGeneration, !signal?.aborted && canContinue());
       }
       return result;
     },
@@ -701,7 +698,7 @@ async function initialize() {
       if (!accessBlocked) pieceStatus.textContent = 'Reconnect to load progress.';
       return null;
     }
-    observeGeneration(fresh);
+    verifyReceiptGeneration(fresh, canContinue());
     if (accessBlocked) return null;
     if (fresh !== attempts.generation) {
       attempts = attemptJournal(current.userId, fresh);
@@ -838,6 +835,8 @@ async function initialize() {
     },
     openVisit: async (piece, signal, authority) => {
       if (authority.outcome === "archived") {
+        // Archived is returned only after a fresh actor-scoped assignment read.
+        if (recoveringReceipt()) recovery.confirmAndSave();
         practiceHost.updatePieces(assignmentHome(authority.assignments));
         pieceStatus.textContent = piece.instructionId ? "The assignments changed. Choose a current slot." : "This Piece is no longer assigned.";
         return false;

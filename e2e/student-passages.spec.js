@@ -3735,10 +3735,11 @@ test('green recall a verified peer cutoff retires pending receipts before they c
   expect(await page.evaluate(k=>Object.keys(localStorage).filter(key=>key.startsWith(k)),recallKey)).toEqual([]);
 });
 
-async function cacheUnsavedSet(page,{pauseAndReturnHome=false,storageBlocked=false,withMaterial=false}={}) {
+async function cacheUnsavedSet(page,{pauseAndReturnHome=false,storageBlocked=false,withMaterial=false,withOrange=false}={}) {
   await enableRecall(page);
   const material=withMaterial ? await assignMaterial(page) : null;
-  if(!withMaterial)await page.clock.install();
+  if(withOrange)await assignCoordination(page,false);
+  else if(!withMaterial)await page.clock.install();
   await startTimedRed(page,1000);
   await page.evaluate(seedRecallTurn,{key:recallKey,count:6,notify:false});
   await page.evaluate(key=>{
@@ -4055,15 +4056,43 @@ for(const outage of ['503','55000','visibility'])test('green recall cached recei
   await cached.recoverAndReload();
 });
 
-test('green recall cached receipt saves when fresh slot authorization supersedes Home',async({page})=>{
-  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
+for(const visit of ['red','orange','archived'])test('green recall cached receipt saves when a slot supersedes Home '+visit,async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true,withOrange:visit==='orange'});
   const endpoint='**/rpc/student_practice_slots_v1';
   const {held,release}=delayedResponse(page);
   await page.route(endpoint,async route=>{await held;await route.fallback();},{times:1});
   const request=page.waitForRequest(endpoint);
   await cached.restore();
   await request;
-  await startTimedRed(page);
+  if(visit==='orange'){
+    await page.getByRole('button',{name:'Coordination & Continuity'}).click();
+    await expect(page.locator('#coordination').getByText('Ready',{exact:true})).toBeVisible();
+  }else if(visit==='archived'){
+    slots[0]=null;
+    await redExerciseButton(page).click();
+    await expect(page.getByText('The assignments changed. Choose a current slot.')).toBeVisible();
+    slots[0]=redSlot();
+  }else await startTimedRed(page);
   release();
   await cached.recoverAndReload();
+});
+
+test('green recall cached receipt honors a verified cutoff from a superseded retry',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
+  await notifyPasswordRecovery(page);
+  const endpoint='**/rpc/student_practice_generation_v1';
+  const {held,release}=delayedResponse(page);
+  let queries=0;
+  await page.route(endpoint,async route=>{
+    if(++queries>1)return route.fulfill({status:503,json:{code:'503'}});
+    await held;
+    await route.fulfill({json:{contractVersion:1,outcome:'generation',credentialGeneration:2}});
+  });
+  await cached.restore();
+  await expect.poll(()=>queries).toBe(1);
+  await page.getByText('Recheck assignments').click();
+  await expect.poll(()=>queries).toBe(2);
+  release();
+  await expect.poll(cached.count).toBe(0);
+  await expect(page.getByText('Recheck assignments')).toHaveCount(0);
 });
