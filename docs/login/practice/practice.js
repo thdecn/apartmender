@@ -64,9 +64,14 @@ async function initialize() {
       return this.phase === 'verified' || (!persisted && this.phase === 'local');
     },
     begin() { this.phase = 'checking'; },
-    confirmAndSave(phase = 'verified') {
-      this.phase = phase;
-      if (recall?.hasPending()) recall.saveBeforeDeparture();
+    savePending() { if (recall?.hasPending()) recall.saveBeforeDeparture(); },
+    confirmLocal() {
+      if (this.phase !== 'verified') this.phase = 'local';
+      this.savePending();
+    },
+    confirmAccess() {
+      this.phase = 'verified';
+      this.savePending();
     },
     clear() { this.phase = 'idle'; },
   };
@@ -85,6 +90,7 @@ async function initialize() {
     const status = session.outcome === 'authenticated' && session.userId !== currentUserId
       ? 'identity_changed' : session.outcome;
     if (status === 'authenticated') return 'verified';
+    if (status !== 'auth_unavailable' && recoveringReceipt()) recovery.begin();
     if (status === 'auth_unavailable' || (masked && status === 'password_completion_required')) return 'retry';
     if (!accessBlocked || status === 'identity_changed') onRecorderStatus(status, masked ? "restore" : "local");
     return 'blocked';
@@ -171,10 +177,11 @@ async function initialize() {
   });
   async function restoreCachedPractice() {
     const attempt = ++restoreAttempt;
-    const stale = () => attempt !== restoreAttempt || leaving || (accessBlocked && !recall?.hasPending());
+    const superseded = () => attempt !== restoreAttempt || leaving;
+    const stale = () => superseded() || (accessBlocked && !recall?.hasPending());
     if (stale()) return;
     if (recall?.hasPending()) {
-      recovery.begin();
+      if (!recovery.active) recovery.begin();
       setRecheck(true, restoreCachedPractice);
     }
     // Close the interrupted timer even if checking the login stalls.
@@ -194,14 +201,15 @@ async function initialize() {
         // reopen that page. Retry only the original receipt after verification.
         const result = await browserData.readPracticeGeneration(currentUserId);
         if (result.outcome === 'generation_loaded') verifyReceiptGeneration(result.credentialGeneration, !stale());
-        if (stale()) return;
+        if (superseded()) return;
         if (result.outcome === 'identity_changed') return onRecorderStatus(result.outcome,'restore');
+        if (practiceAccessLost(result.outcome)) recovery.begin();
         setRecheck(Boolean(recall?.hasPending()), restoreCachedPractice);
         return;
       }
       // A suspended recall may have kept a receipt in memory through pagehide.
       // Only retry it for the same Student, even when no prompt will open.
-      recovery.confirmAndSave('local');
+      recovery.confirmLocal();
     }
     if (idleHome) {
       pageDeparted = false;
@@ -653,21 +661,21 @@ async function initialize() {
       // A local receipt can be saved offline before assignments are available.
       const result = await checkIdentity(stale);
       if (stale() || result === 'blocked') return;
-      if (result === 'verified') recovery.confirmAndSave('local');
+      if (result === 'verified') recovery.confirmLocal();
     }
     const latest = await readPlan();
     if (stale()) return;
     if (applyAssignmentRead(latest) && recovery.active) {
       // A real reload destroys memory. After verification, try storage again
       // on departure even if the last write still failed.
-      recovery.confirmAndSave();
+      recovery.confirmAccess();
       restoreVerifiedHome();
     } else if (!practiceAccessLost(latest.outcome) && recoveringReceipt()) {
       // A completed offline read cannot reveal assignments. A fresh identity
       // check can still authorize a local write for the original Student.
       const result = await checkIdentity(stale);
       if (stale() || result !== 'verified') return;
-      recovery.confirmAndSave();
+      recovery.confirmAccess();
     }
   }
 
@@ -683,7 +691,7 @@ async function initialize() {
     // A verified cutoff applies even after a retry supersedes this read.
     // Only the current request can authorize a write to the original journal.
     observeGeneration(generation);
-    if (currentRead && recoveringReceipt() && generation === homeGeneration) recovery.confirmAndSave();
+    if (currentRead && recoveringReceipt() && generation === homeGeneration) recovery.confirmAccess();
   }
   const authorization = () => createPracticeStart({
     readAssignments: readPlan,
@@ -842,7 +850,7 @@ async function initialize() {
     openVisit: async (piece, signal, authority) => {
       if (authority.outcome === "archived") {
         // Archived is returned only after a fresh actor-scoped assignment read.
-        if (recoveringReceipt()) recovery.confirmAndSave();
+        if (recoveringReceipt()) recovery.confirmAccess();
         practiceHost.updatePieces(assignmentHome(authority.assignments));
         pieceStatus.textContent = piece.instructionId ? "The assignments changed. Choose a current slot." : "This Piece is no longer assigned.";
         return false;

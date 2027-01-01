@@ -3768,9 +3768,7 @@ async function cacheUnsavedSet(page,{pauseAndReturnHome=false,storageBlocked=fal
     if(!pauseAndReturnHome)await expect(dialog).toContainText('from memory');
     await expect.poll(count).toBe(7);
     if(pauseAndReturnHome)await expect(dialog).toBeHidden();
-    await page.reload();
-    await expect(dialog).toContainText('from memory');
-    expect(await count()).toBe(7);
+    await expectReloaded();
   }
   async function restoreUntil(endpoint,options){
     const release=await holdRequest(page,endpoint,options);
@@ -3781,6 +3779,9 @@ async function cacheUnsavedSet(page,{pauseAndReturnHome=false,storageBlocked=fal
   }
   async function recoverAndReload(){
     await page.evaluate(()=>window.recoverStorage());
+    await expectReloaded();
+  }
+  async function expectReloaded(){
     await page.reload();
     await expect(dialog).toContainText('from memory');
     expect(await count()).toBe(7);
@@ -3929,6 +3930,7 @@ test('green recall cached receipt keeps a signed-out page empty until same-stude
   expect(await cached.count()).toBe(6);
   await page.evaluate(()=>{delete window.heldAuth;});
   await page.getByText('Recheck assignments').click();
+  await expect(page.getByText('Recheck assignments')).toHaveCount(0);
   await cached.expectSavedOnce();
 });
 
@@ -4016,15 +4018,22 @@ test('green recall cached receipt saves on real reload after assignments are ver
   await cached.recoverAndReload();
 });
 
-test('green recall cached receipt saves on reload after masked generation verification',async({page})=>{
+for(const retry of [false,true])test('green recall cached receipt saves on reload after masked generation verification, retry='+retry,async({page})=>{
   const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
   await notifyPasswordRecovery(page);
-  const release=await cached.restoreUntil('**/rpc/student_practice_generation_v1');
+  const endpoint='**/rpc/student_practice_generation_v1';
+  const release=await cached.restoreUntil(endpoint,{times:1});
   await page.evaluate(()=>{window.failedSetWrite=false;});
   release();
   await page.waitForFunction(()=>window.failedSetWrite);
   await expect(page.locator('#pieces-section')).toBeHidden();
-  await cached.recoverAndReload();
+  if(!retry)return cached.recoverAndReload();
+  const finish=await holdRequest(page,endpoint,{times:1});
+  const request=page.waitForRequest(endpoint);
+  await page.getByText('Recheck assignments').click();
+  await request;
+  try { await cached.recoverAndReload(); }
+  finally { finish(); }
 });
 
 for(const outage of ['503','55000','visibility'])test('green recall cached receipt saves on reload after assignment outage '+outage,async({page})=>{
