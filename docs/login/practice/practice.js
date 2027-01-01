@@ -58,7 +58,11 @@ async function initialize() {
   const recheckAssignmentsButton = document.createElement("button");
   recheckAssignmentsButton.className = "text-btn";
   recheckAssignmentsButton.textContent = "Recheck assignments";
-  recheckAssignmentsButton.onclick = () => void (retryRestore ? restoreCachedPractice() : refreshHome());
+  function retryHome() {
+    if (retryRestore) void restoreCachedPractice();
+    else void refreshHome();
+  }
+  recheckAssignmentsButton.onclick = retryHome;
   const canContinue = () => !leaving && !accessBlocked && !pageDeparted;
   const fingeringCard = createFingeringCard({ browserData, visitContext: () => ({visitToken, expectedActorId:currentUserId}) });
   function closeVisit() {
@@ -126,7 +130,7 @@ async function initialize() {
     if (idleHome || recall?.hasPending()) {
       const session = await browserData.sessionIdentity();
       if (restoring !== departure || accessBlocked || leaving) return;
-      if (session.outcome === 'auth_unavailable') {
+      if (session.outcome !== 'authenticated' && (recall?.hasPending() || session.outcome === 'auth_unavailable')) {
         retryRestore = true;
         piecesSection.before(recheckAssignmentsButton);
         return;
@@ -580,8 +584,7 @@ async function initialize() {
   };
   window.addEventListener("online", () => {
     void syncAll().catch(() => {});
-    if (retryRestore) void restoreCachedPractice();
-    else void refreshHome();
+    retryHome();
   });
   retrySync.addEventListener("click", () => { void syncAll().catch(() => {}); });
   const authorization = () => createPracticeStart({

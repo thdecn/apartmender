@@ -3733,62 +3733,93 @@ test('green recall a verified peer cutoff retires pending receipts before they c
   expect(await page.evaluate(k=>Object.keys(localStorage).filter(key=>key.startsWith(k)),recallKey)).toEqual([]);
 });
 
-for(const route of ['visit','home','changed login','temporary login error','second departure']) {
-  test('green recall cached receipt after storage failure, '+route,async({page})=>{
-    await page.clock.install();
-    await enableRecall(page);
-    await startTimedRed(page,1000);
-    await page.evaluate(seedRecallTurn,{key:recallKey,count:6,notify:false});
-    await page.evaluate(key=>{
-      const write=Storage.prototype.setItem;
-      Storage.prototype.setItem=function(name,value){
-        if(name.startsWith(key+'set:'))throw Error('quota');
-        return write.call(this,name,value);
-      };
-      window.recoverStorage=()=>{Storage.prototype.setItem=write;};
-    },recallKey);
-    await page.clock.fastForward(120000);
-    const dialog=page.locator('dialog.green-recall');
-    await expect(dialog).toContainText('could not be saved');
-    if(route!=='visit'){
-      await dialog.getByText('Pause recall for this tab').click();
-      await page.locator('#home-btn').click();
-      await expect(page.locator('#home')).toBeVisible();
-    }
-    await page.evaluate(route=>{
-      dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
-      window.recoverStorage();
-      if(route==='changed login')sessionStorage.setItem('test-actor',crypto.randomUUID());
-      if(route==='second departure')window.heldAuth=new Promise(r=>{window.finishRestore=r;});
-      if(route==='temporary login error')window.heldAuth={error:{status:503}};
-      dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
-    },route);
-    const count=()=>page.evaluate(k=>Object.keys(localStorage).filter(key=>key.startsWith(k+'set:')).length,recallKey);
-    if(route==='second departure'){
-      await page.evaluate(student=>{
-        dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
-        window.finishRestore({data:{session:{user:{id:student}}}});
-      },student);
-      await expect(page.locator('#pieces-section')).toBeHidden();
-      expect(await count()).toBe(6);
-      await page.evaluate(()=>dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
-    }
-    if(route==='changed login'){
-      await expect(page.locator('#sync-status')).toContainText('Sign in again');
-      expect(await count()).toBe(6);
-      await expect(dialog).toBeHidden();
-      return;
-    }
-    if(route==='temporary login error'){
-      await expect(page.locator('#pieces-section')).toBeHidden();
-      expect(await count()).toBe(6);
-      await page.evaluate(()=>{delete window.heldAuth;dispatchEvent(new Event('online'));});
-    }
+async function cacheUnsavedSet(page,{pause=false}={}) {
+  await page.clock.install();
+  await enableRecall(page);
+  await startTimedRed(page,1000);
+  await page.evaluate(seedRecallTurn,{key:recallKey,count:6,notify:false});
+  await page.evaluate(key=>{
+    const write=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(name,value){
+      if(name.startsWith(key+'set:'))throw Error('quota');
+      return write.call(this,name,value);
+    };
+    window.recoverStorage=()=>{Storage.prototype.setItem=write;};
+  },recallKey);
+  await page.clock.fastForward(120000);
+  const dialog=page.locator('dialog.green-recall');
+  await expect(dialog).toContainText('could not be saved');
+  if(pause){
+    await dialog.getByText('Pause recall for this tab').click();
+    await page.locator('#home-btn').click();
+    await expect(page.locator('#home')).toBeVisible();
+  }
+  await page.evaluate(()=>{
+    dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+    window.recoverStorage();
+  });
+  const count=()=>page.evaluate(k=>Object.keys(localStorage).filter(key=>key.startsWith(k+'set:')).length,recallKey);
+  const restore=()=>page.evaluate(()=>dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+  async function expectSavedOnce(){
     await expect.poll(count).toBe(7);
-    if(route==='visit')await expect(dialog).toContainText('from memory');
-    else await expect(dialog).toBeHidden();
+    if(pause)await expect(dialog).toBeHidden();
+    else await expect(dialog).toContainText('from memory');
     await page.reload();
     await expect(dialog).toContainText('from memory');
     expect(await count()).toBe(7);
-  });
+  }
+  return {count,restore,expectSavedOnce};
 }
+
+for(const pause of [false,true])test('green recall cached receipt after storage failure, pause='+pause,async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pause});
+  await cached.restore();
+  await cached.expectSavedOnce();
+});
+
+test('green recall cached receipt stays hidden after an actor change',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pause:true});
+  await page.evaluate(()=>sessionStorage.setItem('test-actor',crypto.randomUUID()));
+  await cached.restore();
+  await expect(page.locator('#sync-status')).toContainText('Sign in again');
+  expect(await cached.count()).toBe(6);
+  await expect(page.locator('dialog.green-recall')).toBeHidden();
+});
+
+test('green recall cached receipt survives another departure before verification',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pause:true});
+  await page.evaluate(()=>{window.heldAuth=new Promise(r=>{window.finishRestore=r;});});
+  await cached.restore();
+  await page.evaluate(student=>{
+    dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+    window.finishRestore({data:{session:{user:{id:student}}}});
+  },student);
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  expect(await cached.count()).toBe(6);
+  await cached.restore();
+  await cached.expectSavedOnce();
+});
+
+test('green recall cached receipt retries a temporary login error on reconnect',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pause:true});
+  await page.evaluate(()=>{window.heldAuth={error:{status:503}};});
+  await cached.restore();
+  await expect(page.getByText('Recheck assignments')).toBeVisible();
+  expect(await cached.count()).toBe(6);
+  await page.evaluate(()=>{delete window.heldAuth;dispatchEvent(new Event('online'));});
+  await cached.expectSavedOnce();
+});
+
+test('green recall cached receipt waits for same-student password recovery',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pause:true});
+  const recovery='apartmender-auth-session-recovery-'+student;
+  await page.evaluate(k=>localStorage.setItem(k,JSON.stringify({version:1,operationId:'test',phase:'setup'})),recovery);
+  await cached.restore();
+  const retry=page.getByText('Recheck assignments');
+  await expect(retry).toBeVisible();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  expect(await cached.count()).toBe(6);
+  await page.evaluate(k=>localStorage.removeItem(k),recovery);
+  await retry.click();
+  await cached.expectSavedOnce();
+});
