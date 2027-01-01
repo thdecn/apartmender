@@ -2,7 +2,7 @@ import { isUuid } from '../teacher/teacher-practice.js';
 
 // Bound the whole entry handshake while the recorder holds the Student's Practice lock.
 // An RPC can commit despite a timeout. Close a token even when its reply arrives late.
-export async function authorizeFingeringVisit({piece, eventId, generation, actor}, {request, identity, close, timeoutMs = 15000}) {
+export async function authorizeFingeringVisit({piece, eventId, generation, actor}, {request, identity, close, observeGeneration, timeoutMs = 15000}) {
   const {notation} = piece;
   if (!/^sha256:[a-f0-9]{64}$/.test(notation?.editionId) || !/^[a-f0-9]{64}$/.test(notation?.descriptor?.sha256)
     || notation.version !== 'sha256:'+notation.descriptor.sha256) return {outcome:'edition_not_supported'};
@@ -26,9 +26,13 @@ export async function authorizeFingeringVisit({piece, eventId, generation, actor
     if (data.outcome === 'edition_not_supported') return {outcome:data.outcome};
     if (data.outcome !== 'opened' || !isUuid(data.visitToken)) return {outcome:'visit_unavailable'};
     pendingToken = data.visitToken;
-    if (controller.signal.aborted || data.assignmentId !== piece.assignmentId || data.instructionId !== piece.instructionId
-      || data.editionId !== notation.editionId || data.credentialGeneration !== generation
-      || data.hands !== piece.hands || data.firstBar !== piece.firstBar || data.lastBar !== piece.lastBar) {
+    const matches = data.assignmentId === piece.assignmentId && data.instructionId === piece.instructionId
+      && data.editionId === notation.editionId && data.hands === piece.hands
+      && data.firstBar === piece.firstBar && data.lastBar === piece.lastBar;
+    if (matches && Number.isSafeInteger(data.credentialGeneration) && data.credentialGeneration > generation) {
+      observeGeneration?.(data.credentialGeneration);
+    }
+    if (!matches || controller.signal.aborted || data.credentialGeneration !== generation) {
       discardToken();
       return {outcome:'visit_denied'};
     }

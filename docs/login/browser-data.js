@@ -5,7 +5,7 @@ import { createRecoveryProgress } from "./recovery-progress.js?auth=operator-onb
 import { createFingeringAdapter } from "./fingerings.js?visits=1";
 import { activityActorChange, createWarmUpSetting as warmUpSetting, createEarTrainingSetting as earTrainingSetting } from "./student-visibility-setting.js?actorChange=1";
 
-import { authorizeFingeringVisit } from "./practice/fingering-visit.js";
+import { authorizeFingeringVisit } from "./practice/fingering-visit.js?observeGeneration=1";
 import { decodeStudentSlots } from "./practice/slot-read.js";
 
 const authRedirectKeys = ["type", "access_token", "refresh_token", "error", "error_code"];
@@ -154,9 +154,9 @@ export function createBrowserData({
     return { ...view, destroy() { view.destroy(); subscription?.data?.subscription?.unsubscribe(); } };
   }
 
-  function openFingeringVisit(piece, eventId, generation, actor) {
+  function openFingeringVisit(piece, eventId, generation, actor, observeGeneration) {
     return authorizeFingeringVisit({piece,eventId,generation,actor}, {
-      identity:() => sessionIdentity(actor),
+      observeGeneration, identity:() => sessionIdentity(actor),
       request:(args,signal) => practiceRpc(actor,'student_open_fingering_visit_v1',args,signal),
       close:token => closeFingeringVisit(token,actor),
     });

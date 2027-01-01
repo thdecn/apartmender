@@ -3792,7 +3792,11 @@ async function cacheUnsavedSet(page,{pauseAndReturnHome=false,storageBlocked=fal
     await action();
     await page.waitForFunction(button=>!button.isConnected,priorButton);
   }
-  return {count,restore,restoreUntil,expectSavedOnce,recoverAndReload,restoreAndWaitForAssignments,material};
+  async function expectReceiptRetired(){
+    await expect(page.locator('#sync-status')).toContainText('Sign in again');
+    await expect(page.getByText('Recheck assignments')).toHaveCount(0);
+  }
+  return {count,restore,restoreUntil,expectReceiptRetired,expectSavedOnce,recoverAndReload,restoreAndWaitForAssignments,material};
 }
 
 for(const pauseAndReturnHome of [false,true])test('green recall cached receipt after storage failure, pauseAndReturnHome='+pauseAndReturnHome,async({page})=>{
@@ -3887,8 +3891,7 @@ test('green recall cached receipt retires if the assignment read confirms a diff
   const release=await cached.restoreUntil('**/rpc/student_practice_slots_v1');
   await page.evaluate(()=>sessionStorage.setItem('test-actor',crypto.randomUUID()));
   release();
-  await expect(page.locator('#sync-status')).toContainText('Sign in again');
-  await expect(page.getByText('Recheck assignments')).toHaveCount(0);
+  await cached.expectReceiptRetired();
   await page.evaluate(()=>{
     sessionStorage.removeItem('test-actor');
     window.recoverStorage();
@@ -3919,8 +3922,7 @@ for(const action of ['toggle','slot'])test('green recall cached receipt retires 
   await page.evaluate(()=>sessionStorage.setItem('test-actor',crypto.randomUUID()));
   if(action==='toggle')await page.getByLabel('Interleave green practice').uncheck();
   else await redExerciseButton(page).click();
-  await expect(page.locator('#sync-status')).toContainText('Sign in again');
-  await expect(page.getByText('Recheck assignments')).toHaveCount(0);
+  await cached.expectReceiptRetired();
   expect(await cached.count()).toBe(6);
 });
 
@@ -3967,8 +3969,7 @@ test('green recall cached receipt retires on a verified activity actor change',a
     window.testUser={id:crypto.randomUUID()};
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  await expect(page.locator('#sync-status')).toContainText('Sign in again');
-  await expect(page.getByText('Recheck assignments')).toHaveCount(0);
+  await cached.expectReceiptRetired();
   release();
   expect(await cached.count()).toBe(6);
 });
@@ -4164,14 +4165,19 @@ test('green recall cached receipt detects a different Student during password se
   expect(await cached.count()).toBe(6);
 });
 
-for(const outcome of ['switch','cutoff','progress','visit','timeout'])test('green recall cached receipt honors late sheet verification after Home '+outcome,async({page})=>{
-  const visit=outcome==='visit'||outcome==='timeout';
+for(const outcome of ['switch','cutoff','progress','visit','timeout','visit-cutoff'])test('green recall cached receipt honors late sheet verification after Home '+outcome,async({page})=>{
+  const visit=['visit','timeout','visit-cutoff'].includes(outcome);
   const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true,withOrange:!visit});
   if(visit)slots[2]=makeSlot(2,'left',4,6);
   await cached.restoreAndWaitForAssignments();
   const progress=outcome==='progress';
   const endpoint=visit?'**/rpc/student_open_fingering_visit_v1':progress?'**/rpc/student_orange_progress_v1':'**/rpc/student_practice_generation_v1';
   await page.route(endpoint,async route=>{
+    if(outcome==='visit-cutoff'){
+      const args=route.request().postDataJSON();
+      return route.fulfill({json:{contractVersion:1,outcome:'opened',...slots[2],visitToken:crypto.randomUUID(),
+        editionId:args.requested_edition_id,credentialGeneration:2}});
+    }
     await page.evaluate(()=>{
       const held=new Promise(r=>{window.finishLookup=r;});
       Object.defineProperty(window,'heldAuth',{configurable:true,get(){
@@ -4184,6 +4190,12 @@ for(const outcome of ['switch','cutoff','progress','visit','timeout'])test('gree
     await route.fulfill({json:{contractVersion:1,outcome:'generation',credentialGeneration:outcome==='cutoff'?2:1}});
   },{times:1});
   await page.getByRole('button',{name:visit?/Slot 3 .*Left hand/:'Coordination & Continuity'}).click();
+  if(outcome==='visit-cutoff'){
+    await expect.poll(cached.count).toBe(0);
+    await page.evaluate(()=>{window.recoverStorage();dispatchEvent(new PageTransitionEvent('pagehide'));});
+    expect(await cached.count()).toBe(0);
+    return;
+  }
   await page.waitForFunction(()=>window.checkingLogin);
   if(outcome==='cutoff')await expect.poll(cached.count).toBe(0);
   else if(outcome==='timeout')await page.clock.fastForward(16000);

@@ -881,7 +881,7 @@ async function initialize() {
         // waiting, but the next start must follow the bounded prior request.
         const start = previousVisitStart.then(async () => {
           if (signal?.aborted || !canContinue() || !timing.owns()) return {outcome:'cancelled'};
-          const result = await browserData.openFingeringVisit(piece, eventId, authority.credentialGeneration, currentUserId);
+          const result = await browserData.openFingeringVisit(piece, eventId, authority.credentialGeneration, currentUserId, observeGeneration);
           // A late response owns only its own token, never a later visit.
           if (signal?.aborted && result.outcome === "opened") void browserData.closeFingeringVisit(result.visitToken, currentUserId);
           return result;
