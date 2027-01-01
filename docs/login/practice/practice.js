@@ -8,7 +8,7 @@ import { attemptJournal, hasMemoryAttempts } from './coordination/attempts.js?re
 import { materialVisit } from './material.js?sharedIdentity=1';
 import { mountRecall } from './green-recall.js';
 import { manualRetryUnavailable } from "../../practice-pause.js";
-import { coordinationVisit } from './coordination/visit.js?handoff=1&recovery=1&recall=1';
+import { coordinationVisit } from './coordination/visit.js?handoff=1&recovery=1&recall=1&sharedIdentity=1';
 import { browserData } from "../supabase.js?auth=operator-onboarding-v1&passages=1&visits=1&coordination=1&actorChange=1";
 import { mountPractice } from "../../practice-host.js?passages=1&focus=1&coordination=2&material=1&handoff=1&recovery=1&recall=1";
 import { buildAssignmentHome, studentComments } from "./student-home.js?passages=1&visits=1&focus=1&coordination=2&material=1";
@@ -70,7 +70,7 @@ async function initialize() {
       if (this.phase !== 'verified') this.phase = 'local';
       this.savePending();
     },
-    verifyAndRetrySave() {
+    saveAndAllowCachedDeparture() {
       this.phase = 'verified';
       this.savePending();
     },
@@ -100,10 +100,10 @@ async function initialize() {
     if (recoveringReceipt()) recovery.begin();
     onRecorderStatus(status,{origin:status === 'unauthenticated' ? 'auth' : 'local'});
   }
-  function retryHome() {
+  function runCurrentRetry() {
     void retryAction();
   }
-  recheckAssignmentsButton.onclick = retryHome;
+  recheckAssignmentsButton.onclick = runCurrentRetry;
   const canContinue = () => !leaving && !accessBlocked && !pageDeparted;
   const fingeringCard = createFingeringCard({ browserData, visitContext: () => ({visitToken, expectedActorId:currentUserId}) });
   function closeVisit() {
@@ -382,7 +382,12 @@ async function initialize() {
   // Failed initial reads put new visits in memory. Cleanup must still
   // account for both durable partitions without replaying either.
   const cleanupRecorders = durableUnavailable ? durableCleanupRecorders(current.userId) : recorders;
-  const revocation = studentRevocation({student:current.userId, recorders:cleanupRecorders, browserData, hasVolatileWork});
+  // A peer probe can learn a newer cutoff, but it never authorizes saving
+  // a receipt or widening the rejected upload's queue cleanup.
+  const revocation = studentRevocation({
+    student:current.userId, recorders:cleanupRecorders, hasVolatileWork,
+    browserData:{...browserData, readPracticeGeneration:student => readVerifiedGeneration(student, undefined, () => false)},
+  });
   function onRecorderStatus(status, {origin = 'local', generation, cutoff = 0} = {}) {
     const actorChanged = status === 'identity_changed';
     if (actorChanged) {
@@ -662,14 +667,14 @@ async function initialize() {
     if (applyAssignmentRead(latest) && recovery.active) {
       // A real reload destroys memory. After verification, try storage again
       // on departure even if the last write still failed.
-      recovery.verifyAndRetrySave();
+      recovery.saveAndAllowCachedDeparture();
       restoreVerifiedHome();
     } else if (!practiceAccessLost(latest.outcome) && recoveringReceipt()) {
       // A completed offline read cannot reveal assignments. A fresh identity
       // check can still authorize a local write for the original Student.
       const result = await checkIdentity(stale);
       if (stale() || result !== 'verified') return;
-      recovery.verifyAndRetrySave();
+      recovery.saveAndAllowCachedDeparture();
     }
   }
 
@@ -678,7 +683,7 @@ async function initialize() {
   };
   window.addEventListener("online", () => {
     void syncAll().catch(() => {});
-    retryHome();
+    runCurrentRetry();
   });
   retrySync.addEventListener("click", () => { void syncAll().catch(() => {}); });
   // Check revocation and account switches even for a cancelled sheet.
@@ -688,7 +693,7 @@ async function initialize() {
     if (result.outcome === 'generation_loaded') {
       observeGeneration(result.credentialGeneration);
       if (!signal?.aborted && currentRead() && recoveringReceipt()
-          && result.credentialGeneration === homeGeneration) recovery.verifyAndRetrySave();
+          && result.credentialGeneration === homeGeneration) recovery.saveAndAllowCachedDeparture();
     }
     return result;
   }
@@ -843,7 +848,7 @@ async function initialize() {
     openVisit: async (piece, signal, authority) => {
       if (authority.outcome === "archived") {
         // Archived is returned only after a fresh actor-scoped assignment read.
-        if (recoveringReceipt()) recovery.verifyAndRetrySave();
+        if (recoveringReceipt()) recovery.saveAndAllowCachedDeparture();
         practiceHost.updatePieces(assignmentHome(authority.assignments));
         pieceStatus.textContent = piece.instructionId ? "The assignments changed. Choose a current slot." : "This Piece is no longer assigned.";
         return false;

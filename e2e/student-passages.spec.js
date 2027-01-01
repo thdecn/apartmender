@@ -3735,7 +3735,8 @@ test('green recall a verified peer cutoff retires pending receipts before they c
   expect(await page.evaluate(k=>Object.keys(localStorage).filter(key=>key.startsWith(k)),recallKey)).toEqual([]);
 });
 
-async function cacheUnsavedSet(page,{pauseAndReturnHome=false,storageBlocked=false,withMaterial=false,withOrange=false}={}) {
+async function cacheUnsavedSet(page,{pauseAndReturnHome=false,storageBlocked=false,withMaterial=false,withOrange=false,generation=1}={}) {
+  const recallKey=recallPrefix(student,generation);
   await enableRecall(page);
   const material=withMaterial ? await assignMaterial(page) : null;
   if(withOrange)await assignCoordination(page,false);
@@ -4195,4 +4196,26 @@ for(const outcome of ['switch','cutoff','progress','visit','timeout'])test('gree
   await expect(page.locator('#piece-list')).toBeEmpty();
   await expect(page.getByText('Recheck assignments')).toHaveCount(0);
   expect(await cached.count()).toBe(outcome==='cutoff'?0:6);
+});
+
+test('green recall cached receipt honors a newer cutoff verified during a peer check',async({page})=>{
+  const endpoint='**/rpc/student_practice_generation_v1';
+  let generation=2;
+  await page.route(endpoint,route=>route.fulfill({json:{contractVersion:1,outcome:'generation',credentialGeneration:generation}}));
+  const cached=await cacheUnsavedSet(page,{generation,storageBlocked:true,pauseAndReturnHome:true});
+  await notifyPasswordRecovery(page);
+  await page.evaluate(()=>{window.failedSetWrite=false;});
+  await cached.restore();
+  await page.waitForFunction(()=>window.failedSetWrite);
+  generation=3;
+  await page.evaluate(id=>dispatchEvent(new StorageEvent('storage',{
+    key:'apartmender.practice-notice.'+id,
+    newValue:JSON.stringify({status:'account_denied',revokedThrough:1}),
+  })),student);
+  await expect.poll(cached.count).toBe(0);
+  await page.evaluate(()=>{
+    window.recoverStorage();
+    dispatchEvent(new PageTransitionEvent('pagehide',{persisted:false}));
+  });
+  expect(await cached.count()).toBe(0);
 });
