@@ -4056,14 +4056,19 @@ for(const outage of ['503','55000','visibility'])test('green recall cached recei
   await cached.recoverAndReload();
 });
 
-for(const visit of ['red','orange','archived'])test('green recall cached receipt saves when a slot supersedes Home '+visit,async({page})=>{
-  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true,withOrange:visit==='orange'});
+async function stallHomeRefresh(page,cached){
   const endpoint='**/rpc/student_practice_slots_v1';
   const {held,release}=delayedResponse(page);
   await page.route(endpoint,async route=>{await held;await route.fallback();},{times:1});
   const request=page.waitForRequest(endpoint);
   await cached.restore();
   await request;
+  return release;
+}
+
+for(const visit of ['red','orange','archived'])test('green recall cached receipt saves when a slot supersedes Home '+visit,async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true,withOrange:visit==='orange'});
+  const release=await stallHomeRefresh(page,cached);
   if(visit==='orange'){
     await page.getByRole('button',{name:'Coordination & Continuity'}).click();
     await expect(page.locator('#coordination').getByText('Ready',{exact:true})).toBeVisible();
@@ -4095,4 +4100,11 @@ test('green recall cached receipt honors a verified cutoff from a superseded ret
   release();
   await expect.poll(cached.count).toBe(0);
   await expect(page.getByText('Recheck assignments')).toHaveCount(0);
+});
+
+test('green recall cached receipt saves on unload during a stalled assignment refresh',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
+  const release=await stallHomeRefresh(page,cached);
+  try { await cached.recoverAndReload(); }
+  finally { release(); }
 });

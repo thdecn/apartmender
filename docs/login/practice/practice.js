@@ -58,10 +58,16 @@ async function initialize() {
   const recovery = {
     phase:'idle',
     get active() { return this.phase !== 'idle'; },
-    get verified() { return this.phase === 'verified'; },
+    canSaveOnDeparture(persisted) {
+      // A cached page can wait for assignments. On a real unload the last
+      // verified local identity is our final chance to save to its own journal.
+      return this.phase === 'verified' || (!persisted && this.phase === 'local');
+    },
     begin() { this.phase = 'checking'; },
-    confirm() { this.phase = 'verified'; },
-    confirmAndSave() { this.confirm(); recall?.saveBeforeDeparture(); },
+    confirmAndSave(phase = 'verified') {
+      this.phase = phase;
+      if (recall?.hasPending()) recall.saveBeforeDeparture();
+    },
     clear() { this.phase = 'idle'; },
   };
   const recheckAssignmentsButton = document.createElement("button");
@@ -80,17 +86,17 @@ async function initialize() {
       ? 'identity_changed' : session.outcome;
     if (status === 'authenticated') return 'verified';
     if (status === 'auth_unavailable' || (masked && status === 'password_completion_required')) return 'retry';
-    if (!accessBlocked || status === 'identity_changed') onRecorderStatus(status, /* suppressBroadcast */ masked);
+    if (!accessBlocked || status === 'identity_changed') onRecorderStatus(status, masked ? "restore" : "local");
     return 'blocked';
   }
   const recoveringReceipt = () => (pageDeparted || recovery.active) && recall?.hasPending();
-  const deferDepartureSave = () => recoveringReceipt() && !recovery.verified;
+  const deferDepartureSave = persisted => recoveringReceipt() && !recovery.canSaveOnDeparture(persisted);
   // An Auth notification can also mean same-Student password recovery.
   // Only a different authenticated ID establishes that the Student changed.
   function onActivityAccessLost(status, reason) {
     if (recoveringReceipt()) recovery.begin();
     if (status === 'identity_changed' && !reason?.actorChanged && recoveringReceipt()) {
-      onRecorderStatus('unauthenticated',true);
+      onRecorderStatus('unauthenticated','restore');
     } else onRecorderStatus(status);
   }
   function retryHome() {
@@ -104,12 +110,12 @@ async function initialize() {
     visitToken = undefined;
     if (token) void browserData.closeFingeringVisit(token, currentUserId);
   }
-  window.addEventListener("pagehide", () => {
+  window.addEventListener("pagehide", event => {
     restoreAttempt++;
     retryAction = refreshHome;
     // A second departure while verification is pending must not flush the
     // retained receipt or let the first restore reveal this page later.
-    const deferReceipt = deferDepartureSave();
+    const deferReceipt = deferDepartureSave(event.persisted);
     if (recovery.active) recovery.begin();
     if (pageDeparted) {
       if (!deferReceipt && recall?.hasPending()) recall.saveBeforeDeparture();
@@ -189,17 +195,16 @@ async function initialize() {
         const result = await browserData.readPracticeGeneration(currentUserId);
         if (result.outcome === 'generation_loaded') verifyReceiptGeneration(result.credentialGeneration, !stale());
         if (stale()) return;
-        if (result.outcome === 'identity_changed') return onRecorderStatus(result.outcome,true);
+        if (result.outcome === 'identity_changed') return onRecorderStatus(result.outcome,'restore');
         setRecheck(Boolean(recall?.hasPending()), restoreCachedPractice);
         return;
       }
       // A suspended recall may have kept a receipt in memory through pagehide.
       // Only retry it for the same Student, even when no prompt will open.
-      if (!idleHome) recall.saveBeforeDeparture();
+      recovery.confirmAndSave('local');
     }
     if (idleHome) {
       pageDeparted = false;
-      recovery.begin();
       restoreVerifiedHome();
       recall.configure(recallEligible);
       void refreshHome();
@@ -213,7 +218,7 @@ async function initialize() {
     pageDeparted = false;
     coordinationAvailable = false;
     pendingProgress();
-    recovery.begin();
+    if (!recovery.active) recovery.begin();
     setRecheck(true);
     void refreshHome();
   }
@@ -357,7 +362,7 @@ async function initialize() {
       if (accessBlocked) {
         recall?.invalidate(through);
         if (!recall?.hasPending()) setRecheck(false);
-      } else onRecorderStatus('account_denied',true,through);
+      } else onRecorderStatus('account_denied','cutoff',through);
     }
   }
   function observeGeneration(generation) {
@@ -377,20 +382,20 @@ async function initialize() {
   // account for both durable partitions without replaying either.
   const cleanupRecorders = durableUnavailable ? durableCleanupRecorders(current.userId) : recorders;
   const revocation = studentRevocation({student:current.userId, recorders:cleanupRecorders, browserData, hasVolatileWork});
-  function onRecorderStatus(status, suppressBroadcast = false, generation) {
+  function onRecorderStatus(status, source = 'local', generation) {
     if (status === 'identity_changed' && recall?.hasPending()) {
       recall.invalidate();
       setRecheck(false);
     }
     const revoked = revokesPractice(status);
-    if (!suppressBroadcast) notifyPracticeTabs(accessChannel, current.userId, status, generation);
+    if (source === 'local') notifyPracticeTabs(accessChannel, current.userId, status, generation);
     if (revoked) {
       blockPracticeAccess(generation);
       // Finish the active visit first. It may belong to a newer generation
       // than the rejected upload, or the peer may not know a cutoff at all.
       uploadMessage.textContent = "Practice access has changed. Sign in again.";
       void Promise.resolve(finishActiveVisit()).finally(() => {
-        if (!suppressBroadcast) return revocation.clear(generation).finally(pendingProgress);
+        if (source === 'local') return revocation.clear(generation).finally(pendingProgress);
       });
       return;
     }
@@ -413,7 +418,7 @@ async function initialize() {
     if (practiceAccessLost(status)) {
       // A transport failure carries the event generation, not a revocation
       // cutoff. Retain the original student's receipt unless the actor changed.
-      const cutoff = suppressBroadcast && status === 'account_denied' ? generation : 0;
+      const cutoff = (source === 'peer' || source === 'cutoff') && status === 'account_denied' ? generation : 0;
       blockPracticeAccess(status === 'identity_changed' ? Infinity : cutoff);
       void finishActiveVisit();
       uploadMessage.textContent = status === "identity_changed" ? "Account has changed. Sign in again to sync Practice." : "Sign in again to sync Practice.";
@@ -446,19 +451,19 @@ async function initialize() {
     // A rejection blocks access even if only an older queue can be cleared.
     const cutoff = notice?.revokedThrough;
     if (peerDenial(notice)) {
-      if (!accessBlocked) onRecorderStatus(notice.status,true,cutoff);
+      if (!accessBlocked) onRecorderStatus(notice.status,'peer',cutoff);
       void Promise.resolve(finishActiveVisit()).then(() =>
         revocation.verifyPeer(cutoff));
     }
     invalidateProgress(cutoff);
-    if (!accessBlocked && blocksPracticeTabs(notice?.status)) onRecorderStatus(notice.status,true);
+    if (!accessBlocked && blocksPracticeTabs(notice?.status)) onRecorderStatus(notice.status,'peer');
   });
   let switchToMemory;
   try {
     const uploads = createUploadStatus();
     const queueStatus = (key, state, generation) => {
       if (accessBlocked) pendingProgress();
-      onRecorderStatus(uploads.update(key, state), false, generation);
+      onRecorderStatus(uploads.update(key, state), 'local', generation);
     };
     function createRecorder(partitionKey) {
       // Keep v2 markers and pending events out of legacy clients' v1 bucket.
@@ -523,7 +528,7 @@ async function initialize() {
   }
 
   homeGeneration = generationRead.credentialGeneration;
-  if (homeGeneration <= revokedThrough) return onRecorderStatus('account_denied',true,revokedThrough);
+  if (homeGeneration <= revokedThrough) return onRecorderStatus('account_denied','cutoff',revokedThrough);
   observeGeneration(homeGeneration);
   const result = await browserData.readStudent();
   if (leaving || accessBlocked) return;
@@ -623,7 +628,7 @@ async function initialize() {
     commentsSection.hidden = comments.length === 0;
     // Home can be visible while a cached completion is still memory-only.
     // Keep recovery active until the verified Student's receipt is durable.
-    if (recall?.hasPending() && !recall.saveBeforeDeparture()) {
+    if (recall?.hasPending()) {
       setRecheck(true);
       return;
     }
@@ -647,14 +652,14 @@ async function initialize() {
       // A local receipt can be saved offline before assignments are available.
       const result = await checkIdentity(stale);
       if (stale() || result === 'blocked') return;
-      if (result === 'verified') recall.saveBeforeDeparture();
+      if (result === 'verified') recovery.confirmAndSave('local');
     }
     const latest = await readPlan();
     if (stale()) return;
     if (applyAssignmentRead(latest) && recovery.active) {
       // A real reload destroys memory. After verification, try storage again
       // on departure even if the last write still failed.
-      recovery.confirm();
+      recovery.confirmAndSave();
       restoreVerifiedHome();
     } else if (!practiceAccessLost(latest.outcome) && recoveringReceipt()) {
       // A completed offline read cannot reveal assignments. A fresh identity
