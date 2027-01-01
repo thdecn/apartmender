@@ -3898,8 +3898,10 @@ test('green recall cached receipt waits on a second departure during assignment 
 
 for(const action of ['toggle','slot'])test('green recall cached receipt retires when a different Student uses '+action,async({page})=>{
   const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
+  // Let the initial restore finish replacing the assignment buttons first.
+  const priorButton=await redExerciseButton(page).elementHandle();
   await cached.restore();
-  await expect(redExerciseButton(page)).toBeVisible();
+  await page.waitForFunction(button=>!button.isConnected,priorButton);
   await page.evaluate(()=>sessionStorage.setItem('test-actor',crypto.randomUUID()));
   if(action==='toggle')await page.getByLabel('Interleave green practice').uncheck();
   else await redExerciseButton(page).click();
@@ -3932,4 +3934,40 @@ test('green recall cached receipt survives password recovery with New Material o
   await page.evaluate(()=>window.recoverStorage());
   await page.getByText('Recheck assignments').click();
   await cached.expectSavedOnce();
+});
+
+test('green recall cached receipt saves offline without an assignment response',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true,storageBlocked:true});
+  const release=await cached.restoreUntil('**/rpc/student_practice_slots_v1');
+  await page.evaluate(()=>window.recoverStorage());
+  await page.getByText('Recheck assignments').click();
+  await expect.poll(cached.count).toBe(7);
+  release();
+});
+
+test('green recall cached receipt retires on a verified activity actor change',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true,storageBlocked:true});
+  const release=await cached.restoreUntil('**/rpc/student_practice_slots_v1');
+  await page.evaluate(()=>{
+    window.testUser={id:crypto.randomUUID()};
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.locator('#sync-status')).toContainText('Sign in again');
+  await expect(page.getByText('Recheck assignments')).toHaveCount(0);
+  release();
+  expect(await cached.count()).toBe(6);
+});
+
+test('green recall cached receipt does not hold a day-old memory timer open during login failure',async({page})=>{
+  await useMemoryTiming(page);
+  holdUploads=true;
+  const cached=await cacheUnsavedSet(page);
+  await page.clock.fastForward(dayMs);
+  await page.evaluate(()=>{window.heldAuth={error:{status:503}};});
+  await cached.restore();
+  await expect(page.getByText('Recheck assignments')).toBeVisible();
+  await page.evaluate(()=>{delete window.heldAuth;dispatchEvent(new Event('online'));});
+  await expect.poll(()=>uploads.length).toBeGreaterThan(0);
+  expect(uploads[0].durationSeconds).toBe(120);
+  await expect.poll(cached.count).toBe(7);
 });

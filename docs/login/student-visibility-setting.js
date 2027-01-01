@@ -10,7 +10,9 @@ function createStudentVisibilitySetting(setting, { identity, request, expectedAc
   function authChanged(actorId) {
     if (!closed && actorId !== expectedActorId) {
       closed = true; generation++;
-      onInvalidated();
+      // A recovery notification supplies no actor. Only a different
+      // authenticated ID confirms the previous Student has changed.
+      onInvalidated({actorChanged:Boolean(actorId)});
     }
   }
   async function read() {

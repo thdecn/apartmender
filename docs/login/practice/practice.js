@@ -71,8 +71,8 @@ async function initialize() {
   const recoveringReceipt = () => (pageDeparted || recoveringHome) && recall?.hasPending();
   // An Auth notification can also mean same-Student password recovery.
   // Only an expected-ID read establishes that a different Student returned.
-  function onActivityAccessLost(status) {
-    if (status === 'identity_changed' && recoveringReceipt()) {
+  function onActivityAccessLost(status, reason) {
+    if (status === 'identity_changed' && !reason?.actorChanged && recoveringReceipt()) {
       onRecorderStatus('unauthenticated',true);
     } else onRecorderStatus(status);
   }
@@ -147,6 +147,11 @@ async function initialize() {
     const restoreEpoch = departureEpoch;
     const stale = () => restoreEpoch !== departureEpoch || leaving;
     if (leaving || (accessBlocked && !recall?.hasPending())) return;
+    // Close the interrupted timer even if checking the login stalls.
+    if (!idleHome) {
+      await finishActiveVisit();
+      if (stale() || (accessBlocked && !recall?.hasPending())) return;
+    }
     if (idleHome || recall?.hasPending()) {
       const identity = await studentIdentity();
       if (stale()) return;
@@ -175,7 +180,7 @@ async function initialize() {
       }
       // A suspended recall may have kept a receipt in memory through pagehide.
       // Only retry it for the same Student, even when no prompt will open.
-      recall?.saveBeforeDeparture();
+      if (!idleHome) recall.saveBeforeDeparture();
     }
     if (idleHome) {
       pageDeparted = false;
@@ -185,8 +190,7 @@ async function initialize() {
       void refreshHome();
       return;
     }
-    await finishActiveVisit();
-    if (stale() || accessBlocked) return;
+    if (accessBlocked) return;
     if (!hasVolatileWork() && !journal.hasRejected?.()) return window.location.reload();
 
     // Preserve this page while uploads or ratings need it. Only a fresh
@@ -629,6 +633,13 @@ async function initialize() {
   async function refreshHome() {
     if (!canRefreshHome()) return;
     const request = ++homeRead;
+    if (recoveringReceipt()) {
+      // A local receipt can be saved offline before assignments are available.
+      const identity = await studentIdentity();
+      if (request !== homeRead || !canRefreshHome()) return;
+      if (identity === 'authenticated') recall.saveBeforeDeparture();
+      else if (identity !== 'auth_unavailable') return onRecorderStatus(identity);
+    }
     const latest = await readPlan();
     if (request !== homeRead || !canRefreshHome()) return;
     if (applyAssignmentRead(latest)) restoreVerifiedHome();

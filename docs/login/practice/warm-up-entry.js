@@ -9,7 +9,7 @@ export function mountStudentWarmUp({ browserData, actorId, home, pieceList, canO
   status.setAttribute("role", "status");
   pieceList.after(status);
   const view = browserData.createWarmUpSetting?.({ expectedActorId: actorId,
-    onInvalidated() { if (!disposed) { dispose(); onAccessLost("identity_changed"); } } });
+    onInvalidated(reason) { if (!disposed) { dispose(); onAccessLost("identity_changed",reason); } } });
 
   function refresh() {
     if (disposed) return Promise.resolve(false);

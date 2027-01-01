@@ -6,7 +6,7 @@ export function mountStudentEarTraining({ browserData, actorId, home, pieceList,
   const status = document.createElement('p'); status.className = 'piece-status'; status.setAttribute('role', 'status');
   pieceList.after(status);
   const view = browserData.createEarTrainingSetting?.({ expectedActorId: actorId,
-    onInvalidated() { if (!disposed) { dispose(); onAccessLost('identity_changed'); } } });
+    onInvalidated(reason) { if (!disposed) { dispose(); onAccessLost('identity_changed',reason); } } });
   const entry = mountEarTrainingEntry({ origin: 'student', home, pieceList, enabled: false,
     beforeOpen: async () => canOpen() && await refresh() && canOpen() });
   function refresh() {
