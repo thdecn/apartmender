@@ -1072,14 +1072,17 @@ function fakeClient({ user = null } = {}) {
 
 test('scoped Home falls back only when the slot RPC is absent and keeps reads bound to the signed-in Student', async () => {
   const client = fakeClient({user:{id:"student-a"}});
-  client.auth.getSession = async () => ({data:{session:{user:{id:"student-a"}}}});
+  client.auth.getSession = async () => ({data:{session:{user:{id:"student-a"},access_token:'fixture'}}});
   const calls = [];
   let reason = 'PGRST202';
-  client.rpc = async name => {
-    calls.push(name);
-    if (name === 'student_practice_slots_v1') return {error:{code:reason},status:404};
-    return {data:{contractVersion:1,outcome:'assignments',assignments:[]},status:200};
-  };
+  client.rpc = name => ({
+    setHeader(key,value) { assert.equal(key,'Authorization'); assert.equal(value,'Bearer fixture'); },
+    then(resolve) {
+      calls.push(name);
+      resolve(name === 'student_practice_slots_v1' ? {error:{code:reason},status:404}
+        : {data:{contractVersion:1,outcome:'assignments',assignments:[]},status:200});
+    },
+  });
   const data = createData(client), options = {practiceSlots:true,expectedUserId:'student-a'};
   assert.deepEqual(await data.readAssignments(options),{outcome:'assignments_loaded',assignments:[]});
   assert.deepEqual(calls,['student_practice_slots_v1','student_active_assignments_v1']);
@@ -1221,4 +1224,91 @@ test('coordination cannot restore a replacement session that disappeared before 
     : {error:{code:'session_not_found'},data:{session:null}};
   client.rpc = () => ({setHeader() {}, then(resolve) { resolve({status:401,error:{}}); }});
   assert.deepEqual(await adapter.coordinationProgress(user.id,'exercise'),{outcome:'unauthenticated'});
+});
+
+test('a concurrent visibility outage cannot turn a stalled upload into an actor change',async()=>{
+  const user={id:'student-a'}, client=fakeClient({user});
+  const data=createData(client);
+  await data.validateCurrentUser();
+  let resolveSession;
+  client.auth.getSession=()=>new Promise(resolve=>{resolveSession=resolve;});
+  client.auth.onAuthStateChange=()=>({});
+  let submissions=0;
+  client.rpc=()=>{submissions++;};
+  const upload=data.ingestPractice({eventVersion:2},user.id);
+  client.auth.getUser=async()=>({error:{status:503}});
+  const setting=data.createEarTrainingSetting({expectedActorId:user.id});
+  await setting.read();
+  resolveSession({data:{session:{user,access_token:'fixture'}}});
+  assert.deepEqual(await upload,{outcome:'retry'});
+  assert.equal(submissions,0);
+  setting.destroy();
+});
+
+for(const stage of [1,2]) test('practice observes an actor switch after activity disposal at read '+stage,async()=>{
+  const client=fakeClient({user:{id:'student-a'}});
+  const data=createData(client);
+  client.auth.onAuthStateChange=()=>({data:{subscription:{unsubscribe(){}}}});
+  const changes=[];
+  const unsubscribe=data.watchPracticeIdentity('student-a',event=>changes.push(event));
+  let finish, started, count=0;
+  const waiting=new Promise(resolve=>{started=resolve;});
+  client.auth.getUser=async()=>{
+    if(++count!==stage)return {data:{user:{id:'student-a'}}};
+    started();
+    return new Promise(resolve=>{finish=resolve;});
+  };
+  client.rpc=async()=>({data:{enabled:true}});
+  const setting=data.createWarmUpSetting({expectedActorId:'student-a'});
+  const read=setting.read();
+  await waiting;
+  setting.destroy();
+  finish({data:{user:{id:'student-b'}}});
+  await read;
+  assert.deepEqual(changes,[{actorChanged:true}]);
+  unsubscribe();
+  client.auth.getSession=async()=>({data:{session:{user:{id:'student-b'}}}});
+  await data.sessionIdentity('student-a');
+  assert.equal(changes.length,1);
+});
+
+test('a scoped generation read stays with the requesting Student across a temporary switch',async()=>{
+  const client=fakeClient({user:{id:'student-a'}});
+  const data=createData(client);
+  await data.validateCurrentUser();
+  let active='student-a', finish, started;
+  const waiting=new Promise(resolve=>{started=resolve;});
+  client.auth.getSession=async()=>({data:{session:{user:{id:active},access_token:active}}});
+  client.rpc=()=>{
+    active='student-b';
+    let selected=active;
+    return {
+      setHeader(key,value){if(key==='Authorization')selected=value.slice(7);},
+      then(resolve){
+        finish=()=>resolve({data:{contractVersion:1,outcome:'generation',credentialGeneration:selected==='student-a'?2:9}});
+        started();
+      },
+    };
+  };
+  const read=data.readPracticeGeneration('student-a');
+  await waiting;
+  active='student-a';
+  finish();
+  assert.deepEqual(await read,{outcome:'generation_loaded',credentialGeneration:2});
+});
+
+test('a bound generation advance reaches the page even when the closing identity check fails',async()=>{
+  const user={id:'student-a'}, client=fakeClient({user});
+  const data=createData(client);
+  await data.validateCurrentUser();
+  let reads=0;
+  client.auth.getSession=async()=>++reads===1?{data:{session:{user,access_token:'fixture'}}}:{error:{status:503}};
+  client.rpc=()=>({
+    setHeader(){},
+    then(resolve){resolve({data:{contractVersion:1,outcome:'generation',credentialGeneration:3}});},
+  });
+  const observed=[];
+  const result=await data.readPracticeGeneration(user.id,undefined,value=>observed.push(value));
+  assert.deepEqual(observed,[3]);
+  assert.equal(result.outcome,'auth_unavailable');
 });

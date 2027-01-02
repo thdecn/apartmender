@@ -26,9 +26,9 @@ function delayedResponse(page) {
   return {held, release};
 }
 
-async function holdRequest(page,endpoint) {
+async function holdRequest(page,endpoint,options) {
   const {held,release} = delayedResponse(page);
-  await page.route(endpoint,async route=>{ await held; await route.fallback(); });
+  await page.route(endpoint,async route=>{ await held; await route.fallback(); },options);
   return release;
 }
 
@@ -40,7 +40,7 @@ async function openStudent(page) {
   await page.route('**/login/supabase.js?*', route => route.fulfill({contentType:'text/javascript',body:`
     import {createBrowserData} from '/login/browser-data.js?auth=operator-onboarding-v1&passages=1';
     const user = {id:'${student}'};
-    const auth = {getUser:async()=>({data:{user:window.testUser ?? user}}), getSession:async()=>window.heldAuth ?? ({data:{session:{access_token:window.testToken ?? 'fixture-token',user:{id:sessionStorage.getItem('test-actor') ?? user.id}}}}),
+    const auth = {getUser:async()=>window.getUserFailure?.() ?? ({data:{user:window.testUser ?? user}}), getSession:async()=>window.heldAuth ?? ({data:{session:{access_token:window.testToken ?? 'fixture-token',user:{id:sessionStorage.getItem('test-actor') ?? user.id}}}}),
       onAuthStateChange(cb){const listeners=window.authListeners??=new Set();
         listeners.add(cb);
         queueMicrotask(()=>cb('INITIAL_SESSION',{user}));
@@ -352,16 +352,18 @@ test('both Practice and Weekly Summary retain the legacy retry after a scoped up
 test('new private entrypoints bypass a cached pre-passages adapter and presenter',async({page})=>{
   await page.unroute('**/login/supabase.js?*');
   const requested = [];
-  await page.route(/\/(?:supabase|browser-data|fingering-card)\.js(?:\?|$)/, async route=>{
+  const adapters = ['practice','supabase','browser-data','student-visibility-setting','warm-up-entry','ear-training-entry'];
+  await page.route(/\/(?:practice|supabase|browser-data|student-visibility-setting|warm-up-entry|ear-training-entry|fingering-card)\.js(?:\?|$)/, async route=>{
     const url = new URL(route.request().url());
+    const current = url.pathname.endsWith('/fingering-card.js') ? 'visits' : 'actorChange';
+    if (!url.searchParams.has(current)) return route.fulfill({contentType:'text/javascript',body:'throw Error("old module");'});
     requested.push(url.pathname);
-    if (!url.searchParams.has('visits')) return route.fulfill({contentType:'text/javascript',body:'throw Error("old module");'});
     return route.continue();
   });
   await page.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@*/+esm',route=>route.fulfill({
     contentType:'text/javascript',body:'export const createClient=()=>({auth:{getSession:async()=>({data:{session:null}})}});'}));
   await page.reload();
-  await expect.poll(()=>requested.includes('/login/browser-data.js')).toBe(true);
+  await expect.poll(()=>adapters.filter(name=>!requested.some(path=>path.endsWith('/'+name+'.js')))).toEqual([]);
   expect(requested).toContain('/login/practice/fingering-card.js');
   const versioned = await page.evaluate(()=>performance.getEntriesByType('resource').map(e=>new URL(e.name))
     .filter(url=>url.searchParams.get('visits')==='1').map(url=>url.pathname));
@@ -3731,4 +3733,502 @@ test('green recall a verified peer cutoff retires pending receipts before they c
   await expect(dialog).toBeHidden();
   await expect(page.locator('#sync-status')).toContainText('Sign in again');
   expect(await page.evaluate(k=>Object.keys(localStorage).filter(key=>key.startsWith(k)),recallKey)).toEqual([]);
+});
+
+async function cacheUnsavedSet(page,{pauseAndReturnHome=false,storageBlocked=false,withMaterial=false,withOrange=false,generation=1}={}) {
+  const recallKey=recallPrefix(student,generation);
+  await enableRecall(page);
+  const material=withMaterial ? await assignMaterial(page) : null;
+  if(withOrange)await assignCoordination(page,false);
+  else if(!withMaterial)await page.clock.install();
+  await startTimedRed(page,1000);
+  await page.evaluate(seedRecallTurn,{key:recallKey,count:6,notify:false});
+  await page.evaluate(key=>{
+    const write=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(name,value){
+      if(name.startsWith(key+'set:')){window.failedSetWrite=true;throw Error('quota');}
+      return write.call(this,name,value);
+    };
+    window.recoverStorage=()=>{Storage.prototype.setItem=write;};
+  },recallKey);
+  await page.clock.fastForward(120000);
+  const dialog=page.locator('dialog.green-recall');
+  await expect(dialog).toContainText('could not be saved');
+  if(pauseAndReturnHome){
+    await dialog.getByText('Pause recall for this tab').click();
+    await page.locator('#home-btn').click();
+    await expect(page.locator('#home')).toBeVisible();
+  }
+  await page.evaluate(blocked=>{
+    dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+    if(!blocked)window.recoverStorage();
+  },storageBlocked);
+  const count=()=>page.evaluate(k=>Object.keys(localStorage).filter(key=>key.startsWith(k+'set:')).length,recallKey);
+  const restore=()=>page.evaluate(()=>dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+  async function expectSavedOnce(){
+    if(!pauseAndReturnHome)await expect(dialog).toContainText('from memory');
+    await expect.poll(count).toBe(7);
+    if(pauseAndReturnHome)await expect(dialog).toBeHidden();
+    await expectReloaded();
+  }
+  async function restoreUntil(endpoint,options){
+    const release=await holdRequest(page,endpoint,options);
+    const request=page.waitForRequest(endpoint);
+    await restore();
+    await request;
+    return release;
+  }
+  async function recoverAndReload(){
+    await page.evaluate(()=>window.recoverStorage());
+    await expectReloaded();
+  }
+  async function expectReloaded(){
+    await page.reload();
+    await expect(dialog).toContainText('from memory');
+    expect(await count()).toBe(7);
+  }
+  async function restoreAndWaitForAssignments(action=restore){
+    const priorButton=await redExerciseButton(page).elementHandle();
+    await action();
+    await page.waitForFunction(button=>!button.isConnected,priorButton);
+  }
+  async function expectReceiptRetired(){
+    await expect(page.locator('#sync-status')).toContainText('Sign in again');
+    await expect(page.getByText('Recheck assignments')).toHaveCount(0);
+  }
+  return {count,restore,restoreUntil,expectReceiptRetired,expectSavedOnce,recoverAndReload,restoreAndWaitForAssignments,material};
+}
+
+for(const pauseAndReturnHome of [false,true])test('green recall cached receipt after storage failure, pauseAndReturnHome='+pauseAndReturnHome,async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pauseAndReturnHome});
+  await cached.restore();
+  await cached.expectSavedOnce();
+});
+
+test('green recall cached receipt stays hidden after an actor change',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true});
+  await page.evaluate(()=>sessionStorage.setItem('test-actor',crypto.randomUUID()));
+  await cached.restore();
+  await expect(page.locator('#sync-status')).toContainText('Sign in again');
+  expect(await cached.count()).toBe(6);
+  await expect(page.locator('dialog.green-recall')).toBeHidden();
+});
+
+test('green recall cached receipt survives another departure before verification',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true});
+  await page.evaluate(()=>{window.heldAuth=new Promise(r=>{window.finishRestore=r;});});
+  await cached.restore();
+  await page.evaluate(student=>{
+    dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+    window.finishRestore({data:{session:{user:{id:student}}}});
+  },student);
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  expect(await cached.count()).toBe(6);
+  await cached.restore();
+  await cached.expectSavedOnce();
+});
+
+test('green recall cached receipt retries a temporary login error on reconnect',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true});
+  await page.evaluate(()=>{window.heldAuth={error:{status:503}};});
+  await cached.restore();
+  await expect(page.getByText('Recheck assignments')).toBeVisible();
+  expect(await cached.count()).toBe(6);
+  await page.evaluate(()=>{delete window.heldAuth;dispatchEvent(new Event('online'));});
+  await cached.expectSavedOnce();
+});
+
+async function notifyPasswordRecovery(page){
+  await page.evaluate(student=>{
+    for(const cb of window.authListeners)cb('PASSWORD_RECOVERY',{user:{id:student}});
+  },student);
+}
+
+for(const callback of [false,true])test('green recall cached receipt waits for password recovery, callback='+callback,async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true});
+  const recovery='apartmender-auth-session-recovery-'+student;
+  await page.evaluate(k=>localStorage.setItem(k,JSON.stringify({version:1,operationId:'test',phase:'setup'})),recovery);
+  await cached.restore();
+  const retry=page.getByText('Recheck assignments');
+  await expect(retry).toBeVisible();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  expect(await cached.count()).toBe(6);
+  if(callback)await notifyPasswordRecovery(page);
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.locator('#sync-status')).toContainText('Sign in again');
+  expect(await cached.count()).toBe(6);
+  await page.evaluate(k=>localStorage.removeItem(k),recovery);
+  await retry.click();
+  await cached.expectSavedOnce();
+});
+
+for(const pauseAndReturnHome of [false,true])test('green recall cached receipt survives recovery during assignment refresh, Home='+pauseAndReturnHome,async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome});
+  const release=await cached.restoreUntil('**/rpc/student_practice_slots_v1');
+  await notifyPasswordRecovery(page);
+  await page.evaluate(()=>window.recoverStorage());
+  release();
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  expect(await cached.count()).toBe(6);
+  await page.getByText('Recheck assignments').click();
+  await expect.poll(cached.count).toBe(7);
+  await expect(page.locator('#pieces-section')).toBeHidden();
+});
+
+test('green recall cached receipt retires on an actor change during the credential read',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true});
+  await notifyPasswordRecovery(page);
+  const release=await cached.restoreUntil('**/rpc/student_practice_generation_v1');
+  await page.evaluate(()=>sessionStorage.setItem('test-actor',crypto.randomUUID()));
+  release();
+  await expect(page.getByText('Recheck assignments')).toHaveCount(0);
+  expect(await cached.count()).toBe(6);
+  await expect(page.locator('#pieces-section')).toBeHidden();
+});
+
+test('green recall cached receipt retires if the assignment read confirms a different student',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true});
+  const release=await cached.restoreUntil('**/rpc/student_practice_slots_v1');
+  await page.evaluate(()=>sessionStorage.setItem('test-actor',crypto.randomUUID()));
+  release();
+  await cached.expectReceiptRetired();
+  await page.evaluate(()=>{
+    sessionStorage.removeItem('test-actor');
+    window.recoverStorage();
+    dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+  });
+  expect(await cached.count()).toBe(6);
+});
+
+test('green recall cached receipt waits on a second departure during assignment refresh',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true});
+  const release=await cached.restoreUntil('**/rpc/student_practice_slots_v1');
+  await page.evaluate(()=>{
+    sessionStorage.setItem('test-actor',crypto.randomUUID());
+    window.recoverStorage();
+    dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+  });
+  release();
+  expect(await cached.count()).toBe(6);
+  await cached.restore();
+  await expect(page.locator('#sync-status')).toContainText('Sign in again');
+  expect(await cached.count()).toBe(6);
+});
+
+for(const action of ['toggle','slot'])test('green recall cached receipt retires when a different Student uses '+action,async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
+  // Let the initial restore finish replacing the assignment buttons first.
+  await cached.restoreAndWaitForAssignments();
+  await page.evaluate(()=>sessionStorage.setItem('test-actor',crypto.randomUUID()));
+  if(action==='toggle')await page.getByLabel('Interleave green practice').uncheck();
+  else await redExerciseButton(page).click();
+  await cached.expectReceiptRetired();
+  expect(await cached.count()).toBe(6);
+});
+
+test('green recall cached receipt keeps a signed-out page empty until same-student retry',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true});
+  await page.evaluate(()=>{window.heldAuth={error:{code:'session_not_found',status:401}};});
+  await cached.restore();
+  await expect(page.locator('#sync-status')).toContainText('Sign in again');
+  await expect(page.locator('#name-display')).toHaveText('');
+  await expect(page.locator('#piece-list')).toBeEmpty();
+  expect(await cached.count()).toBe(6);
+  await page.evaluate(()=>{delete window.heldAuth;});
+  await page.getByText('Recheck assignments').click();
+  await expect(page.getByText('Recheck assignments')).toHaveCount(0);
+  await cached.expectSavedOnce();
+});
+
+test('green recall cached receipt survives password recovery with New Material open',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true,storageBlocked:true,withMaterial:true});
+  await cached.restore();
+  await cached.material.open();
+  await expect(cached.material.root).toBeVisible();
+  await notifyPasswordRecovery(page);
+  await expect(cached.material.root).toBeHidden();
+  expect(await cached.count()).toBe(6);
+  await page.evaluate(()=>window.recoverStorage());
+  await page.getByText('Recheck assignments').click();
+  await cached.expectSavedOnce();
+});
+
+test('green recall cached receipt saves offline without an assignment response',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true,storageBlocked:true});
+  const release=await cached.restoreUntil('**/rpc/student_practice_slots_v1');
+  await page.evaluate(()=>window.recoverStorage());
+  await page.getByText('Recheck assignments').click();
+  await expect.poll(cached.count).toBe(7);
+  release();
+});
+
+test('green recall cached receipt retires on a verified activity actor change',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true,storageBlocked:true});
+  const release=await cached.restoreUntil('**/rpc/student_practice_slots_v1');
+  await page.evaluate(()=>{
+    window.testUser={id:crypto.randomUUID()};
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await cached.expectReceiptRetired();
+  release();
+  expect(await cached.count()).toBe(6);
+});
+
+test('green recall cached receipt does not hold a day-old memory timer open during login failure',async({page})=>{
+  await useMemoryTiming(page);
+  holdUploads=true;
+  const cached=await cacheUnsavedSet(page);
+  await page.clock.fastForward(dayMs);
+  await page.evaluate(()=>{window.heldAuth={error:{status:503}};});
+  await cached.restore();
+  await expect(page.getByText('Recheck assignments')).toBeVisible();
+  await page.evaluate(()=>{delete window.heldAuth;dispatchEvent(new Event('online'));});
+  await expect.poll(()=>uploads.length).toBeGreaterThan(0);
+  expect(uploads[0].durationSeconds).toBe(120);
+  await expect.poll(cached.count).toBe(7);
+});
+
+test('green recall cached receipt retries while an older login check is stalled',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true});
+  await page.evaluate(()=>{window.heldAuth=new Promise(()=>{});});
+  await cached.restore();
+  const retry=page.getByText('Recheck assignments');
+  await retry.click();
+  await page.evaluate(()=>{delete window.heldAuth;dispatchEvent(new Event('online'));});
+  await cached.expectSavedOnce();
+});
+
+test('green recall cached receipt retires on a different signed-in actor before recheck',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true});
+  await page.evaluate(()=>{window.heldAuth={error:{status:503}};});
+  await cached.restore();
+  await expect(page.getByText('Recheck assignments')).toBeVisible();
+  await page.evaluate(student=>{
+    for(const id of [crypto.randomUUID(),student]){
+      for(const cb of window.authListeners)cb('SIGNED_IN',{user:{id}});
+    }
+    delete window.heldAuth;
+    dispatchEvent(new Event('online'));
+  },student);
+  await expect(page.getByText('Recheck assignments')).toHaveCount(0);
+  expect(await cached.count()).toBe(6);
+});
+
+test('green recall cached receipt saves on real reload after assignments are verified',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
+  await cached.restoreAndWaitForAssignments();
+  expect(await cached.count()).toBe(6);
+  await cached.recoverAndReload();
+});
+
+for(const retry of [false,true])test('green recall cached receipt saves on reload after masked generation verification, retry='+retry,async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
+  await notifyPasswordRecovery(page);
+  const endpoint='**/rpc/student_practice_generation_v1';
+  const release=await cached.restoreUntil(endpoint,{times:1});
+  await page.evaluate(()=>{window.failedSetWrite=false;});
+  release();
+  await page.waitForFunction(()=>window.failedSetWrite);
+  await expect(page.locator('#pieces-section')).toBeHidden();
+  if(!retry)return cached.recoverAndReload();
+  const finish=await holdRequest(page,endpoint,{times:1});
+  const request=page.waitForRequest(endpoint);
+  await page.getByText('Recheck assignments').click();
+  await request;
+  try { await cached.recoverAndReload(); }
+  finally { finish(); }
+});
+
+for(const outage of ['503','55000','visibility'])test('green recall cached receipt saves on reload after assignment outage '+outage,async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
+  if(outage==='visibility'){
+    await page.evaluate(()=>{
+      window.unavailableReads=0;
+      window.getUserFailure=()=>{
+        window.unavailableReads++;
+        window.failedSetWrite=false;
+        return {error:{status:503}};
+      };
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForFunction(()=>window.unavailableReads>0);
+    const before=await page.evaluate(()=>window.unavailableReads);
+    await cached.restore();
+    await page.waitForFunction(n=>window.unavailableReads>n,before);
+  }else{
+    await page.route('**/rpc/student_practice_slots_v1',async route=>{
+      await page.evaluate(()=>{window.failedSetWrite=false;});
+      await route.fulfill({status:503,json:{code:outage}});
+    },{times:1});
+    const response=page.waitForResponse('**/rpc/student_practice_slots_v1');
+    await cached.restore();
+    await response;
+  }
+  await page.waitForFunction(()=>window.failedSetWrite);
+  await cached.recoverAndReload();
+});
+
+for(const visit of ['red','orange','archived'])test('green recall cached receipt saves when a slot supersedes Home '+visit,async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true,withOrange:visit==='orange'});
+  const release=await cached.restoreUntil('**/rpc/student_practice_slots_v1',{times:1});
+  if(visit==='orange'){
+    await page.getByRole('button',{name:'Coordination & Continuity'}).click();
+    await expect(page.locator('#coordination').getByText('Ready',{exact:true})).toBeVisible();
+  }else if(visit==='archived'){
+    slots[0]=null;
+    await redExerciseButton(page).click();
+    await expect(page.getByText('The assignments changed. Choose a current slot.')).toBeVisible();
+    slots[0]=redSlot();
+  }else await startTimedRed(page);
+  release();
+  await cached.recoverAndReload();
+});
+
+test('green recall cached receipt honors a verified cutoff from a superseded retry',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
+  await notifyPasswordRecovery(page);
+  const endpoint='**/rpc/student_practice_generation_v1';
+  const {held,release}=delayedResponse(page);
+  let queries=0;
+  await page.route(endpoint,async route=>{
+    if(++queries>1)return route.fulfill({status:503,json:{code:'503'}});
+    await held;
+    await route.fulfill({json:{contractVersion:1,outcome:'generation',credentialGeneration:2}});
+  });
+  await cached.restore();
+  await expect.poll(()=>queries).toBe(1);
+  await page.getByText('Recheck assignments').click();
+  await expect.poll(()=>queries).toBe(2);
+  release();
+  await expect.poll(cached.count).toBe(0);
+  await expect(page.getByText('Recheck assignments')).toHaveCount(0);
+});
+
+test('green recall cached receipt saves on unload during a stalled assignment refresh',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
+  const release=await cached.restoreUntil('**/rpc/student_practice_slots_v1',{times:1});
+  try { await cached.recoverAndReload(); }
+  finally { release(); }
+});
+
+test('green recall cached receipt keeps local verification while the next login lookup stalls',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
+  await page.evaluate(()=>{
+    let reads=0;
+    Object.defineProperty(window,'heldAuth',{get(){
+      if(++reads===1)return undefined;
+      window.loginStalled=true;
+      return new Promise(()=>{});
+    }});
+  });
+  await cached.restore();
+  await page.waitForFunction(()=>window.loginStalled);
+  await cached.recoverAndReload();
+});
+
+test('green recall cached receipt retires when a superseded check confirms another actor',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true});
+  await page.evaluate(()=>{window.heldAuth=new Promise(r=>{window.finishRestore=r;});});
+  await cached.restore();
+  await page.evaluate(()=>{window.heldAuth={error:{status:503}};});
+  await page.getByText('Recheck assignments').click();
+  await page.evaluate(()=>window.finishRestore({data:{session:{user:{id:crypto.randomUUID()}}}}));
+  await expect(page.getByText('Recheck assignments')).toHaveCount(0);
+  await page.evaluate(()=>{delete window.heldAuth;dispatchEvent(new Event('online'));});
+  expect(await cached.count()).toBe(6);
+});
+
+test('green recall cached receipt masks private Home when a late assignment read confirms a switch',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true});
+  const release=await cached.restoreUntil('**/rpc/student_practice_slots_v1',{times:1});
+  await cached.restoreAndWaitForAssignments(()=>page.getByText('Recheck assignments').click());
+  await page.evaluate(()=>sessionStorage.setItem('test-actor',crypto.randomUUID()));
+  release();
+  await expect(page.locator('#name-display')).toHaveText('');
+  await expect(page.locator('#comments-section')).toBeHidden();
+  await expect(page.locator('#piece-list')).toBeEmpty();
+  await expect(page.getByText('Recheck assignments')).toHaveCount(0);
+  expect(await cached.count()).toBe(6);
+});
+
+test('green recall cached receipt detects a different Student during password setup',async({page})=>{
+  const cached=await cacheUnsavedSet(page,{pauseAndReturnHome:true});
+  await page.evaluate(()=>{
+    const other=crypto.randomUUID();
+    sessionStorage.setItem('test-actor',other);
+    localStorage.setItem('apartmender-auth-session-recovery-'+other,JSON.stringify({version:1,operationId:'test',phase:'setup'}));
+  });
+  await cached.restore();
+  await expect(page.locator('#sync-status')).toContainText('Account has changed');
+  await expect(page.getByText('Recheck assignments')).toHaveCount(0);
+  await page.evaluate(()=>{sessionStorage.removeItem('test-actor');dispatchEvent(new Event('online'));});
+  expect(await cached.count()).toBe(6);
+});
+
+for(const outcome of ['switch','cutoff','progress','visit','timeout','visit-cutoff'])test('green recall cached receipt honors late sheet verification after Home '+outcome,async({page})=>{
+  const visit=['visit','timeout','visit-cutoff'].includes(outcome);
+  const cached=await cacheUnsavedSet(page,{storageBlocked:true,pauseAndReturnHome:true,withOrange:!visit});
+  if(visit)slots[2]=makeSlot(2,'left',4,6);
+  await cached.restoreAndWaitForAssignments();
+  const progress=outcome==='progress';
+  const endpoint=visit?'**/rpc/student_open_fingering_visit_v1':progress?'**/rpc/student_orange_progress_v1':'**/rpc/student_practice_generation_v1';
+  await page.route(endpoint,async route=>{
+    if(outcome==='visit-cutoff'){
+      const args=route.request().postDataJSON();
+      return route.fulfill({json:{contractVersion:1,outcome:'opened',...slots[2],visitToken:crypto.randomUUID(),
+        editionId:args.requested_edition_id,credentialGeneration:2}});
+    }
+    await page.evaluate(()=>{
+      const held=new Promise(r=>{window.finishLookup=r;});
+      Object.defineProperty(window,'heldAuth',{configurable:true,get(){
+        window.checkingLogin=true;
+        delete window.heldAuth;
+        return held;
+      }});
+    });
+    if(progress||visit)return route.fallback();
+    await route.fulfill({json:{contractVersion:1,outcome:'generation',credentialGeneration:outcome==='cutoff'?2:1}});
+  },{times:1});
+  await page.getByRole('button',{name:visit?/Slot 3 .*Left hand/:'Coordination & Continuity'}).click();
+  if(outcome==='visit-cutoff'){
+    await expect.poll(cached.count).toBe(0);
+    await page.evaluate(()=>{window.recoverStorage();dispatchEvent(new PageTransitionEvent('pagehide'));});
+    expect(await cached.count()).toBe(0);
+    return;
+  }
+  await page.waitForFunction(()=>window.checkingLogin);
+  if(outcome==='cutoff')await expect.poll(cached.count).toBe(0);
+  else if(outcome==='timeout')await page.clock.fastForward(16000);
+  else if(visit)await restoreFromHistory(page);
+  else await page.locator('#coordination').getByText('Home',{exact:true}).click();
+  await expect(page.locator('#home')).toBeVisible();
+  await page.evaluate(({outcome,student})=>{
+    delete window.heldAuth;
+    window.finishLookup({data:{session:{user:{id:outcome==='cutoff'?student:crypto.randomUUID()}}}});
+  },{outcome,student});
+  await expect(page.locator('#piece-list')).toBeEmpty();
+  await expect(page.getByText('Recheck assignments')).toHaveCount(0);
+  expect(await cached.count()).toBe(outcome==='cutoff'?0:6);
+});
+
+test('green recall cached receipt honors a newer cutoff verified during a peer check',async({page})=>{
+  const endpoint='**/rpc/student_practice_generation_v1';
+  let generation=2;
+  await page.route(endpoint,route=>route.fulfill({json:{contractVersion:1,outcome:'generation',credentialGeneration:generation}}));
+  const cached=await cacheUnsavedSet(page,{generation,storageBlocked:true,pauseAndReturnHome:true});
+  await notifyPasswordRecovery(page);
+  await page.evaluate(()=>{window.failedSetWrite=false;});
+  await cached.restore();
+  await page.waitForFunction(()=>window.failedSetWrite);
+  generation=3;
+  await page.evaluate(id=>dispatchEvent(new StorageEvent('storage',{
+    key:'apartmender.practice-notice.'+id,
+    newValue:JSON.stringify({status:'account_denied',revokedThrough:1}),
+  })),student);
+  await expect.poll(cached.count).toBe(0);
+  await page.evaluate(()=>{
+    window.recoverStorage();
+    dispatchEvent(new PageTransitionEvent('pagehide',{persisted:false}));
+  });
+  expect(await cached.count()).toBe(0);
 });

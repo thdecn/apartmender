@@ -10,7 +10,9 @@ function createStudentVisibilitySetting(setting, { identity, request, expectedAc
   function authChanged(actorId) {
     if (!closed && actorId !== expectedActorId) {
       closed = true; generation++;
-      onInvalidated();
+      // A recovery notification supplies no actor. Only a different
+      // authenticated ID confirms the previous Student has changed.
+      onInvalidated(activityActorChange(actorId,expectedActorId));
     }
   }
   async function read() {
@@ -18,20 +20,25 @@ function createStudentVisibilitySetting(setting, { identity, request, expectedAc
     const epoch = ++generation;
     const stale = () => closed || epoch !== generation;
     let timer;
-    const load = async () => {
-      const actor = await identity();
+    function checkActor(actor) {
+      // A timeout prevents rendering, but cannot undo a confirmed change.
+      if (actor.outcome === 'authenticated' && (!expectedActorId || actor.userId !== expectedActorId)) {
+        authChanged(actor.userId);
+        return denied();
+      }
       if (stale()) return denied();
-      if (actor.outcome !== "authenticated") return authFailure(actor);
-      if (!expectedActorId || actor.userId !== expectedActorId) { authChanged(actor.userId); return denied(); }
+      return actor.outcome === 'authenticated' ? null : authFailure(actor);
+    }
+    const load = async () => {
+      const failure = checkActor(await identity());
+      if (failure) return failure;
       const result = await request(`student_${setting}_v1`, {});
       if (stale()) return denied();
       // Known denial must survive a later Auth outage or timeout.
       if (result.status === 401) return unauthenticated();
       if (result.status === 403 || result.error?.code === "42501") return denied();
-      const latest = await identity();
-      if (stale()) return denied();
-      if (latest.outcome !== "authenticated") return authFailure(latest);
-      if (latest.userId !== expectedActorId) { authChanged(latest.userId); return denied(); }
+      const changed = checkActor(await identity());
+      if (changed) return changed;
       if (result.error || result.status >= 400) return unavailable();
       const value = result.data;
       if (value === null || value === undefined) return unavailable();
@@ -53,3 +60,14 @@ function createStudentVisibilitySetting(setting, { identity, request, expectedAc
 
 export const createWarmUpSetting = options => createStudentVisibilitySetting("warm_up", options);
 export const createEarTrainingSetting = options => createStudentVisibilitySetting("ear_training", options);
+
+export const activityActorChange = (actor, expected) => ({actorChanged:Boolean(actor && actor !== expected)});
+export const activityAccessStatus = reason => reason?.actorChanged ? 'identity_changed' : 'unauthenticated';
+
+export function invalidateActivity(isDisposed, dispose, onAccessLost) {
+  return reason => {
+    if (isDisposed()) return;
+    dispose();
+    onAccessLost(activityAccessStatus(reason));
+  };
+}

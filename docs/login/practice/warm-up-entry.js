@@ -1,3 +1,4 @@
+import { invalidateActivity } from '../student-visibility-setting.js?actorChange=1';
 import { mountWarmUpEntry } from "../../warm-up/entry.js";
 
 // Student policy wraps the shared public-content flow, never a Practice recorder.
@@ -9,7 +10,7 @@ export function mountStudentWarmUp({ browserData, actorId, home, pieceList, canO
   status.setAttribute("role", "status");
   pieceList.after(status);
   const view = browserData.createWarmUpSetting?.({ expectedActorId: actorId,
-    onInvalidated() { if (!disposed) { dispose(); onAccessLost("identity_changed"); } } });
+    onInvalidated: invalidateActivity(() => disposed, dispose, onAccessLost) });
 
   function refresh() {
     if (disposed) return Promise.resolve(false);

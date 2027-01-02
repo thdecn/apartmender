@@ -1,3 +1,4 @@
+import { watchSheetIdentity } from './sheet-identity.js';
 import { pauseRemaining, resumeCheckpoint, writeCheckpoint } from '../../practice-pause.js';
 import { materialStorage } from './material-storage.js';
 import { materialEdition } from './material-edition.js';
@@ -98,7 +99,7 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
   let checkpoint;
   let opening, pending = Promise.resolve(), interrupted = false, busy = false;
   const done = new Promise(resolve => { leave = resolve; });
-  const unwatch = browserData.watchPracticeIdentity(student, () => onAccessLost('identity_changed'));
+  const unwatch = watchSheetIdentity(lifecycle,browserData,student,onAccessLost);
   const clock = element('output');
   const start = button('Start', begin);
   const finish = button('Finish visit', () => exitVisit(true));
@@ -286,7 +287,7 @@ export async function materialVisit({piece, lifecycle, browserData, student, gen
       await pending.catch(() => {});
       if (await opening) await lifecycle.finish(elapsed, {closedSheet:true, endedAt});
     } catch { lifecycle.onUnavailable('Could not save practice time. Reopen to recover the last checkpoint.'); }
-    unwatch();
+    unwatch?.();
     home.hidden = false;
   }
 }

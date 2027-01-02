@@ -1,3 +1,4 @@
+import { invalidateActivity } from '../student-visibility-setting.js?actorChange=1';
 import { mountEarTrainingEntry } from '../../ear-training/entry.js';
 
 export function mountStudentEarTraining({ browserData, actorId, home, pieceList, canOpen, onAccessLost }) {
@@ -6,7 +7,7 @@ export function mountStudentEarTraining({ browserData, actorId, home, pieceList,
   const status = document.createElement('p'); status.className = 'piece-status'; status.setAttribute('role', 'status');
   pieceList.after(status);
   const view = browserData.createEarTrainingSetting?.({ expectedActorId: actorId,
-    onInvalidated() { if (!disposed) { dispose(); onAccessLost('identity_changed'); } } });
+    onInvalidated: invalidateActivity(() => disposed, dispose, onAccessLost) });
   const entry = mountEarTrainingEntry({ origin: 'student', home, pieceList, enabled: false,
     beforeOpen: async () => canOpen() && await refresh() && canOpen() });
   function refresh() {

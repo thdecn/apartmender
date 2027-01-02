@@ -118,3 +118,17 @@ for (const stage of ['before', 'after']) test(`unauthenticated identity ${stage}
   assert.deepEqual(await view.read(), { outcome: 'unauthenticated' });
   assert.equal(requests, stage === 'before' ? 0 : 1);
 });
+
+for (const at of [1,2]) test('a timed-out setting still reports a confirmed switch at lookup '+at, async () => {
+  const delayed = gate(), invalidated = gate();
+  let calls = 0;
+  const view = setting({enabled:true}, {
+    timeoutMs: 10,
+    identity: () => ++calls === at ? delayed.promise : authenticated(),
+    onInvalidated: invalidated.resolve,
+  });
+  assert.equal((await view.read()).outcome, 'warm_up_setting_unavailable');
+  delayed.resolve({outcome:'authenticated',userId:other});
+  assert.deepEqual(await invalidated.promise,{actorChanged:true});
+  assert.equal((await view.read()).outcome,'warm_up_access_denied');
+});

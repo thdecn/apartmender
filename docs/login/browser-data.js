@@ -3,9 +3,9 @@ import { decodeSlotPlan } from "./teacher/slot-plan.js";
 import { decodeTeacherNotes, decodeNotePublication } from "./teacher/teacher-notes.js";
 import { createRecoveryProgress } from "./recovery-progress.js?auth=operator-onboarding-v1";
 import { createFingeringAdapter } from "./fingerings.js?visits=1";
-import { createWarmUpSetting as warmUpSetting, createEarTrainingSetting as earTrainingSetting } from "./student-visibility-setting.js";
+import { activityActorChange, createWarmUpSetting as warmUpSetting, createEarTrainingSetting as earTrainingSetting } from "./student-visibility-setting.js?actorChange=1";
 
-import { authorizeFingeringVisit } from "./practice/fingering-visit.js";
+import { authorizeFingeringVisit } from "./practice/fingering-visit.js?observeGeneration=1";
 import { decodeStudentSlots } from "./practice/slot-read.js";
 
 const authRedirectKeys = ["type", "access_token", "refresh_token", "error", "error_code"];
@@ -72,6 +72,18 @@ export function createBrowserData({
     }
   });
 
+  // The page can outlive a sheet, a setting, or a timed-out visit. Confirmed
+  // account changes belong to that page even after a caller stops waiting.
+  function authActor(event,session,expected) {
+    const id = session?.user?.id ?? null;
+    return event === 'PASSWORD_RECOVERY' && id === expected ? null : id;
+  }
+  const practiceObservers = new Set();
+  function observePracticeActor(actor) {
+    if (!actor) return;
+    for (const observe of practiceObservers) observe(actor);
+  }
+
   return Object.freeze({
     acceptInvitation,
     establishPassword,
@@ -91,10 +103,16 @@ export function createBrowserData({
     sessionIdentity,
     ingestPractice,
     watchPracticeIdentity(expected, changed) {
-      const {data} = client.auth.onAuthStateChange((event, session) => {
-        if (event === 'PASSWORD_RECOVERY' || session?.user?.id !== expected) changed();
-      });
-      return () => data.subscription.unsubscribe();
+      function observe(actor) {
+        if (actor !== expected) changed(activityActorChange(actor,expected));
+      }
+      const {data} = client.auth.onAuthStateChange((event, session) =>
+        observe(authActor(event,session,expected)));
+      practiceObservers.add(observe);
+      return () => {
+        practiceObservers.delete(observe);
+        data.subscription.unsubscribe();
+      };
     },
     async coordinationProgress(student, exercise, operation, signal, onRevalidate) {
       const name = operation ? 'apply_orange_progress_v1' : 'student_orange_progress_v1';
@@ -103,9 +121,8 @@ export function createBrowserData({
       // Hide the sheet before the account-bound slot read distinguishes a
       // reassignment from loss of access. Never downgrade a denial to retry.
       if (result.error?.code === '42501') return {outcome:'assignment_unavailable'};
-      const identity = await sessionIdentity();
+      const identity = await sessionIdentity(student);
       if (identity.outcome !== 'authenticated') return identity;
-      if (identity.userId !== student) return {outcome:'identity_changed'};
       if (operation && result.error?.code === '22023') return {outcome:'rejected'};
       if (result.error) return {outcome:'retry'};
       return {outcome:'progress', data:result.data};
@@ -126,14 +143,20 @@ export function createBrowserData({
 
   function visibilitySetting(factory, options) {
     const view = factory({ ...options, request: (name, args) => client.rpc(name, args),
-      identity: validateCurrentUser });
-    const subscription = client.auth.onAuthStateChange((event, session) => view.authChanged(event === "PASSWORD_RECOVERY" ? null : session?.user?.id ?? null));
+      identity: async () => {
+        const actor = await getAuthenticatedUser();
+        // Let the setting invalidate a confirmed different actor even when
+        // that actor still needs password setup. Never read their settings.
+        if (actor.outcome === 'authenticated' && actor.userId !== options.expectedActorId) return actor;
+        return requirePasswordSetup(actor);
+      } });
+    const subscription = client.auth.onAuthStateChange((event, session) => view.authChanged(authActor(event,session,options.expectedActorId)));
     return { ...view, destroy() { view.destroy(); subscription?.data?.subscription?.unsubscribe(); } };
   }
 
-  function openFingeringVisit(piece, eventId, generation, actor) {
+  function openFingeringVisit(piece, eventId, generation, actor, observeGeneration) {
     return authorizeFingeringVisit({piece,eventId,generation,actor}, {
-      identity:sessionIdentity,
+      observeGeneration, identity:() => sessionIdentity(actor),
       request:(args,signal) => practiceRpc(actor,'student_open_fingering_visit_v1',args,signal),
       close:token => closeFingeringVisit(token,actor),
     });
@@ -434,7 +457,10 @@ export function createBrowserData({
   }
 
   async function validateCurrentUser() {
-    const current = await getAuthenticatedUser();
+    return requirePasswordSetup(await getAuthenticatedUser());
+  }
+
+  function requirePasswordSetup(current) {
     return current.outcome === "authenticated" && pendingRecoveryProgress(current.userId)
       ? { outcome: "password_completion_required" } : current;
   }
@@ -498,13 +524,20 @@ export function createBrowserData({
   }
 
   async function forPracticeStudent(expectedUserId, read, {immediateDenial = false} = {}) {
+    if (!expectedUserId) return {outcome:'unauthenticated'};
     const recoveryPending = () => validatedUserId === expectedUserId && pendingRecoveryProgress(expectedUserId);
     if (recoveryPending()) return {outcome:"password_completion_required"};
-    const result = await read();
+    const session = await practiceSession();
+    const before = identifySession(session, expectedUserId);
+    if (!['authenticated','auth_unavailable'].includes(before.outcome)) return before;
+    // Keep the response tied to the Student who requested it. During a
+    // refresh outage only denials and offline errors are usable.
+    const token = before.outcome === 'authenticated' && session.data.session.access_token;
+    const result = await read(token);
     // An explicit practice denial must block the visible exercise without waiting
     // for a second local session lookup. Successful reads still verify identity.
     if (immediateDenial && ['unauthenticated','account_denied'].includes(result.outcome)) return result;
-    const identity = await sessionIdentity();
+    const identity = await sessionIdentity(expectedUserId);
     if (identity.outcome === "auth_unavailable") {
       if (recoveryPending()) return {outcome:"password_completion_required"};
       // Preserve explicit denials and offline failures. Successful private reads
@@ -512,11 +545,16 @@ export function createBrowserData({
       return ["assignments_loaded", "generation_loaded"].includes(result.outcome) ? identity : result;
     }
     if (identity.outcome !== "authenticated") return identity;
-    return identity.userId === expectedUserId ? result : {outcome:"identity_changed"};
+    if (!token && ['assignments_loaded','generation_loaded'].includes(result.outcome)) return {outcome:'auth_unavailable'};
+    return result;
   }
 
   async function readAssignments({practiceSlots = false, expectedUserId, signal} = {}) {
-    if (practiceSlots) return forPracticeStudent(expectedUserId, () => readPracticeSlots(signal), {immediateDenial:!!signal});
+    if (practiceSlots) return forPracticeStudent(expectedUserId, token => readPracticeSlots(signal,token), {immediateDenial:!!signal});
+    return readLegacyAssignments(signal);
+  }
+
+  function readLegacyAssignments(signal,token) {
     return callProtectedRpc("student_active_assignments_v1", (data) => {
       if (data?.contractVersion !== 1 || data.outcome !== "assignments"
         || !Array.isArray(data.assignments)) return null;
@@ -530,24 +568,24 @@ export function createBrowserData({
         assignments.push(assignment);
       }
       return { outcome: "assignments_loaded", assignments };
-    }, undefined, signal);
+    }, undefined, signal,token);
   }
 
-  async function readPracticeSlots(signal) {
-    const result = await callProtectedRpc("student_practice_slots_v1", decodeStudentSlots, undefined, signal);
+  async function readPracticeSlots(signal,token) {
+    const result = await callProtectedRpc("student_practice_slots_v1", decodeStudentSlots, undefined, signal,token);
     // The slot API is additive. Only its explicit absence identifies an older deployment.
-    return result.outcome === "slot_api_missing" ? readAssignments({signal}) : result;
+    return result.outcome === "slot_api_missing" ? readLegacyAssignments(signal,token) : result;
   }
 
-  async function readPracticeGeneration(expectedUserId, signal) {
-    // This protected read is an additive Sludge prerequisite. The current
-    // Assignment response does not expose the server-owned generation.
-    const read = () => callProtectedRpc("student_practice_generation_v1", (data) =>
-      data?.contractVersion === 1 && data.outcome === "generation"
-        && Number.isSafeInteger(data.credentialGeneration)
-        && data.credentialGeneration > 0
-        ? { outcome: "generation_loaded", credentialGeneration: data.credentialGeneration }
-        : null, undefined, signal);
+  async function readPracticeGeneration(expectedUserId, signal, observeGeneration) {
+    const read = token => callProtectedRpc("student_practice_generation_v1", data => {
+      if (data?.contractVersion !== 1 || data.outcome !== 'generation'
+          || !Number.isSafeInteger(data.credentialGeneration) || data.credentialGeneration < 1) return null;
+      // Only a bound response establishes a cutoff before the closing
+      // identity check. It cannot authorize rendering or a receipt write.
+      if (token) observeGeneration?.(data.credentialGeneration);
+      return {outcome:'generation_loaded',credentialGeneration:data.credentialGeneration};
+    }, undefined, signal,token);
     return expectedUserId === undefined ? read() : forPracticeStudent(expectedUserId, read, {immediateDenial:true});
   }
 
@@ -563,18 +601,15 @@ export function createBrowserData({
         : null);
   }
 
-  async function sessionIdentity() {
-    try {
-      const { data, error } = await client.auth.getSession();
-      if (error) return { outcome: transientSessionError(error) ? "auth_unavailable" : "unauthenticated" };
-      const userId = data?.session?.user?.id;
-      if (userId && pendingRecoveryProgress(userId)) return { outcome: "password_completion_required" };
-      return typeof userId === "string" && userId
-        ? { outcome: "authenticated", userId }
-        : { outcome: "unauthenticated" };
-    } catch {
-      return { outcome: "auth_unavailable" };
-    }
+  async function sessionIdentity(expectedUserId) {
+    return identifySession(await practiceSession(),expectedUserId);
+  }
+  function identifySession({data,error},expectedUserId) {
+    if (error) return {outcome:transientSessionError(error) ? 'auth_unavailable' : 'unauthenticated'};
+    const userId = data?.session?.user?.id;
+    if (typeof userId !== 'string' || !userId) return {outcome:'unauthenticated'};
+    if (expectedUserId && userId !== expectedUserId) return {outcome:'identity_changed'};
+    return requirePasswordSetup({outcome:'authenticated',userId});
   }
 
   async function readTeacherStudents() {
@@ -618,7 +653,7 @@ export function createBrowserData({
     });
   }
 
-  async function callProtectedRpc(name, decode, args, signal) {
+  async function callProtectedRpc(name, decode, args, signal, token) {
     if (!validatedUserId) {
       const auth = await getAuthenticatedUser();
       if (auth.outcome !== "authenticated") return auth;
@@ -628,8 +663,10 @@ export function createBrowserData({
       // A cancelled entry must not invalidate a later Student session.
       signal?.throwIfAborted();
       const request = client.rpc(name, args);
+      if (token) request.setHeader("Authorization", `Bearer ${token}`);
       if (signal) request.abortSignal(signal);
       const { data, error, status } = await request;
+      const decoded = !error && status !== 401 ? decode(data) : null;
       signal?.throwIfAborted();
       if (status === 401) { validatedUserId = null; return { outcome: "unauthenticated" }; }
       if (error) {
@@ -638,14 +675,18 @@ export function createBrowserData({
         if (error.code === "55000") return { outcome: "practice_not_ready" };
         return { outcome: "practice_unavailable" };
       }
-      return decode(data) ?? { outcome: "practice_unavailable" };
+      return decoded ?? { outcome: "practice_unavailable" };
     } catch {
       return { outcome: "practice_unavailable" };
     }
   }
 
   async function practiceSession() {
-    try { return await client.auth.getSession(); }
+    try {
+      const session = await client.auth.getSession();
+      if (!session.error) observePracticeActor(session.data?.session?.user?.id);
+      return session;
+    }
     catch (error) { return {error}; }
   }
 
@@ -661,9 +702,11 @@ export function createBrowserData({
         const unavailable = replacementRetries === 0 ? "auth_unavailable" : "retry";
         const { data, error } = await practiceSession();
         if (error) return { outcome: transientSessionError(error) ? unavailable : "unauthenticated" };
-        if (!data?.session) return { outcome: "unauthenticated" };
-        if (data.session.user?.id !== expectedUserId || validatedUserId !== expectedUserId)
+        if (!data?.session?.user?.id) return { outcome: "unauthenticated" };
+        if (data.session.user.id !== expectedUserId || (validatedUserId && validatedUserId !== expectedUserId))
           return { outcome: "identity_changed" };
+        // A concurrent validation outage is not evidence of another Student.
+        if (!validatedUserId) return { outcome: unavailable };
         if (pendingRecoveryProgress(expectedUserId)) return { outcome: "password_completion_required" };
         accessToken = data.session.access_token;
         if (!accessToken) return { outcome: unavailable };
@@ -683,7 +726,7 @@ export function createBrowserData({
         return {outcome:'unauthenticated'};
       }
       const session = latest.data?.session;
-      if (session && session.user?.id !== expectedUserId) return {outcome:'identity_changed'};
+      if (session?.user?.id && session.user.id !== expectedUserId) return {outcome:'identity_changed'};
       if (session && session.access_token !== accessToken) {
         return !signal?.aborted && !latest.error && replacementRetries
           ? practiceRpc(expectedUserId, name, args, signal, 0) : {outcome:'unauthenticated'};
@@ -759,6 +802,7 @@ export function createBrowserData({
         validatedUserId = null;
         return { outcome: "unauthenticated" };
       }
+      observePracticeActor(userId);
       validatedUserId = userId;
       return { outcome: "authenticated", userId };
     } catch {
