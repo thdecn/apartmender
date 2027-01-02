@@ -1093,7 +1093,7 @@ test('scoped Home falls back only when the slot RPC is absent and keeps reads bo
   assert.equal((await data.readAssignments({...options,expectedUserId:'previous-student'})).outcome,'identity_changed');
 });
 
-test("an unreachable session refresh preserves verified offline starts and explicit slot denials",async () => {
+test("a refresh outage permits verified offline starts but an unconfirmed denial stops this attempt",async () => {
   const client = fakeClient({user:{id:"student-a"}});
   const data = createData(client);
   await data.validateCurrentUser();
@@ -1106,9 +1106,32 @@ test("an unreachable session refresh preserves verified offline starts and expli
   const piece = {assignmentId:"assignment",instructionId:"instruction",position:1};
   assert.deepEqual(await start(piece),{outcome:"ready",credentialGeneration:7});
   denial = true;
-  assert.deepEqual(await start(piece),{outcome:"account_denied"});
+  assert.deepEqual(await start(piece),{outcome:"unavailable"});
   client.auth.getSession = async () => ({data:{session:null}});
   assert.deepEqual(await start(piece),{outcome:"unauthenticated"});
+});
+
+for (const status of [401,403]) test('unbound '+status+' cannot revoke practice even if the original login returns',async()=>{
+  const user={id:'student-a'}, client=fakeClient({user});
+  const data=createData(client);
+  await data.validateCurrentUser();
+  const signal=new AbortController().signal;
+  const session={data:{session:{user,access_token:'fixture'}}};
+  const denial={status,error:{code:status===403?'42501':'expired'}};
+  client.rpc=()=>Object.assign(Promise.resolve(denial),{abortSignal(){},setHeader(){}});
+  for (const read of [
+    ()=>data.readAssignments({practiceSlots:true,expectedUserId:user.id,signal}),
+    ()=>data.readPracticeGeneration(user.id,signal),
+  ]) {
+    let outage=true;
+    client.auth.getSession=async()=>{
+      if (!outage) return session;
+      outage=false;
+      return {error:{status:503}};
+    };
+    assert.deepEqual(await read(),{outcome:'auth_unavailable'});
+    assert.deepEqual(await read(),{outcome:status===401?'unauthenticated':'account_denied'});
+  }
 });
 
 test("scoped Practice preserves recovery intent through an Auth outage and distinguishes expired upload sessions",async () => {
