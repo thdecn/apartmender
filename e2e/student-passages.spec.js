@@ -106,6 +106,21 @@ async function scoreThree(page) {
   await page.locator('#advance-btn').click();
 }
 
+test('an unconfirmed slot denial leaves both tabs available for a verified retry',async({page,context})=>{
+  const peer=await context.newPage();
+  await openStudent(peer);
+  const slot = tab => tab.getByRole('button',{name:/Slot 1 .*Left hand/});
+  await page.evaluate(()=>{window.heldAuth={error:{status:503}};});
+  await page.route('**/rpc/student_practice_slots_v1',route=>
+    route.fulfill({status:403,json:{code:'42501'}}),{times:1});
+  await slot(page).click();
+  await expect(page.locator('#piece-status')).toContainText('Please reconnect');
+  await page.evaluate(()=>{delete window.heldAuth;});
+  await slot(page).click();
+  await measure(page,4);
+  await expect(slot(peer)).toBeEnabled();
+});
+
 test('overlapping slots browse independently, preserve the next-bar cue and upload the opened scope after an edit',async({page})=>{
   await page.getByRole('button',{name:/Slot 1 .*Left hand/}).click();
   await measure(page,4);
