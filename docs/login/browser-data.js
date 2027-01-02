@@ -667,7 +667,8 @@ export function createBrowserData({
       const decoded = !error && status !== 401 ? decode(data) : null;
       signal?.throwIfAborted();
       if (status === 401) {
-        if (!scope || scope.token) validatedUserId = null;
+        const isUnboundPracticeRead = scope && !scope.token;
+        if (!isUnboundPracticeRead) validatedUserId = null;
         return { outcome: "unauthenticated" };
       }
       if (error) {

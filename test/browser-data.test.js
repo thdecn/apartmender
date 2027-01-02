@@ -1114,7 +1114,8 @@ test("a refresh outage permits verified offline starts but an unconfirmed denial
 for (const status of [401,403]) test('unbound '+status+' cannot revoke practice even if the original login returns',async()=>{
   const user={id:'student-a'}, client=fakeClient({user});
   const data=createData(client);
-  await data.validateCurrentUser();
+  let validations=0;
+  client.auth.getUser=async()=>{ validations++; return {data:{user}}; };
   const signal=new AbortController().signal;
   const session={data:{session:{user,access_token:'fixture'}}};
   const denial={status,error:{code:status===403?'42501':'expired'}};
@@ -1123,6 +1124,8 @@ for (const status of [401,403]) test('unbound '+status+' cannot revoke practice 
     ()=>data.readAssignments({practiceSlots:true,expectedUserId:user.id,signal}),
     ()=>data.readPracticeGeneration(user.id,signal),
   ]) {
+    await data.validateCurrentUser();
+    const before=validations;
     let outage=true;
     client.auth.getSession=async()=>{
       if (!outage) return session;
@@ -1131,6 +1134,7 @@ for (const status of [401,403]) test('unbound '+status+' cannot revoke practice 
     };
     assert.deepEqual(await read(),{outcome:'auth_unavailable'});
     assert.deepEqual(await read(),{outcome:status===401?'unauthenticated':'account_denied'});
+    assert.equal(validations,before,'unconfirmed denials preserve the verified login');
   }
 });
 
