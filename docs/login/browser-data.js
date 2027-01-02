@@ -664,6 +664,9 @@ export function createBrowserData({
       if (scope?.token) request.setHeader("Authorization", `Bearer ${scope.token}`);
       if (signal) request.abortSignal(signal);
       const { data, error, status } = await request;
+      // A gateway can forbid the request without a database denial code.
+      // Stop this attempt locally rather than treating it as a network outage.
+      if (scope && status === 403 && error?.code !== "42501") return {outcome:"auth_unavailable"};
       const decoded = !error && status !== 401 ? decode(data) : null;
       signal?.throwIfAborted();
       if (status === 401) {

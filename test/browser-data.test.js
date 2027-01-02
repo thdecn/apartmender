@@ -1098,15 +1098,20 @@ test("a refresh outage permits verified offline starts but an unconfirmed denial
   const data = createData(client);
   await data.validateCurrentUser();
   client.auth.getSession = async () => ({error:{status:503}});
-  let denial = false;
-  client.rpc = async name => ({error:{code:denial && name === "student_practice_slots_v1" ? "42501" : "503"}});
+  let denial;
+  client.rpc = async name => name === "student_practice_slots_v1" && denial
+    ? denial : {status:503,error:{code:"503"}};
   const start = createPracticeStart({durable:true,initialGeneration:7,
     readAssignments:()=>data.readAssignments({practiceSlots:true,expectedUserId:"student-a"}),
     readGeneration:()=>data.readPracticeGeneration("student-a")});
   const piece = {assignmentId:"assignment",instructionId:"instruction",position:1};
   assert.deepEqual(await start(piece),{outcome:"ready",credentialGeneration:7});
-  denial = true;
-  assert.deepEqual(await start(piece),{outcome:"unavailable"});
+  for (denial of [{error:{code:"42501"}},{status:403,error:{message:"Forbidden"}},{status:401,error:{}}]) {
+    assert.deepEqual(await start(piece),{outcome:"unavailable"});
+  }
+  denial = undefined;
+  client.auth.getUser = async () => ({error:{status:503}});
+  assert.deepEqual(await start(piece),{outcome:"ready",credentialGeneration:7});
   client.auth.getSession = async () => ({data:{session:null}});
   assert.deepEqual(await start(piece),{outcome:"unauthenticated"});
 });
